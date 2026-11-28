@@ -321,7 +321,7 @@
   .figure .label { font-size: 13px; color: var(--ink-2); }
   .figure .value { font-size: 30px; font-weight: 600; letter-spacing: -.5px; line-height: 1.2; margin-top: 4px; }
   .figure.hero .value { font-size: 52px; letter-spacing: -1.2px; }
-  .figure .sub { font-size: 13px; color: var(--ink-2); margin-top: 2px; }
+  .figure .sub { font-size: 13px; color: var(--ink-2); margin-top: 2px; overflow-wrap: anywhere; }
   .panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 18px 20px; }
   .panel h2 { font-size: 15px; font-weight: 600; margin: 0; }
   .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -806,7 +806,8 @@
     .dash-search { margin-top: 5vh; }
     .dash-search .field input.q { font-size: 17px; padding: 15px 8px; }
     .figures, .figures.four { grid-template-columns: 1fr 1fr; }
-    .sys-figures { grid-template-columns: 1fr; }
+    .sys-figures { grid-template-columns: minmax(0, 1fr); }
+    .figure { min-width: 0; }
     .three { grid-template-columns: 1fr; }
     .sched { grid-template-columns: 1fr; }
     .sched-fields #tls-domain { width: 100%; }
@@ -820,10 +821,45 @@
     .figure.hero { grid-column: 1 / -1; }
     .figures.four #fig-alerts-box { grid-column: 1 / -1; } /* no empty cell beside it */
     .dash-grid { grid-template-columns: 1fr; }
-    .db-bar { grid-template-columns: 1fr; }
-    .range { height: 44px; }
+    .db-bar { grid-template-columns: minmax(0, 1fr); }
+    .range { height: auto; min-height: 44px; flex-wrap: wrap; padding: 4px 6px 4px 12px; }
+    .range .date { flex: 1 1 120px; min-width: 0; }
+    .range .date input.input { flex: 1; width: auto; min-width: 0; }
+    .seg { display: flex; flex-wrap: wrap; max-width: 100%; }
+    .seg button { flex: 1 1 auto; }
+    .au-row > * { max-width: 100%; }
+    /* A table wider than the screen scrolls sideways: a shadow on the edge that has more behind it says so. */
+    .table-wrap { background:
+      linear-gradient(to right, var(--surface) 30%, transparent) left center / 28px 100% no-repeat local,
+      linear-gradient(to left, var(--surface) 30%, transparent) right center / 28px 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, rgba(0, 0, 0, .22), transparent) left center / 12px 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, rgba(0, 0, 0, .22), transparent) right center / 12px 100% no-repeat scroll,
+      var(--surface); }
     .two { grid-template-columns: 1fr; }
     .page { padding-top: 22px; }
+  }
+  /* Phones: an event is a card, not a row of a 760px table, so nothing needs a sideways scroll. */
+  @media (max-width: 640px) {
+    table.events { min-width: 0; table-layout: auto; }
+    table.events, table.events tbody, table.events tr.detail, table.events tr.detail td, table.events tr.empty, table.events tr.empty td { display: block; }
+    table.events thead, table.events colgroup { display: none; }
+    table.events tr.ev { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 14px; border-bottom: 1px solid var(--rule); }
+    table.events tr.ev.open { border-bottom-color: transparent; }
+    table.events tr.ev > td { display: block; padding: 0; border: 0; min-width: 0; white-space: normal; overflow-wrap: anywhere; text-overflow: clip; background: none; }
+    table.events tr.ev:hover > td, table.events tr.ev.open > td { background: none; }
+    table.events tr.ev:hover, table.events tr.ev.open { background: var(--raised); }
+    table.events tr.ev > td:empty { display: none; }
+    table.events tr.ev > td:nth-child(1) { grid-column: 1; grid-row: 1; }
+    table.events tr.ev > td:nth-child(2) { grid-column: 2; grid-row: 1; justify-self: end; }
+    table.events tr.ev > td:nth-child(3), table.events tr.ev > td:nth-child(6) { grid-column: 1 / -1; font-size: 13.5px; color: var(--ink-2); }
+    table.events tr.ev > td:nth-child(4), table.events tr.ev > td:nth-child(5) { grid-column: 1 / -1; font-size: 13px; }
+    table.events tr.ev > td:nth-child(4)::before { content: "From "; color: var(--ink-2); font-family: var(--sans); }
+    table.events tr.ev > td:nth-child(5)::before { content: "To "; color: var(--ink-2); font-family: var(--sans); }
+    table.events tr.ev > td:nth-child(7) { grid-column: 1 / -1; margin-top: 4px; }
+    table.events tr.threat > td:first-child { box-shadow: none; }
+    table.events tr.threat { box-shadow: inset 3px 0 0 var(--sev-5); }
+    table.events tr.detail td { padding: 4px 14px 16px; }
+    .facts-grid { grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; animation: none !important; }

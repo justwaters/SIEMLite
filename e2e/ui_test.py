@@ -767,6 +767,7 @@ def main(binary, loggen):
             # System > IP locations: on by default; the download address here is unreachable, so it says so and the page works.
             page.goto(url + "#/system")
             page.wait_for_selector("#geo-enabled")
+            page.wait_for_selector("#geo-panel :has-text('Download DB-IP location data')")
             check(page.is_checked("#geo-enabled") and "Download DB-IP location data" in page.inner_text("#geo-panel"), "IP locations start on, with a DB-IP download switch")
             check(page.locator('#geo-panel a[href="https://db-ip.com"]').count() == 1, "the IP locations panel credits DB-IP with a link")
             page.wait_for_selector("#geo-status:has-text('Couldn')", timeout=20000)
@@ -1162,6 +1163,26 @@ def main(binary, loggen):
                 dlg_over = phone.evaluate("(() => { const d = document.getElementById('dlg-token'); return d.scrollWidth - d.clientWidth; })()")
                 check(over <= 0 and dlg_over <= 0, f"the Connect screen fits a phone on the {lang} tab (page {over}px, dialog {dlg_over}px)")
             phone.keyboard.press("Escape")
+
+            # A very narrow screen (or large text): every page still fits, and an event is a card with nothing to scroll sideways.
+            narrow = session(320, 700)
+            narrow.wait_for_selector("#ver:not(:empty)")
+            for name in PAGES + ["integrations", "security", "account"]:
+                narrow.goto(url + "#/" + name)
+                narrow.wait_for_selector(f"#view-{name}:not([hidden])")
+                narrow.wait_for_timeout(300)
+                wide = narrow.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+                check(wide <= 0, f"{name} page fits a 320px screen (overflow {wide}px)")
+            narrow.goto(url + "#/database")
+            narrow.wait_for_selector("tr.ev")
+            check(narrow.evaluate("getComputedStyle(document.querySelector('tr.ev')).display") == "grid", "events are cards on a phone")
+            narrow.click("tr.ev >> nth=0")
+            narrow.wait_for_selector("tr.detail td")
+            side = narrow.evaluate("(() => { const w = document.querySelector('#view-database .table-wrap'); return w.scrollWidth - w.clientWidth; })()")
+            check(side <= 0, f"an open event on a phone has nothing to scroll sideways (overflow {side}px)")
+            clipped = narrow.evaluate("(() => { const d = document.querySelector('tr.detail td'); const r = d.getBoundingClientRect(); "
+                                      "return [...d.querySelectorAll('dd, pre')].filter((e) => e.getBoundingClientRect().right > r.right + 1).length; })()")
+            check(clipped == 0, f"nothing in an open event runs past its card ({clipped} do)")
 
             check(not errors, "no script errors" + ("" if not errors else ": " + "; ".join(errors[:5])))
             browser.close()
