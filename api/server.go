@@ -27,6 +27,7 @@ import (
 	"siemlite/pkg/certs"
 	"siemlite/pkg/chatnotify"
 	"siemlite/pkg/email"
+	"siemlite/pkg/enrich"
 	"siemlite/pkg/entra"
 	"siemlite/pkg/geoipdb"
 	"siemlite/pkg/ingest"
@@ -86,6 +87,8 @@ type Deps struct {
 	Retention *retention.Cleaner
 	// GeoIP downloads the IP location databases; the System page controls it (optional).
 	GeoIP *geoipdb.Service
+	// Enricher is what events are enriched with (locations, threat lists); the address tooltip asks it about an address (optional).
+	Enricher enrich.Enricher
 	// LocalAddr is the local port's address, e.g. localhost:8444 (optional).
 	// Requests on it count as coming from the server itself (see signin.go).
 	LocalAddr string
@@ -178,6 +181,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/search", a.Require(auth.PermSearch, http.HandlerFunc(s.handleSearch)))
 	mux.Handle("GET /api/v1/stats", a.Require(auth.PermSearch, http.HandlerFunc(s.handleStats)))
 	mux.Handle("GET /api/v1/sources", a.Require(auth.PermSearch, http.HandlerFunc(s.handleListSources)))
+	mux.Handle("GET /api/v1/ip/{ip}", a.Require(auth.PermSearch, http.HandlerFunc(s.handleIPInfo)))
 	admin := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, a.Require(auth.PermAdmin, h)) }
 	admin("POST /api/v1/sources", s.handleCreateSource)
 	admin("PATCH /api/v1/sources/{id}", s.handleUpdateSource)

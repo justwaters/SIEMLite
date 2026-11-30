@@ -1153,6 +1153,51 @@ def main(binary, loggen):
             check("Known test traffic" in page.inner_text("#alerts-body .close-note") and "Closed by" in page.inner_text("#alerts-body .close-note"),
                   "a closed alert shows who closed it and why")
 
+            # An address that is only text, in an event's message or in its raw JSON, has the hover tip and the right-click menu too.
+            tp = session()  # a new browser profile: the columns here are the default widths, not ones an earlier check resized
+            tp.wait_for_selector("#ver:not(:empty)")
+            tp.goto(url + "#/database")
+            tp.wait_for_selector("tr.ev")
+            def text_ip_point(scope):
+                return tp.evaluate("""(scope) => {
+                  const w = document.createTreeWalker(document.querySelector(scope), NodeFilter.SHOW_TEXT);
+                  for (let n; (n = w.nextNode()); ) {
+                    if (n.parentElement.closest('a, input, textarea')) continue;
+                    const m = /(?<![\\d.])\\d{1,3}(\\.\\d{1,3}){3}(?![\\d])/.exec(n.data);
+                    if (!m) continue;
+                    const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+                    const b = r.getBoundingClientRect();
+                    const x = b.left + b.width / 2, y = b.top + b.height / 2;
+                    const at = b.width > 0 && x > 0 && y > 0 && x < innerWidth && y < innerHeight ? document.elementFromPoint(x, y) : null;
+                    if (at && n.parentElement.contains(at)) return { ip: m[0], x, y };
+                  }
+                  return null;
+                }""", scope)
+            pt = text_ip_point("#results")
+            check(pt is not None, "an event's message has an address in plain text")
+            if pt:
+                tp.mouse.move(pt["x"], pt["y"])
+                tp.wait_for_selector(".ip-tip:not([hidden])", timeout=5000)
+                check("Right-click for more" in tp.inner_text(".ip-tip"), "hovering an address in plain text shows its tip")
+                tp.mouse.move(2, 2)
+                tp.wait_for_selector(".ip-tip", state="hidden")
+                tp.mouse.click(pt["x"], pt["y"], button="right")
+                tp.wait_for_selector(".ctx-menu")
+                check(pt["ip"] in tp.inner_text(".ctx-menu") and "TALOS Lookup" in tp.inner_text(".ctx-menu"), "right-clicking an address in plain text opens the menu")
+                tp.keyboard.press("Escape")
+                tp.wait_for_selector(".ctx-menu", state="detached")
+                # Text that isn't an address keeps the browser's own menu.
+                tp.mouse.click(2, 2, button="right")
+                check(tp.locator(".ctx-menu").count() == 0, "right-clicking elsewhere does not open the address menu")
+            tp.click("tr.ev >> nth=0")
+            tp.wait_for_selector("tr.detail pre.raw")
+            raw = text_ip_point("tr.detail pre.raw")
+            if raw:
+                tp.mouse.click(raw["x"], raw["y"], button="right")
+                tp.wait_for_selector(".ctx-menu")
+                check(raw["ip"] in tp.inner_text(".ctx-menu"), "an address in the raw JSON has the menu too")
+                tp.keyboard.press("Escape")
+
             # Every page fits a phone screen.
             phone = session(390, 844)
             phone.wait_for_selector("#ver:not(:empty)")

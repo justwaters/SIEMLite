@@ -654,3 +654,32 @@ func TestMCPTokenLevelCanBeChangedByAnAdmin(t *testing.T) {
 		t.Errorf("the list shows level %q", all.Tokens[0].Level)
 	}
 }
+
+func TestIPInfo(t *testing.T) {
+	e := newEnv(t)
+	e.user("ann", auth.RoleStandard)
+	ann := e.client()
+	if got := e.call(e.client(), "GET", "/api/v1/ip/8.8.8.8", nil, nil, nil); got != 401 {
+		t.Errorf("signed out = %d, want 401", got)
+	}
+	e.login(ann, "ann", password)
+	var out struct {
+		IP      string
+		Private bool
+		GeoIP   string
+	}
+	if got := e.call(ann, "GET", "/api/v1/ip/8.8.8.8", nil, &out, nil); got != 200 || out.IP != "8.8.8.8" || out.Private {
+		t.Errorf("a public address = %d %+v", got, out)
+	}
+	if got := e.call(ann, "GET", "/api/v1/ip/10.0.0.5", nil, &out, nil); got != 200 || !out.Private {
+		t.Errorf("a private address = %d %+v", got, out)
+	}
+	if got := e.call(ann, "GET", "/api/v1/ip/::ffff:1.2.3.4", nil, &out, nil); got != 200 || out.IP != "1.2.3.4" {
+		t.Errorf("a mapped IPv6 address = %d %+v", got, out)
+	}
+	for _, bad := range []string{"not-an-ip", "1.2.3", "999.1.1.1"} {
+		if got := e.call(ann, "GET", "/api/v1/ip/"+bad, nil, nil, nil); got != 400 {
+			t.Errorf("%q = %d, want 400", bad, got)
+		}
+	}
+}

@@ -3592,32 +3592,100 @@ function ipMenuOn(node, ip) {
     openIPMenu(ip, node, r.left, r.bottom + 2);
   });
 }
-function ipLink(ip, enr, intel, noTip) {
-  if (!ip) return "";
-  const priv = PRIVATE_IP.test(ip);
+// The tooltip for an address: where it is, its network, and the threat lists it is on, under the rectangle r (above it if there is no room).
+function placeIPTip(r, ip, enr, intel, hint) {
   enr = enr || {};
-  const a = el("a", { className: "ip-link", textContent: ip, href: ipSearchHref(ip), title: noTip ? "Search for " + ip : "" });
-  ipMenuOn(a, ip);
-  const as = enr.autonomous_system, loc = enr.location;
+  const as = enr.autonomous_system, loc = enr.location, priv = PRIVATE_IP.test(ip);
   const listed = (intel || []).filter((m) => (m.matched || m.value) === ip);
   const place = loc ? [loc.city, countryName(loc.country)].filter(Boolean).join(", ") : "";
-  const show = () => {
-    if (!ipTip) { ipTip = el("div", { className: "tooltip ip-tip", hidden: true }); document.body.append(ipTip); }
-    ipTip.replaceChildren(
-      listed.length ? el("span", { className: "ip-tip-threat", textContent: "On " + (listed.length === 1 ? "a threat list" : listed.length + " threat lists") }) : "",
-      ...listed.map((m) => el("span", { className: "ip-tip-list", textContent: m.source + (m.category ? ` · ${m.category}` : "") + (m.description ? ` · ${m.description}` : "") })),
-      as && as.name ? el("b", { textContent: as.name }) : el("b", { className: "mono", textContent: ip }),
-      place ? el("span", { textContent: place }) : "",
-      as && as.number ? el("span", { className: "mono", textContent: "AS" + as.number }) : "",
-      !place && !as ? el("span", { textContent: priv ? "Private address" : noLocationWhy() }) : "",
-      place || as ? el("span", { className: "ip-tip-src", textContent: geoipSource === "dbip" ? "IP data by DB-IP" : geoipSource === "own" ? "IP data from your own database" : "" }) : "",
-      el("span", { className: "ip-tip-hint", textContent: "Click to search · right-click for more" }));
-    ipTip.hidden = false;
-    const r = a.getBoundingClientRect(), w = ipTip.offsetWidth, h = ipTip.offsetHeight;
-    const below = r.bottom + 8 + h < innerHeight;
-    ipTip.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
-    ipTip.style.top = (below ? r.bottom + 8 : r.top - 8 - h) + "px";
+  if (!ipTip) { ipTip = el("div", { className: "tooltip ip-tip", hidden: true }); document.body.append(ipTip); }
+  ipTip.replaceChildren(
+    listed.length ? el("span", { className: "ip-tip-threat", textContent: "On " + (listed.length === 1 ? "a threat list" : listed.length + " threat lists") }) : "",
+    ...listed.map((m) => el("span", { className: "ip-tip-list", textContent: m.source + (m.category ? ` · ${m.category}` : "") + (m.description ? ` · ${m.description}` : "") })),
+    as && as.name ? el("b", { textContent: as.name }) : el("b", { className: "mono", textContent: ip }),
+    place ? el("span", { textContent: place }) : "",
+    as && as.number ? el("span", { className: "mono", textContent: "AS" + as.number }) : "",
+    !place && !as ? el("span", { textContent: priv ? "Private address" : noLocationWhy() }) : "",
+    place || as ? el("span", { className: "ip-tip-src", textContent: geoipSource === "dbip" ? "IP data by DB-IP" : geoipSource === "own" ? "IP data from your own database" : "" }) : "",
+    el("span", { className: "ip-tip-hint", textContent: hint }));
+  ipTip.hidden = false;
+  const w = ipTip.offsetWidth, h = ipTip.offsetHeight;
+  const below = r.bottom + 8 + h < innerHeight;
+  ipTip.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
+  ipTip.style.top = (below ? r.bottom + 8 : r.top - 8 - h) + "px";
+}
+// An address that is only text (in a message, a raw log, an alert's details) has the same hover tip and right-click menu as one drawn as a link:
+// the page finds the address under the pointer in whatever text is there, so no screen has to mark its addresses up.
+const IPV4_IN_TEXT = /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d])(?!\.\d)/g;
+function textIPAt(x, y) {
+  let node, off;
+  if (document.caretPositionFromPoint) { const c = document.caretPositionFromPoint(x, y); if (c) { node = c.offsetNode; off = c.offset; } }
+  else if (document.caretRangeFromPoint) { const c = document.caretRangeFromPoint(x, y); if (c) { node = c.startContainer; off = c.startOffset; } }
+  if (!node || node.nodeType !== Node.TEXT_NODE || node.length > 20000) return null;
+  const text = node.data;
+  IPV4_IN_TEXT.lastIndex = 0;
+  for (let m; (m = IPV4_IN_TEXT.exec(text)); ) {
+    if (off < m.index || off > m.index + m[0].length) continue;
+    const range = document.createRange();
+    range.setStart(node, m.index); range.setEnd(node, m.index + m[0].length);
+    const r = range.getBoundingClientRect();
+    // The nearest text is found even when the pointer is far from it: it has to be on the address itself.
+    if (x < r.left - 1 || x > r.right + 1 || y < r.top - 1 || y > r.bottom + 1) return null;
+    return { ip: m[0], rect: r };
+  }
+  return null;
+}
+// Places that keep the browser's own menu and hover, or handle addresses themselves.
+const IP_TEXT_SKIP = "input, textarea, select, [contenteditable], .ip-link, .ctx-menu, .ip-tip, .login";
+const ipInfoCache = new Map();
+function ipInfo(ip) {
+  const hit = ipInfoCache.get(ip);
+  if (hit && Date.now() - hit.at < 300000) return hit.p;
+  const p = apiJSON("/api/v1/ip/" + encodeURIComponent(ip)).catch(() => null);
+  ipInfoCache.set(ip, { at: Date.now(), p });
+  if (ipInfoCache.size > 200) ipInfoCache.delete(ipInfoCache.keys().next().value);
+  return p;
+}
+document.addEventListener("contextmenu", (e) => {
+  if (e.defaultPrevented || !(e.target instanceof Element) || e.target.closest(IP_TEXT_SKIP)) return;
+  // Right-clicking a selected address uses what is selected, so an address the pointer can't land on (IPv6) still works.
+  const sel = (getSelection() || "").toString().trim();
+  const found = IP_TEXT.test(sel) && sel.length >= 7 ? { ip: sel } : textIPAt(e.clientX, e.clientY);
+  if (!found) return;
+  e.preventDefault();
+  openIPMenu(found.ip, null, e.clientX, e.clientY);
+});
+{
+  let timer = 0, shownFor = "", frame = 0, last = null;
+  const hideText = () => { clearTimeout(timer); timer = 0; if (shownFor) { shownFor = ""; if (ipTip) ipTip.hidden = true; } };
+  const move = () => {
+    frame = 0;
+    const e = last;
+    if (!e || ipMenuEl || !(e.target instanceof Element) || e.target.closest(IP_TEXT_SKIP)) { hideText(); return; }
+    const found = textIPAt(e.clientX, e.clientY);
+    if (!found) { hideText(); return; }
+    if (found.ip === shownFor || timer) return;
+    hideText();
+    timer = setTimeout(async () => {
+      timer = 0;
+      const info = await ipInfo(found.ip);
+      // Still over it, and nothing else took the tip, by the time the answer is in.
+      if (ipMenuEl || !last) return;
+      const now = textIPAt(last.clientX, last.clientY);
+      if (!now || now.ip !== found.ip) return;
+      shownFor = found.ip;
+      placeIPTip(now.rect, found.ip, info && { location: info.location, autonomous_system: info.autonomous_system }, info && info.threat_intel, "Right-click for more");
+    }, 350);
   };
+  document.addEventListener("mousemove", (e) => { last = e; if (!frame) frame = requestAnimationFrame(move); }, { passive: true });
+  document.addEventListener("scroll", hideText, true);
+  document.addEventListener("mouseleave", hideText);
+}
+function ipLink(ip, enr, intel, noTip) {
+  if (!ip) return "";
+  const a = el("a", { className: "ip-link", textContent: ip, href: ipSearchHref(ip), title: noTip ? "Search for " + ip : "" });
+  ipMenuOn(a, ip);
+  const show = () => placeIPTip(a.getBoundingClientRect(), ip, enr, intel, "Click to search · right-click for more");
   const hide = () => { if (ipTip) ipTip.hidden = true; };
   if (!noTip) {
     const showIf = () => { if (!ipMenuEl) show(); };

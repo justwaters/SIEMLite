@@ -515,7 +515,7 @@ func run() error {
 		go func() { defer wg.Done(); autoUpdate.Run(bgCtx) }()
 	}
 	srv := api.NewServer(*addr, api.Deps{
-		DB: db, Repo: repo, Ingest: worker, Search: engine, GeoIP: geoSvc, Retention: cleaner,
+		DB: db, Repo: repo, Ingest: worker, Search: engine, GeoIP: geoSvc, Enricher: enrichers, Retention: cleaner,
 		Auth: authn, Intel: intelSvc, Syslog: syslogSrv, Router: router, AI: aiSvc, AIAlerts: aiAlertsSvc, Reports: reportSvc, Slack: slackSvc, Teams: teamsSvc, Notify: notifyChat,
 		Backups: backups, Started: started, Version: version(), Updates: updates, AutoUpdate: autoUpdate, Email: emailSvc, Agents: agentSvc, Integrations: integrations.New(emailSvc, slackSvc, teamsSvc, entraSvc, aiSvc, aiAlertsSvc, agentSvc), Entra: entraSvc, Proxies: proxies, LocalAddr: *localAddr, Certs: certMgr, Audit: auditLog, Alerts: alertEngine,
 		SecAudit: secaudit.New(repo, hostname()), SecConfig: secaudit.Config{

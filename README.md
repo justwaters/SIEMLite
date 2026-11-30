@@ -325,6 +325,7 @@ structured data) is not kept: if you need it, give that source a custom parser.
 | `POST /api/v1/events` | access token, or admin | JSON array of OCSF events (up to 10,000 per request). |
 | `GET /api/v1/search` | any signed-in user | `q`, `start`, `end` (RFC3339 or epoch ms), `severity`, `category`, `class`, `src_ip`, `dst_ip`, `user`, `source` (program), `source_id` (a source id; repeat it or give a comma-separated list, `source_id=3,5`, for events from any of those sources, up to 200; users limited to some sources get only the overlap), `host`, `country`, `asn`, `threat=true`, `limit` (max 1000), `offset`. Newest first. Each event includes its parsed `message`, its `source_name`, extra parsed `fields` and `enrichment`, and `raw_data`, the original line (empty once it has been removed, by default 24 hours after the event arrived). |
 | `GET /api/v1/stats?hours=24` | any signed-in user | Dashboard figures for the last 1-2160 hours. |
+| `GET /api/v1/ip/{address}` | any signed-in user | What SIEMLite knows about one address: `private`, `location`, `autonomous_system` and `threat_intel` (the threat lists it is on). It reads no events. |
 | `GET /api/v1/sources` | any signed-in user | Admins get every source; others get the names of the sources they can see. |
 | `POST /api/v1/sources/{id}/token` | admin | Give an access token a new token, returned once as `{"source", "token"}`. The old token stops working at once; the source, its settings and its logs stay, and a disabled source stays disabled. `400` for built-in sources, `404` for a missing one. |
 | `POST /api/v1/sources`, `PATCH`/`DELETE /api/v1/sources/{id}` | admin | Create an access token (`{"name", "parser_id", "parser_none"}`), rename, set how its lines are read (`"parser_id": 3` for a parser, `"parser_id": null` for Automatic, `"parser_none": true` for None; not both together), and switch a token on or off (`"enabled": true` or `false`; to disable a token use `PATCH`, not `DELETE`). `DELETE` removes the source and its token for good (it used to revoke the token); it returns `409` naming the alert rules that are scoped to the source, and `400` for built-in sources. Only access tokens can be enabled, disabled or deleted. A source shows `parser_none` and `enabled` in its JSON (`revoked_at` is set while it's disabled). |
@@ -516,7 +517,9 @@ is stored.
   click to search SIEMLite for it (`ip=<address>`, source or destination; Ctrl/Cmd-click opens the search in a new tab).
   Right-click it, or press the ContextMenu key or Shift+F10 on it, for a small menu: **TALOS Lookup** (opens
   Cisco Talos in a new tab; nothing is sent to Talos until you choose it) and, for admins, **Add to list**, which adds
-  the address to one of your friendly lists (with an optional note) from a dialog.
+  the address to one of your friendly lists (with an optional note) from a dialog. An IPv4 address that is only text, such as in an
+  event's message, its raw JSON or an alert's details, has the same hover tip and right-click menu, though it isn't underlined and
+  clicking it doesn't search. The tip for those asks `GET /api/v1/ip/{address}` for the location, network and threat lists.
 - **Attribution.** The downloaded data is *IP geolocation data by [DB-IP.com](https://db-ip.com)*, licensed under
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The page credits DB-IP where it shows it; if you
   republish the data, keep that credit.
