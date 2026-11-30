@@ -707,7 +707,8 @@ View events shows that user's events with any of the keywords.
 
 AI agents can connect to SIEMLite through the [Model Context Protocol](https://modelcontextprotocol.io): the endpoint is
 `POST https://<your SIEMLite>/mcp` (streamable HTTP, JSON answers), and any MCP client can use it. Turn it on and make tokens on
-the **Integrations** page under **AI agents (MCP)**. Each token has a name and a level, is shown once, and can be removed at any
+the **Integrations** page under **AI agents (MCP)**. Each token has a name and a level, is shown once, can have its level changed later (admins only; the agent uses the new level on its
+next request, and the change is in the audit log), and can be removed at any
 time (the agent using it is refused straight away). The switch on the card keeps all agents out while leaving the tokens in place.
 
 | Level | Tools |
@@ -749,7 +750,8 @@ Things to know:
   data, but give each agent the lowest level it needs. A read-only token can't change anything.
 
 The same settings are in the API (admin only): `GET /api/v1/integrations/mcp`, `POST /api/v1/integrations/mcp/tokens`
-(`{"name", "level"}`; the answer holds the token once), `DELETE /api/v1/integrations/mcp/tokens/{id}`, and
+(`{"name", "level"}`; the answer holds the token once), `PATCH /api/v1/integrations/mcp/tokens/{id}` (`{"level"}`; changes the level of a token that already exists),
+`DELETE /api/v1/integrations/mcp/tokens/{id}`, and
 `POST /api/v1/integrations/{id}/enabled` with `mcp` as the id (`{"enabled": false}`).
 
 ## Keeping events

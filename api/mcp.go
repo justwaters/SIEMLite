@@ -647,6 +647,48 @@ func (s *Server) handleCreateMCPToken(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"id": t.ID, "name": t.Name, "level": t.Level, "created_at": t.CreatedAt, "token": token})
 }
 
+// handleSetMCPTokenLevel changes the level of a token that already exists. Admins only (the route is admin-only); the token is not changed.
+func (s *Server) handleSetMCPTokenLevel(w http.ResponseWriter, r *http.Request) {
+	if s.deps.Agents == nil {
+		writeError(w, http.StatusNotFound, "this server has no AI agent access")
+		return
+	}
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Level string `json:"level"`
+	}
+	if !decodeJSON(w, r, &req, 4<<10) {
+		return
+	}
+	before, after, err := s.deps.Agents.SetLevel(r.Context(), id, req.Level)
+	var bad integrations.InputError
+	switch {
+	case errors.As(err, &bad):
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	case errors.Is(err, storage.ErrAgentTokenNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	case err != nil:
+		s.internal(w, "change an agent token's level", err)
+		return
+	}
+	if before.Level != after.Level {
+		sev := 2
+		if after.Level == storage.AgentAdmin {
+			sev = 3
+		}
+		who := auth.FromContext(r.Context()).Name
+		s.audit(r, audit.Entry{Action: "mcp.token.level", Severity: sev,
+			Message: fmt.Sprintf("%s changed the AI agent token %s from %s to %s", who, after.Name, agents.LevelLabel(before.Level), agents.LevelLabel(after.Level)),
+			Fields:  map[string]string{"target": after.Name, "level": after.Level, "was": before.Level}})
+	}
+	writeJSON(w, http.StatusOK, after)
+}
+
 // handleDeleteMCPToken removes a token; the agent using it is refused from then on.
 func (s *Server) handleDeleteMCPToken(w http.ResponseWriter, r *http.Request) {
 	if s.deps.Agents == nil {

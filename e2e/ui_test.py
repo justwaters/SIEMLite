@@ -1061,6 +1061,22 @@ def main(binary, loggen):
             page.click("#dlg-agent .btn-primary")
             page.locator("#mcp-body tr", has_text="e2e agent").wait_for()
             check("Analyst" in page.locator("#mcp-body tr", has_text="e2e agent").inner_text(), "the token is listed with its level")
+            # An admin can change a token's level after it is made; raising it to Admin asks first.
+            lvl = page.locator("#mcp-body tr", has_text="e2e agent").locator("select")
+            check(lvl.input_value() == "analyst", "the level is a selector showing the token's level")
+            lvl.select_option("read")
+            page.wait_for_selector("#mcp-msg:has-text('is now Read-only')")
+            page.wait_for_timeout(500)  # the list is read again from the server
+            check(page.locator("#mcp-body tr", has_text="e2e agent").locator("select").input_value() == "read", "a changed level is kept")
+            page.locator("#mcp-body tr", has_text="e2e agent").locator("select").select_option("admin")
+            page.wait_for_selector("#dlg-confirm[open]")
+            check("Admin" in page.inner_text("#c-title"), "raising a token to Admin asks first")
+            page.keyboard.press("Escape")
+            page.wait_for_selector("#dlg-confirm", state="hidden")
+            page.wait_for_timeout(300)
+            check(page.locator("#mcp-body tr", has_text="e2e agent").locator("select").input_value() == "read", "refusing leaves the level as it was")
+            page.locator("#mcp-body tr", has_text="e2e agent").locator("select").select_option("analyst")
+            page.wait_for_selector("#mcp-msg:has-text('is now Analyst')")
             # Integrations are listed by state: the agent card has a token, so it is installed and on.
             check(page.is_visible("#int-mcp"), "a card stays on screen while its settings are open after it moves")
             page.goto(url + "#/integrations/active")

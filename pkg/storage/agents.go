@@ -89,6 +89,27 @@ func (r *Repository) TouchAgentToken(ctx context.Context, id, nowMs int64) error
 	return err
 }
 
+// SetAgentTokenLevel changes what a token may do. It takes effect on the token's next request, because the level is read from here each time.
+// It returns the token as it was before and as it is now.
+func (r *Repository) SetAgentTokenLevel(ctx context.Context, id int64, level string) (before, after *AgentToken, err error) {
+	all, err := r.ListAgentTokens(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, t := range all {
+		if t.ID != id {
+			continue
+		}
+		if _, err := r.db.Write.ExecContext(ctx, `UPDATE agent_tokens SET level = ? WHERE id = ?`, level, id); err != nil {
+			return nil, nil, fmt.Errorf("set agent token level: %w", err)
+		}
+		now := t
+		now.Level = level
+		return &t, &now, nil
+	}
+	return nil, nil, ErrAgentTokenNotFound
+}
+
 // DeleteAgentToken removes a token, so it stops working at once, and returns it.
 func (r *Repository) DeleteAgentToken(ctx context.Context, id int64) (*AgentToken, error) {
 	all, err := r.ListAgentTokens(ctx)

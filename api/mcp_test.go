@@ -581,3 +581,76 @@ func TestMCPCreateAlert(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPTokenLevelCanBeChangedByAnAdmin(t *testing.T) {
+	e := newEnv(t)
+	e.user("root", auth.RoleAdmin)
+	e.user("ann", auth.RoleStandard)
+	root, ann := e.client(), e.client()
+	e.login(root, "root", password)
+	e.login(ann, "ann", password)
+	token := e.mcpToken(root, "agent", "read")
+	var all struct {
+		Tokens []struct {
+			ID    int64
+			Name  string
+			Level string
+		}
+	}
+	e.call(root, "GET", "/api/v1/integrations/mcp", nil, &all, nil)
+	if len(all.Tokens) != 1 {
+		t.Fatalf("tokens = %+v", all.Tokens)
+	}
+	path := fmt.Sprintf("/api/v1/integrations/mcp/tokens/%d", all.Tokens[0].ID)
+	has := func(tool string) bool {
+		for _, n := range e.toolNames(token) {
+			if n == tool {
+				return true
+			}
+		}
+		return false
+	}
+	if has("set_alert_status") {
+		t.Fatal("a read-only token has set_alert_status")
+	}
+
+	// Only an admin may change it.
+	if got := e.call(ann, "PATCH", path, map[string]string{"level": "admin"}, nil, nil); got != 403 {
+		t.Errorf("a standard user changed a token's level = %d, want 403", got)
+	}
+	if got := e.call(e.client(), "PATCH", path, map[string]string{"level": "admin"}, nil, nil); got != 401 {
+		t.Errorf("a signed-out request changed a token's level = %d, want 401", got)
+	}
+	if has("set_alert_status") {
+		t.Fatal("a refused change still raised the level")
+	}
+	// Bad requests change nothing.
+	for name, body := range map[string]map[string]string{"bad level": {"level": "root"}, "no level": {}} {
+		if got := e.call(root, "PATCH", path, body, nil, nil); got != 400 {
+			t.Errorf("%s = %d, want 400", name, got)
+		}
+	}
+	if got := e.call(root, "PATCH", "/api/v1/integrations/mcp/tokens/9999", map[string]string{"level": "read"}, nil, nil); got != 404 {
+		t.Errorf("an unknown token = %d, want 404", got)
+	}
+
+	// An admin raises it: the same token, no new secret, the new tools straight away.
+	var out struct{ Level, Name string }
+	if got := e.call(root, "PATCH", path, map[string]string{"level": "analyst"}, &out, nil); got != 200 || out.Level != "analyst" || out.Name != "agent" {
+		t.Fatalf("raise = %d %+v", got, out)
+	}
+	if !has("set_alert_status") || has("create_source") {
+		t.Errorf("after analyst the tools are %v", e.toolNames(token))
+	}
+	if got := e.call(root, "PATCH", path, map[string]string{"level": "admin"}, nil, nil); got != 200 || !has("create_source") {
+		t.Errorf("after admin the tools are %v (%d)", e.toolNames(token), got)
+	}
+	// And lowers it again, which cuts the access off straight away.
+	if got := e.call(root, "PATCH", path, map[string]string{"level": "read"}, nil, nil); got != 200 || has("set_alert_status") || has("create_source") {
+		t.Errorf("after lowering to read the tools are %v (%d)", e.toolNames(token), got)
+	}
+	e.call(root, "GET", "/api/v1/integrations/mcp", nil, &all, nil)
+	if all.Tokens[0].Level != "read" {
+		t.Errorf("the list shows level %q", all.Tokens[0].Level)
+	}
+}

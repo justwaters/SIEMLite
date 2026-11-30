@@ -202,6 +202,7 @@ func (s *Server) Handler() http.Handler {
 	admin("POST /api/v1/parsers/suggest", s.handleSuggestParser)
 	admin("GET /api/v1/integrations/mcp", s.handleGetMCP)
 	admin("POST /api/v1/integrations/mcp/tokens", s.handleCreateMCPToken)
+	admin("PATCH /api/v1/integrations/mcp/tokens/{id}", s.handleSetMCPTokenLevel)
 	admin("DELETE /api/v1/integrations/mcp/tokens/{id}", s.handleDeleteMCPToken)
 	// AI agents authenticate with their own tokens (see mcp.go), not Require.
 	mux.HandleFunc("POST /mcp", s.handleMCP)

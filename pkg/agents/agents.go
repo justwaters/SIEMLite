@@ -28,6 +28,7 @@ type Store interface {
 	ListAgentTokens(ctx context.Context) ([]storage.AgentToken, error)
 	FindAgentToken(ctx context.Context, keyHash string) (*storage.AgentToken, error)
 	TouchAgentToken(ctx context.Context, id, nowMs int64) error
+	SetAgentTokenLevel(ctx context.Context, id int64, level string) (before, after *storage.AgentToken, err error)
 	DeleteAgentToken(ctx context.Context, id int64) (*storage.AgentToken, error)
 	Setting(ctx context.Context, key, def string) (string, error)
 	SetSetting(ctx context.Context, key, value string) error
@@ -130,11 +131,7 @@ func (s *Service) Create(ctx context.Context, name, level, by string) (*storage.
 	case strings.IndexFunc(name, unicode.IsControl) >= 0:
 		return nil, "", integrations.InputError("The name can't contain control characters.")
 	}
-	valid := false
-	for _, l := range Levels {
-		valid = valid || l == level
-	}
-	if !valid {
+	if !validLevel(level) {
 		return nil, "", integrations.InputError("The level must be read, analyst or admin.")
 	}
 	token, hash, err := auth.GenerateAgentKey()
@@ -149,6 +146,24 @@ func (s *Service) Create(ctx context.Context, name, level, by string) (*storage.
 		return nil, "", err
 	}
 	return &storage.AgentToken{ID: id, Name: name, Level: level, CreatedBy: by, CreatedAt: s.now().UnixMilli()}, token, nil
+}
+
+func validLevel(level string) bool {
+	for _, l := range Levels {
+		if l == level {
+			return true
+		}
+	}
+	return false
+}
+
+// SetLevel changes a token's level. The agent using it gets the new level on its next request; the token itself stays the same.
+// It returns the token as it was and as it is now.
+func (s *Service) SetLevel(ctx context.Context, id int64, level string) (before, after *storage.AgentToken, err error) {
+	if !validLevel(level) {
+		return nil, nil, integrations.InputError("The level must be read, analyst or admin.")
+	}
+	return s.store.SetAgentTokenLevel(ctx, id, level)
 }
 
 // Remove deletes a token; it stops working at once.

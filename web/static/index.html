@@ -5653,12 +5653,27 @@ async function loadMCP() {
   const sel = $("mcp-level");
   if (!sel.options.length) sel.replaceChildren(...mcpView.levels.map((l) => el("option", { value: l.id, textContent: l.label })));
   $("mcp-body").replaceChildren(...(mcpView.tokens.length ? mcpView.tokens.map((t) => el("tr", {},
-    el("td", { textContent: t.name }), el("td", { textContent: label(t.level) }),
+    el("td", { textContent: t.name }), el("td", {}, levelSelect(t)),
     el("td", { className: "muted", textContent: shortDate(t.created_at), title: t.created_by ? "By " + t.created_by : "" }),
     el("td", { className: "muted", textContent: ago(t.last_used_at) }),
     el("td", { className: "actions" }, el("div", { className: "row-actions" },
       el("button", { className: "btn btn-small btn-danger", type: "button", textContent: "Remove", onclick: () => removeAgentToken(t) }))))) :
     [el("tr", { className: "empty" }, el("td", { colSpan: 5, textContent: "No tokens yet. Make one for each agent." }))]));
+}
+// A token's level can be changed after it is made: the agent using it gets the new level on its next request.
+function levelSelect(t) {
+  const sel = el("select", { className: "select", "aria-label": `Level of ${t.name}` },
+    ...mcpView.levels.map((l) => el("option", { value: l.id, textContent: l.label, selected: l.id === t.level })));
+  sel.onchange = async () => {
+    const to = sel.value, name = (id) => (mcpView.levels.find((l) => l.id === id) || { label: id }).label;
+    if (to === "admin" && !(await confirmAction(`Give ${t.name} the Admin level?`, "The agent can then create, change and delete sources and parsers.", "Make admin"))) { sel.value = t.level; return; }
+    try {
+      await apiJSON("/api/v1/integrations/mcp/tokens/" + t.id, { method: "PATCH", json: { level: to } });
+      notice($("mcp-msg"), `${t.name} is now ${name(to)}. Its next request uses the new level.`, true);
+      await loadMCP();
+    } catch (err) { sel.value = t.level; notice($("mcp-msg"), err.message); }
+  };
+  return sel;
 }
 async function removeAgentToken(t) {
   if (!(await confirmAction(`Remove the token ${t.name}?`, "Any agent using it is refused from now on.", "Remove token"))) return;
