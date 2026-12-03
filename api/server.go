@@ -181,6 +181,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/search", a.Require(auth.PermSearch, http.HandlerFunc(s.handleSearch)))
 	mux.Handle("GET /api/v1/stats", a.Require(auth.PermSearch, http.HandlerFunc(s.handleStats)))
 	mux.Handle("GET /api/v1/sources", a.Require(auth.PermSearch, http.HandlerFunc(s.handleListSources)))
+	mux.Handle("GET /api/v1/suggest", a.Require(auth.PermSearch, http.HandlerFunc(s.handleSuggest)))
 	mux.Handle("GET /api/v1/ip/{ip}", a.Require(auth.PermSearch, http.HandlerFunc(s.handleIPInfo)))
 	admin := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, a.Require(auth.PermAdmin, h)) }
 	admin("POST /api/v1/sources", s.handleCreateSource)
@@ -213,6 +214,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /mcp", s.handleMCP) // answers 405: agents POST (there is no event stream to open)
 	mux.Handle("GET /api/v1/alerts", a.Require(auth.PermSearch, http.HandlerFunc(s.handleListAlerts)))
 	mux.Handle("POST /api/v1/alerts", a.Require(auth.PermSearch, http.HandlerFunc(s.handleCreateAlert)))
+	mux.Handle("GET /api/v1/alerts/{id}", a.Require(auth.PermSearch, http.HandlerFunc(s.handleGetAlert)))
 	mux.Handle("PATCH /api/v1/alerts/{id}", a.Require(auth.PermSearch, http.HandlerFunc(s.handleSetAlertStatus)))
 	mux.Handle("GET /api/v1/rules", a.Require(auth.PermSearch, http.HandlerFunc(s.handleListRules)))
 	admin("POST /api/v1/rules", s.handleSaveRule)

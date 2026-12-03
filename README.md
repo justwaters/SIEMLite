@@ -191,8 +191,9 @@ usually within seconds, then who issued it and until when. Or set it from the st
   Open an event for its details.
   It loads 100 events at a time: scroll to the end, or choose **Show more events**, for the next 100.
   The address bar keeps the search, so it can be bookmarked or shared.
-- **Alerts**: alerts raised by the rules, by severity, with how many events and when. Open the events behind an alert,
-  acknowledge it while you look into it, then close it with a note saying why (it is shown on the closed alert as "Closed by NAME: note" and kept in the audit log). The **Rules** tab lists the rules; admins add, edit and switch them off.
+- **Alerts**: alerts raised by the rules, listed by title. Click one to open it in full: its description and rule, how many events and
+  when, and a **Handling** section with who acknowledged, closed or reopened it, when, and why. From there open the events behind it,
+  acknowledge it while you look into it (a reason is optional), then close it with a note saying why (both are kept with the alert and in the audit log). The **Rules** tab lists the rules; admins add, edit and switch them off.
   Users limited to some sources don't see alerts, since a rule looks at every source.
 - **Users** (admins): add people, set their role, limit what they can see, change passwords, and keep the built-in admin account to the server itself.
 - **Sources** (admins): add sources (each gets an access token and ready-to-paste code), see when each source last sent logs, choose how each source's lines are read (Automatic, None or a parser), add logs by hand, and enable, disable or delete a token (Manage).
@@ -284,6 +285,12 @@ The search API uses the same browser session (an `HttpOnly` cookie), so it is me
 `q` uses [FTS5 query syntax](https://www.sqlite.org/fts5.html#full_text_query_syntax): `failed AND ssh`,
 `"invalid user"`, `admin*`.
 
+The search box completes as you type, in the Database and on the Dashboard: the start of a field name (`so`) offers `source=`, and after
+the equals sign (`source=`) it offers values, five at most. Move through them with the arrow keys; Enter or Tab takes the chosen one, Escape
+closes the list, and with nothing chosen Enter searches and Tab moves on as usual. Sources come from the sources you may
+see; addresses, users, hosts, programs and countries come from the last 14 days of events in those same sources, so a user limited to some
+sources is never offered a value found only in others.
+
 Beside the words, `q` takes **field terms**, written `field=value`. A comma means "any of these", a space between terms
 means all of them apply, and quotes hold a value with spaces:
 
@@ -333,7 +340,9 @@ structured data) is not kept: if you need it, give that source a custom parser.
 | `GET`/`POST /api/v1/parsers`, `GET`/`PUT`/`DELETE /api/v1/parsers/{id}`, `GET /api/v1/parsers/templates`, `GET /api/v1/parsers/severity-defaults` | admin | Manage parsers; the templates, and the default keyword rules for a parser's severity. |
 | `GET /api/v1/alerts?status=open` | any signed-in user not limited to some sources | Alerts (`open`, `acknowledged`, `closed` or `all`) and the count in each state. |
 | `POST /api/v1/alerts` | same | Open an alert no rule raised: `{"title", "severity" (1-6), "group_by" (`src_ip`, `dst_ip`, `user` or `host`, optional), "group_value", "count", "note"}`. An open alert with the same title and group is updated instead (`200`; a new one is `201`). It is audited. |
-| `PATCH /api/v1/alerts/{id}` | same | Acknowledge, close or reopen: `{"status": "acknowledged"}`. Closing needs a note: `{"status": "closed", "note": "Test traffic from the pen test."}` (3 to 1000 characters, no control characters apart from newlines); without one the answer is `400` "Say why you're closing this alert." The closed alert's JSON has `close_note` (and `updated_by` says who closed it); the note is also in the `alert.closed` audit entry. Reopening or acknowledging needs no note and clears `close_note` from the alert (the audit log keeps it). |
+| `GET /api/v1/alerts/{id}` | same | One alert with `actions`: what was done to it (`acknowledged`, `closed` or `open` for reopened), `by` whom, `at` when and the `note` given, oldest first. |
+| `GET /api/v1/suggest?field=user&prefix=al` | any signed-in user | Up to five values of a search field (`source`, `ip`, `src_ip`, `dst_ip`, `user`, `host`, `program`, `country`) that start with the prefix, from the sources the caller may see. |
+| `PATCH /api/v1/alerts/{id}` | same | Acknowledge, close or reopen: `{"status": "acknowledged"}`. Closing needs a note: `{"status": "closed", "note": "Test traffic from the pen test."}` (3 to 1000 characters, no control characters apart from newlines); without one the answer is `400` "Say why you're closing this alert." The closed alert's JSON has `close_note` (and `updated_by` says who closed it); the note is also in the `alert.closed` audit entry. Acknowledging may carry a note too (3 to 1000 characters, or none); reopening needs none. Reopening or acknowledging clears `close_note` from the alert, but every action stays in the alert's `actions` and in the audit log. |
 | `GET /api/v1/rules`, `POST /api/v1/rules`, `PUT`/`DELETE /api/v1/rules/{id}` | any signed-in user (list), admin | Alert rules: `{"name", "description", "enabled", "severity", "query", "min_severity", "threat_only", "source_id", "group_by", "threshold", "window_minutes", "kind"}`. `kind` is `match` (the default), or `volume_over` / `volume_under` to alert when the source in `source_id` (required) sends more than / fewer than `threshold` events in `window_minutes`; those ignore `query`, `min_severity`, `threat_only` and `group_by`. |
 | `GET /api/v1/system` | admin | Database size and version, uptime, backups folder and free space. |
 | `GET`/`PUT /api/v1/system/tls`, `POST /api/v1/system/tls/check` | admin | The HTTPS certificate: `{"mode": "self-signed"/"letsencrypt", "domain"}`; the reply describes the certificates, whether one is being obtained, the last error and what the domain resolves to. The check (`{"domain"}`) says whether that name on port 443 reaches this SIEMLite. |
@@ -718,10 +727,10 @@ time (the agent using it is refused straight away). The switch on the card keeps
 |---|---|
 | **Read-only** | `search_events` (the Database search with its filters, newest first, 200 at most; the original line only with `include_raw`), `get_stats` (the dashboard's numbers for the last N hours), `list_alerts`, `list_rules`, `list_sources` |
 | **Analyst** | the above, and `set_alert_status` (acknowledge, close or reopen an alert; closing needs a `note` saying why) and `create_alert` (open an alert for something found in the logs that no rule describes, with a severity, what it is about and a note saying why; raising it again adds to the open one) |
-| **Admin** | the above, and `list_parsers`, `get_parser`, `draft_parser`, `test_parser`, `save_parser`, `delete_parser`, `create_source`, `update_source`, `delete_source` |
+| **Admin** | the above, and `list_parsers`, `get_parser`, `draft_parser`, `test_parser`, `save_parser`, `delete_parser`, `create_rule` (add an alert rule, on unless told otherwise, checked like one made in the web page), `create_source`, `update_source`, `delete_source` |
 
-Agents can't reach users, passwords, sign-in settings, Microsoft sign-in, certificates, email, backups, retention or alert rules
-(they can read rules). A tool the token's level doesn't allow isn't listed, and calling it by name is refused. The tools run the
+Agents can't reach users, passwords, sign-in settings, Microsoft sign-in, certificates, email, backups, retention, or changing and deleting alert rules
+(they can read rules, and an Admin token can add one with `create_rule`). A tool the token's level doesn't allow isn't listed, and calling it by name is refused. The tools run the
 same checks as the web pages, so a bad search, a missing name or a parser that doesn't compile comes back as a message the agent
 can act on. Everything an agent does is audited: each tool call, searches and other reads included, is recorded in the audit log
 (the INTERNAL source) under the token's name (`agent:<name>`) with the tool, its arguments and whether it worked, and a call the token's

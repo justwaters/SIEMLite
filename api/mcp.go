@@ -258,7 +258,7 @@ func (s *Server) mcpServer() *mcp.Server {
 			Description: "Acknowledge, close or reopen an alert. Closing needs a note saying why (3 to 1000 characters). Recorded in the audit log under this token's name. Only do this when the person you work for asked.",
 			Schema: mcpSchema(map[string]any{"id": idProp("alert"),
 				"status": map[string]any{"type": "string", "enum": []string{"acknowledged", "closed", "open"}, "description": "The new state."},
-				"note":   prop("string", "Why the alert is being closed, 3 to 1000 characters. Required when status is closed; ignored otherwise.")}, "id", "status"),
+				"note":   prop("string", "Why, 3 to 1000 characters. Required when status is closed; optional when acknowledged (it is shown with the alert); ignored when reopening.")}, "id", "status"),
 			Run: run(func(ctx context.Context, args json.RawMessage) (mcp.Result, error) {
 				id, rest, err := withID(args)
 				if err != nil {
@@ -343,6 +343,39 @@ func (s *Server) mcpServer() *mcp.Server {
 					return mcp.Result{}, err
 				}
 				return api(ctx, s.handleDeleteParser, http.MethodDelete, "/api/v1/parsers/"+id, nil, nil, map[string]string{"id": id})
+			})},
+		{Name: "create_rule", Min: mcp.LevelAdmin,
+			Description: "Create an alert rule. A match rule (the default) raises an alert when at least threshold events matching query arrive within window_minutes, counted separately for each group_by value. Volume rules (volume_over, volume_under) watch how much one source (source_id) sends. Repeat rules count one user's events with the same severity or keywords. The rule is on unless you say enabled false, and it applies to events stored from now on. It is checked like one made in the web page: a search that doesn't run is refused, and a name already in use is refused. Recorded in the audit log under this token's name. Check list_rules first so you don't duplicate one, and only add what the person you work for asked for: an overly broad rule floods the alert list.",
+			Schema: mcpSchema(map[string]any{
+				"name":           prop("string", "A short name, 1 to 80 characters, not used by another rule."),
+				"description":    prop("string", "What the rule is for, up to 300 characters."),
+				"kind":           map[string]any{"type": "string", "enum": []string{"match", "volume_over", "volume_under", "repeat_severity", "repeat_keyword", "repeat_both"}, "description": "Default match."},
+				"severity":       prop("integer", "The alert's severity: 1 informational, 2 low, 3 medium, 4 high, 5 critical, 6 fatal."),
+				"query":          prop("string", "The search that events must match (the same syntax as search_events, including field terms such as user=admin). Empty matches every event. For a repeat rule with keywords, the keywords separated by commas."),
+				"min_severity":   prop("integer", "Only count events rated at least this severity (0 to 6)."),
+				"threat_only":    prop("boolean", "Only count events that matched threat intel."),
+				"source_id":      prop("integer", "Only count events from this source (see list_sources). Required for volume rules."),
+				"group_by":       map[string]any{"type": "string", "enum": []string{"", "src_ip", "dst_ip", "user", "host", "source"}, "description": "Count separately for each of these (one alert per value); empty counts all matching events together."},
+				"threshold":      prop("integer", "How many events raise an alert, 1 to 1,000,000."),
+				"window_minutes": prop("integer", "The time window in minutes, 1 to 10080 (7 days)."),
+				"enabled":        prop("boolean", "false creates the rule switched off. Default true."),
+			}, "name", "severity", "threshold", "window_minutes"),
+			Run: run(func(ctx context.Context, args json.RawMessage) (mcp.Result, error) {
+				// Only the rule's own settings are passed on: an agent can't set the id, the built-in flag or the times.
+				var in map[string]json.RawMessage
+				if err := json.Unmarshal(args, &in); err != nil {
+					return mcp.Result{}, errors.New("the arguments must be a JSON object.")
+				}
+				body := map[string]json.RawMessage{}
+				for _, k := range []string{"name", "description", "kind", "severity", "query", "min_severity", "threat_only", "source_id", "group_by", "threshold", "window_minutes", "enabled"} {
+					if v, ok := in[k]; ok {
+						body[k] = v
+					}
+				}
+				if _, ok := body["enabled"]; !ok {
+					body["enabled"] = json.RawMessage("true")
+				}
+				return api(ctx, s.handleSaveRule, http.MethodPost, "/api/v1/rules", nil, body, nil)
 			})},
 		{Name: "create_source", Min: mcp.LevelAdmin,
 			Description: "Create a log source (an access token for sending logs over HTTPS). The new token is in the answer and is shown only once.",

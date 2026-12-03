@@ -8,7 +8,7 @@ import (
 )
 
 // schemaVersion is stored in PRAGMA user_version.
-const schemaVersion = 25
+const schemaVersion = 26
 
 // schemaStatements is the idempotent DDL applied on startup.
 //
@@ -430,6 +430,23 @@ var upgrades = map[int][]string{
 	// v25: closing an alert needs a note saying why; it is kept with the alert while it is closed.
 	24: {
 		`ALTER TABLE alerts ADD COLUMN close_note TEXT NOT NULL DEFAULT ''`,
+	},
+	// v26: what was done to an alert, by whom, when and why (acknowledged, closed, reopened), kept
+	// as a history so the alert's popup can show it. Alerts acknowledged or closed before this
+	// get the one action their row still remembers.
+	25: {
+		`CREATE TABLE IF NOT EXISTS alert_actions (
+			id       INTEGER PRIMARY KEY AUTOINCREMENT,
+			alert_id INTEGER NOT NULL REFERENCES alerts(id) ON DELETE CASCADE,
+			status   TEXT NOT NULL,
+			actor    TEXT NOT NULL DEFAULT '',
+			note     TEXT NOT NULL DEFAULT '',
+			at       INTEGER NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_alert_actions_alert ON alert_actions(alert_id, id)`,
+		`INSERT INTO alert_actions (alert_id, status, actor, note, at)
+			SELECT id, status, updated_by, close_note, updated_at FROM alerts
+			WHERE status IN ('acknowledged', 'closed') AND updated_by != ''`,
 	},
 }
 

@@ -425,7 +425,9 @@ def main(binary, loggen):
             body = page.inner_text("#alerts-body")
             check("SSH brute force" in body, "the generator's attack raised an SSH brute force alert")
             check(page.inner_text("#nav-alerts").strip() not in ("", "0"), "the sidebar counts open alerts")
-            page.locator("#alerts-body tr", has_text="SSH brute force").get_by_role("link", name=re.compile("View events")).first.click()
+            page.locator("#alerts-body tr", has_text="SSH brute force").first.click()
+            page.wait_for_selector("#dlg-alert[open]")
+            page.get_by_role("link", name=re.compile("View events")).click()
             page.wait_for_selector("tr.ev")
             check(page.locator("tr.ev").count() >= 10, "an alert's events open in the Database")
 
@@ -1126,10 +1128,33 @@ def main(binary, loggen):
             page.goto(url + "#/alerts")
             page.wait_for_selector("#alerts-body tr")
             agent_row = page.locator("#alerts-body tr", has_text="E2E agent finding")
-            check(agent_row.count() == 1 and "found by the e2e agent" in agent_row.inner_text() and "10.2.3.4" in agent_row.inner_text(),
-                  "an alert an agent raised is listed with its note")
+            check(agent_row.count() == 1 and "found by the e2e agent" not in agent_row.inner_text() and "10.2.3.4" in agent_row.inner_text(),
+                  "an alert row shows only its title, not its note")
+            check(page.locator("#alerts-body tr").first.locator("td").count() == 1 and page.locator(".alerts-table th").count() == 1,
+                  "the alert list has one column")
+            agent_row.click()
+            page.wait_for_selector("#dlg-alert[open]")
+            pop = page.inner_text("#alert-pop")
+            check("found by the e2e agent" in pop and "First seen" in pop and "Nobody has acknowledged or closed this alert." in pop,
+                  "clicking an alert opens it in full, with its description")
+            page.keyboard.press("Escape")
+            page.wait_for_selector("#dlg-alert", state="hidden")
+
+            # Acknowledge from the popup, with a reason (optional), and see who did it.
             before = page.locator("#alerts-body tr").count()
-            page.locator("#alerts-body tr").first.get_by_role("button", name="Acknowledge").click()
+            page.locator("#alerts-body tr").first.click()
+            page.wait_for_selector("#dlg-alert[open]")
+            page.get_by_role("button", name="Acknowledge", exact=True).click()
+            page.wait_for_selector("#dlg-close-alert[open]")
+            check(not page.is_disabled("#close-alert-ok") and page.inner_text("#close-alert-ok") == "Acknowledge",
+                  "a reason is optional when acknowledging")
+            page.fill("#close-alert-note", "Looking into it now")
+            page.click("#close-alert-ok")
+            page.locator("#alert-pop .action-acknowledged").wait_for()
+            pop = page.inner_text("#alert-pop")
+            check("Acknowledged by admin" in pop and "Looking into it now" in pop,
+                  "the popup shows who acknowledged the alert, when, and why")
+            page.click("#alert-pop .dialog-actions .btn-primary")
             # (Not wait_for_function: its predicate is eval'd in the page, which
             # the Content-Security-Policy forbids. Wait for the last row to go.)
             page.locator("#alerts-body tr").nth(before - 1).wait_for(state="detached")
@@ -1137,7 +1162,9 @@ def main(binary, loggen):
 
             # Closing asks why: the button stays disabled until a note is typed, Enter adds a line, and the note is shown.
             before = page.locator("#alerts-body tr").count()
-            page.locator("#alerts-body tr").first.get_by_role("button", name="Close", exact=True).click()
+            page.locator("#alerts-body tr").first.click()
+            page.wait_for_selector("#dlg-alert[open]")
+            page.get_by_role("button", name="Close alert", exact=True).click()
             page.wait_for_selector("#dlg-close-alert[open]")
             check(page.is_disabled("#close-alert-ok"), "the close dialog's Close alert button is disabled without a note")
             page.fill("#close-alert-note", "  ")
@@ -1147,11 +1174,68 @@ def main(binary, loggen):
             check(page.is_visible("#dlg-close-alert") and "\n" in page.input_value("#close-alert-note"), "Enter in the note adds a line instead of closing")
             check(not page.is_disabled("#close-alert-ok"), "a note enables Close alert")
             page.click("#close-alert-ok")
+            page.locator("#alert-pop .action-closed").wait_for()
+            page.click("#alert-pop .dialog-actions .btn-primary")
             page.locator("#alerts-body tr").nth(before - 1).wait_for(state="detached")
             page.click('[data-atab="closed"]')
-            page.wait_for_selector("#alerts-body .close-note")
-            check("Known test traffic" in page.inner_text("#alerts-body .close-note") and "Closed by" in page.inner_text("#alerts-body .close-note"),
-                  "a closed alert shows who closed it and why")
+            page.wait_for_selector("#alerts-body tr.alert-row")
+            page.locator("#alerts-body tr.alert-row").first.click()
+            page.wait_for_selector("#dlg-alert[open]")
+            pop = page.inner_text("#alert-pop")
+            check("Known test traffic" in pop and "Closed by admin" in pop,
+                  "a closed alert's popup shows who closed it, when, and why")
+            page.keyboard.press("Escape")
+            page.wait_for_selector("#dlg-alert", state="hidden")
+
+            # The search box completes field names and values: five at most, arrow keys to choose, Enter or Tab to take one.
+            page.goto(url + "#/database")
+            page.wait_for_selector("tr.ev")
+            page.fill("#q", "")
+            page.click("#q")
+            page.keyboard.type("so")
+            page.wait_for_selector("#q-suggest li")
+            check(page.locator("#q-suggest li").count() == 1 and page.inner_text("#q-suggest li") .startswith("source="),
+                  "typing 'so' offers source=")
+            check(page.get_attribute("#q", "aria-expanded") == "true", "the search box says its list is open")
+            page.keyboard.press("ArrowDown")
+            check(page.get_attribute("#q-suggest li", "aria-selected") == "true", "the arrow key chooses the first choice")
+            page.keyboard.press("Enter")
+            check(page.input_value("#q") == "source=", "Enter takes the chosen field name")
+            page.wait_for_selector("#q-suggest li")
+            n = page.locator("#q-suggest li").count()
+            check(1 <= n <= 5, f"after 'source=' it offers sources, {n} of them (at most five)")
+            first = page.inner_text("#q-suggest li .val")
+            page.keyboard.press("ArrowDown"); page.keyboard.press("ArrowDown"); page.keyboard.press("ArrowUp")
+            check(page.get_attribute("#q-suggest li:nth-child(1)", "aria-selected") == "true", "the arrow keys move up and down the choices")
+            page.keyboard.press("Tab")
+            check(page.input_value("#q") in ("source=" + first, 'source="' + first + '"'), "Tab takes a source name")
+            check(page.locator("#q-suggest li").count() == 0, "the list closes once a value is taken")
+            # A list made for an earlier keystroke can't be taken: the highlighted choice is left alone once the text changes.
+            page.fill("#q", "")
+            page.keyboard.type("source=")
+            page.wait_for_selector("#q-suggest li")
+            page.keyboard.press("ArrowDown")
+            page.keyboard.press("x")
+            page.keyboard.press("Enter")
+            check(page.input_value("#q") == "source=x", "a choice made before the next keystroke isn't put in after it")
+            # Tab only takes a choice you made: on a plain word it moves on.
+            page.fill("#q", "")
+            page.keyboard.type("user")
+            page.wait_for_selector("#q-suggest li")
+            page.keyboard.press("Tab")
+            check(page.input_value("#q") == "user", "Tab with nothing chosen leaves the word alone")
+            page.fill("#q", "")
+            page.keyboard.type("severity=cr")
+            page.wait_for_selector("#q-suggest li")
+            check(page.inner_text("#q-suggest li .val") == "critical", "severity values are offered")
+            page.keyboard.press("Escape")
+            check(page.locator("#q-suggest li").count() == 0, "Escape closes the list")
+            page.keyboard.type(" so")
+            page.wait_for_selector("#q-suggest li")
+            page.keyboard.press("Enter")  # nothing chosen: Enter searches as it always has
+            page.wait_for_timeout(300)
+            check(page.locator("#q-suggest li").count() == 0 and page.input_value("#q") == "severity=cr so", "Enter with nothing chosen searches")
+            page.fill("#q", "")
 
             # An address that is only text, in an event's message or in its raw JSON, has the hover tip and the right-click menu too.
             tp = session()  # a new browser profile: the columns here are the default widths, not ones an earlier check resized

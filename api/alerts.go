@@ -45,6 +45,27 @@ func (s *Server) handleListAlerts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"alerts": list, "counts": counts})
 }
 
+// handleGetAlert returns one alert with what was done to it: who acknowledged, closed or
+// reopened it, when, and why.
+func (s *Server) handleGetAlert(w http.ResponseWriter, r *http.Request) {
+	if !s.canSeeAlerts(w, r) {
+		return
+	}
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	a, acts, err := s.deps.Repo.GetAlert(r.Context(), id)
+	if errors.Is(err, storage.ErrAlertNotFound) {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	} else if err != nil {
+		s.internal(w, "get alert", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"alert": a, "actions": acts})
+}
+
 // closeNoteProblem is the message for a close that has no usable note.
 const closeNoteProblem = "Say why you're closing this alert."
 
@@ -90,6 +111,13 @@ func (s *Server) handleSetAlertStatus(w http.ResponseWriter, r *http.Request) {
 		var ok bool
 		if note, ok = cleanCloseNote(req.Note); !ok {
 			writeError(w, http.StatusBadRequest, closeNoteProblem)
+			return
+		}
+	}
+	if req.Status == storage.AlertAcknowledged && strings.TrimSpace(req.Note) != "" {
+		var ok bool
+		if note, ok = cleanCloseNote(req.Note); !ok {
+			writeError(w, http.StatusBadRequest, "A reason is 3 to 1000 characters, or leave it empty.")
 			return
 		}
 	}

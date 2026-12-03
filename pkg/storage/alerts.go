@@ -988,7 +988,12 @@ func (r *Repository) SetAlertStatus(ctx context.Context, id int64, status, by, n
 			return nil, err
 		}
 	}
-	res, err := r.db.Write.ExecContext(ctx, `UPDATE alerts SET status = ?, updated_by = ?, updated_at = ?,
+	tx, err := r.db.Write.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("set alert status: %w", err)
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE alerts SET status = ?, updated_by = ?, updated_at = ?,
 		close_note = CASE WHEN ? = 'closed' THEN ? ELSE '' END,
 		closed_seq = CASE WHEN ? = 'closed' THEN MAX(closed_seq, ?) ELSE closed_seq END WHERE id = ?`, status, by, nowMs, status, note, status, closedSeq, id)
 	if err != nil {
@@ -996,6 +1001,13 @@ func (r *Repository) SetAlertStatus(ctx context.Context, id int64, status, by, n
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, ErrAlertNotFound
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO alert_actions (alert_id, status, actor, note, at) VALUES (?, ?, ?, ?, ?)`,
+		id, status, by, note, nowMs); err != nil {
+		return nil, fmt.Errorf("record alert action: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("set alert status: %w", err)
 	}
 	var a Alert
 	var rid sql.NullInt64
@@ -1011,6 +1023,49 @@ func (r *Repository) SetAlertStatus(ctx context.Context, id int64, status, by, n
 		a = one[0]
 	}
 	return &a, err
+}
+
+// AlertAction is one thing done to an alert: it was acknowledged, closed or reopened (Status),
+// by whom, when, and the reason they gave (closing needs one; acknowledging may have one).
+type AlertAction struct {
+	Status string `json:"status"`
+	By     string `json:"by"`
+	Note   string `json:"note,omitempty"`
+	At     int64  `json:"at"`
+}
+
+// GetAlert returns one alert and what has been done to it, oldest action first.
+func (r *Repository) GetAlert(ctx context.Context, id int64) (*Alert, []AlertAction, error) {
+	var a Alert
+	var rid sql.NullInt64
+	err := r.db.Read.QueryRowContext(ctx, `SELECT id, rule_id, rule_name, severity, group_by, group_value, status, count, first_seen,
+		last_seen, created_at, updated_at, updated_by, note, close_note FROM alerts WHERE id = ?`, id).Scan(&a.ID, &rid, &a.RuleName,
+		&a.Severity, &a.GroupBy, &a.GroupValue, &a.Status, &a.Count, &a.FirstSeen, &a.LastSeen, &a.CreatedAt, &a.UpdatedAt, &a.UpdatedBy, &a.Note, &a.CloseNote)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, ErrAlertNotFound
+	} else if err != nil {
+		return nil, nil, fmt.Errorf("get alert: %w", err)
+	}
+	if rid.Valid {
+		a.RuleID = &rid.Int64
+	}
+	one := []Alert{a}
+	r.labelAlerts(ctx, one)
+	a = one[0]
+	rows, err := r.db.Read.QueryContext(ctx, `SELECT status, actor, note, at FROM alert_actions WHERE alert_id = ? ORDER BY id`, id)
+	if err != nil {
+		return nil, nil, fmt.Errorf("alert actions: %w", err)
+	}
+	defer rows.Close()
+	acts := []AlertAction{}
+	for rows.Next() {
+		var x AlertAction
+		if err := rows.Scan(&x.Status, &x.By, &x.Note, &x.At); err != nil {
+			return nil, nil, err
+		}
+		acts = append(acts, x)
+	}
+	return &a, acts, rows.Err()
 }
 
 // CountOpenAlerts returns the number of open alerts.

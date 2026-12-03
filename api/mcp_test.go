@@ -192,12 +192,12 @@ func TestMCPTokensAndLevels(t *testing.T) {
 	if len(an) != 7 || !has(an, "set_alert_status", "create_alert") || has(an, "create_source") {
 		t.Errorf("analyst tools = %v", an)
 	}
-	if len(adm) != 16 || !has(adm, "create_source", "update_source", "delete_source", "save_parser", "draft_parser", "test_parser", "list_parsers", "get_parser", "delete_parser") {
+	if len(adm) != 17 || !has(adm, "create_rule", "create_source", "update_source", "delete_source", "save_parser", "draft_parser", "test_parser", "list_parsers", "get_parser", "delete_parser") {
 		t.Errorf("admin tools = %v", adm)
 	}
 	for _, forbidden := range []string{"user", "password", "tls", "backup", "retention", "email", "entra", "rule"} {
 		for _, n := range adm {
-			if strings.Contains(n, forbidden) && n != "list_rules" {
+			if strings.Contains(n, forbidden) && n != "list_rules" && n != "create_rule" {
 				t.Errorf("the admin level has a %q tool: %s", forbidden, n)
 			}
 		}
@@ -433,6 +433,34 @@ func TestMCPTools(t *testing.T) {
 	}
 	if text, isErr := e.tool(admin, "get_parser", map[string]any{"id": pid}); isErr || !strings.Contains(text, "login lines") {
 		t.Errorf("get_parser = %q %v", text, isErr)
+	}
+	// An admin token can add an alert rule: on by default, checked like the web page's, and never builtin.
+	if msg, isErr := e.tool(analyst, "create_rule", map[string]any{"name": "x", "severity": 3, "threshold": 1, "window_minutes": 5}); !isErr || !strings.Contains(msg, "analyst") {
+		t.Errorf("an analyst token created a rule: %q %v", msg, isErr)
+	}
+	text, isErr = e.tool(admin, "create_rule", map[string]any{"name": "Agent rule", "description": "From an agent", "severity": 4, "query": "failed",
+		"group_by": "src_ip", "threshold": 5, "window_minutes": 10, "builtin": true, "id": 1})
+	var madeRule struct {
+		ID      int64  `json:"id"`
+		Enabled bool   `json:"enabled"`
+		Builtin bool   `json:"builtin"`
+		Kind    string `json:"kind"`
+	}
+	json.Unmarshal([]byte(text), &madeRule)
+	if isErr || madeRule.ID <= 1 || !madeRule.Enabled || madeRule.Builtin || madeRule.Kind != "match" {
+		t.Errorf("create_rule = %q %v %+v", text, isErr, madeRule)
+	}
+	if msg, isErr := e.tool(admin, "create_rule", map[string]any{"name": "Agent rule", "severity": 4, "threshold": 5, "window_minutes": 10}); !isErr || !strings.Contains(msg, "already exists") {
+		t.Errorf("a duplicate rule name = %q %v", msg, isErr)
+	}
+	if msg, isErr := e.tool(admin, "create_rule", map[string]any{"name": "Broken", "severity": 4, "query": "\"unclosed", "threshold": 5, "window_minutes": 10}); !isErr || !strings.Contains(msg, "search") {
+		t.Errorf("a rule whose search doesn't run = %q %v", msg, isErr)
+	}
+	if msg, isErr := e.tool(admin, "create_rule", map[string]any{"name": "Off", "severity": 2, "threshold": 1, "window_minutes": 1, "enabled": false}); isErr || !strings.Contains(msg, `"enabled":false`) {
+		t.Errorf("a rule created switched off = %q %v", msg, isErr)
+	}
+	if text, _ = e.tool(admin, "list_rules", map[string]any{}); !strings.Contains(text, "Agent rule") {
+		t.Errorf("list_rules doesn't show the new rule: %s", text)
 	}
 	if msg, isErr := e.tool(admin, "save_parser", map[string]any{"definition": map[string]any{"name": "bad", "format": "pattern", "pattern": "{unclosed"}}); !isErr || msg == "" {
 		t.Errorf("a bad parser = %q %v", msg, isErr)

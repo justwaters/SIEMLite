@@ -132,6 +132,41 @@ func TestFailedSignInsRaiseAnAlert(t *testing.T) {
 	if got := e.call(sam, "PATCH", path, map[string]any{"status": "open"}, &re, nil); got != 200 || re.Status != "open" || re.CloseNote != "" {
 		t.Errorf("reopen = %d %+v", got, re)
 	}
+	// The alert's popup reads what was done to it: who, when and why, oldest first.
+	var one struct {
+		Alert   storage.Alert         `json:"alert"`
+		Actions []storage.AlertAction `json:"actions"`
+	}
+	if got := e.call(sam, "GET", path, nil, &one, nil); got != 200 || one.Alert.ID == 0 {
+		t.Fatalf("get alert = %d %+v", got, one)
+	}
+	var seq []string
+	for _, a := range one.Actions {
+		seq = append(seq, a.Status+" by "+a.By)
+		if a.At == 0 {
+			t.Errorf("action %+v has no time", a)
+		}
+	}
+	if strings.Join(seq, ", ") != "acknowledged by sam, closed by sam, open by sam" {
+		t.Errorf("actions = %v", seq)
+	}
+	if n := one.Actions[1].Note; !strings.Contains(n, "pen test") {
+		t.Errorf("close action note = %q", n)
+	}
+	// An acknowledgement may give a reason, but a bad one is refused.
+	if got := e.call(sam, "PATCH", path, map[string]any{"status": "acknowledged", "note": "x"}, nil, nil); got != 400 {
+		t.Errorf("acknowledge with a one-character reason = %d", got)
+	}
+	if got := e.call(sam, "PATCH", path, map[string]any{"status": "acknowledged", "note": "Looking into it now."}, nil, nil); got != 200 {
+		t.Errorf("acknowledge with a reason = %d", got)
+	}
+	e.call(sam, "GET", path, nil, &one, nil)
+	if last := one.Actions[len(one.Actions)-1]; last.Status != "acknowledged" || last.Note != "Looking into it now." {
+		t.Errorf("last action = %+v", last)
+	}
+	if got := e.call(sam, "GET", "/api/v1/alerts/999", nil, nil, nil); got != 404 {
+		t.Errorf("get a missing alert = %d", got)
+	}
 }
 
 func TestRuleValidation(t *testing.T) {

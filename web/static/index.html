@@ -296,12 +296,20 @@
   .page-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
   /* Search fields */
-  .field { display: flex; align-items: center; gap: 4px; background: var(--surface); border: 1px solid var(--rule);
+  .field { position: relative; display: flex; align-items: center; gap: 4px; background: var(--surface); border: 1px solid var(--rule);
            border-radius: 10px; padding: 0 8px 0 16px; transition: box-shadow .2s, border-color .2s; }
   .field:focus-within { border-color: var(--ink-2); box-shadow: 0 0 0 4px var(--raised); }
   .field > .icon { color: var(--ink-2); }
   .field input.q { flex: 1; min-width: 0; border: 0; background: none; outline: none; font-family: var(--mono); padding: 12px 10px; font-size: 15px; }
   .field input.q::placeholder { color: var(--ink-2); opacity: .7; }
+
+  /* Search completion: at most five choices under the box */
+  .suggest { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 30; margin: 0; padding: 4px; list-style: none;
+             background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 18px 40px -18px rgba(0, 0, 0, .5); }
+  .suggest li { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 8px 12px; border-radius: 7px; cursor: pointer; }
+  .suggest li[aria-selected="true"], .suggest li:hover { background: var(--raised); }
+  .suggest .val { font-family: var(--mono); font-size: 14px; overflow-wrap: anywhere; }
+  .suggest .hint { color: var(--ink-2); font-size: 13px; white-space: nowrap; }
 
   /* Dashboard */
   .dash-search { max-width: 820px; margin: 9vh auto 0; }
@@ -605,8 +613,28 @@
                font-size: 12px; font-weight: 700; text-align: center; line-height: 20px; }
   .alert-tabs { margin-bottom: 14px; }
   .alert-tabs .n { color: var(--ink-2); font-variant-numeric: tabular-nums; }
-  .alerts-table td { white-space: nowrap; }
-  .alerts-table td.what { white-space: normal; min-width: 220px; }
+  .alerts-table td { white-space: normal; }
+  .alert-row { cursor: pointer; }
+  .alert-row:hover { background: var(--raised); }
+  .alert-title { all: unset; box-sizing: border-box; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; width: 100%; cursor: pointer; }
+  .alert-title:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; border-radius: 4px; }
+  .sev-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); flex: none; }
+  .pop { display: grid; gap: 16px; padding: 22px; }
+  .pop h2 { overflow-wrap: anywhere; }
+  .pop .grp { font-family: var(--mono); font-size: 15px; font-weight: 400; color: var(--ink-2); margin-left: 10px; }
+  .pop .grp.none { font-family: var(--sans); font-style: italic; }
+  .pop .dialog-actions { flex-wrap: wrap; }
+  .pop h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+  .pop-desc { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .pop-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; font-size: 14px; }
+  .pop-facts dt { color: var(--ink-2); }
+  .pop-facts dd { margin: 0; overflow-wrap: anywhere; }
+  .pop-section { display: grid; gap: 10px; }
+  .pop-action { border-left: 3px solid var(--rule); padding: 2px 0 2px 12px; }
+  .pop-action.action-acknowledged { border-left-color: var(--sev-3); }
+  .pop-action.action-closed { border-left-color: var(--ink-2); }
+  .pop-action .why { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+  .pop-action .why.muted { color: var(--ink-2); }
   .alerts-table .grp { font-family: var(--mono); font-size: 13px; color: var(--ink-2); margin-left: 8px; }
   .alerts-table .grp.none { font-family: var(--sans); font-style: italic; }
   .status-open { color: var(--sev-5); font-weight: 600; }
@@ -1090,7 +1118,7 @@
       </div>
       <div class="table-wrap" id="alerts-wrap">
         <table class="data alerts-table">
-          <thead><tr><th>Severity</th><th>Alert</th><th>Events</th><th>First seen</th><th>Last seen</th><th>Status</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+          <thead><tr><th>Alert</th></tr></thead>
           <tbody id="alerts-body"></tbody>
         </table>
       </div>
@@ -2129,10 +2157,14 @@
   </form>
 </dialog>
 
+<dialog id="dlg-alert" class="wide" aria-labelledby="alert-pop-title">
+  <div class="pop" id="alert-pop"></div>
+</dialog>
+
 <dialog id="dlg-close-alert">
   <form method="dialog" id="close-alert-form">
-    <h2>Close this alert?</h2>
-    <label class="field-label">Why is this alert being closed?
+    <h2 id="close-alert-title">Close this alert?</h2>
+    <label class="field-label"><span id="close-alert-label">Why is this alert being closed?</span>
       <textarea id="close-alert-note" maxlength="1000" rows="4" placeholder="For example: test traffic from the pen test, no action needed"></textarea>
     </label>
     <div class="dialog-actions">
@@ -3470,6 +3502,116 @@ async function showMore() {
 $("more").onclick = showMore;
 // Scrolling to the button loads the next events, so the page keeps going like a feed.
 if ("IntersectionObserver" in window) new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) showMore(); }, { rootMargin: "400px" }).observe($("more-wrap"));
+// --- Search box completion ---
+// Typing the start of a field name (so) offers the field (source=); after a field and an equals
+// sign (source=) it offers values. Field names and fixed values are known here. Other values come
+// from /api/v1/suggest, which only looks at the sources the signed-in person may see, so a limited
+// user is never offered anything outside them. At most five choices show; the arrow keys move
+// through them, Enter or Tab takes the chosen one, and Escape closes the list. With no choice made,
+// Enter searches and Tab moves on, as always.
+const SEARCH_FIELDS = [["ip", "either address"], ["src_ip", "source address"], ["dst_ip", "destination address"], ["user", "user name"],
+  ["host", "reporting device"], ["program", "program or product"], ["source", "log source"], ["severity", "info to fatal"],
+  ["category", "category number"], ["country", "two-letter code"], ["asn", "AS number"], ["threat", "true or false"]];
+const SEARCH_FIXED = { severity: ["info", "low", "medium", "high", "critical", "fatal"], threat: ["true", "false"] };
+const SEARCH_LOOKUP = new Set(["ip", "src_ip", "dst_ip", "user", "host", "program", "source", "country"]);
+const SUGGEST_MAX = 5;
+// searchToken finds the word the caret is in (words are split on spaces outside quotes), and where
+// the value being typed starts when that word is field=value (after the last comma outside quotes).
+function searchToken(text, caret) {
+  let start = 0, quote = "", valueAt = -1, eq = -1;
+  for (let i = 0; i < caret; i++) {
+    const c = text[i];
+    if (quote) { if (c === quote) quote = ""; continue; }
+    if (c === " ") { start = i + 1; eq = -1; valueAt = -1; continue; }
+    if (c === '"' || (c === "'" && (text[i - 1] === "=" || text[i - 1] === ","))) { quote = c; continue; }
+    if (c === "=" && eq < 0) { eq = i; valueAt = i + 1; }
+    else if (c === "," && eq >= 0) valueAt = i + 1;
+  }
+  return { start, quote, eq, valueAt };
+}
+function attachSuggest(input) {
+  const list = el("ul", { className: "suggest", role: "listbox", id: input.id + "-suggest", hidden: true });
+  input.parentElement.append(list);
+  input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-controls", list.id); input.setAttribute("aria-expanded", "false");
+  let items = [], at = -1, seq = 0, timer = 0, ctx = null;
+  const close = () => {
+    seq++; clearTimeout(timer); items = []; at = -1; list.hidden = true; list.replaceChildren();
+    input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant");
+  };
+  const mark = () => {
+    [...list.children].forEach((li, i) => li.setAttribute("aria-selected", String(i === at)));
+    if (at >= 0) input.setAttribute("aria-activedescendant", list.children[at].id); else input.removeAttribute("aria-activedescendant");
+  };
+  const show = (found, c) => {
+    items = found.slice(0, SUGGEST_MAX); ctx = { ...c, text: input.value, caret: input.selectionStart }; at = -1;
+    if (!items.length) { close(); return; }
+    list.replaceChildren(...items.map((it, i) => {
+      const li = el("li", { role: "option", id: `${list.id}-${i}`, "aria-selected": "false" }, el("span", { className: "val", textContent: it.shown }),
+        it.hint ? el("span", { className: "hint", textContent: it.hint }) : "");
+      li.onmousedown = (e) => { e.preventDefault(); accept(i); };
+      return li;
+    }));
+    list.hidden = false; input.setAttribute("aria-expanded", "true");
+  };
+  // fresh: the list was made for what the box says now. A list for an earlier keystroke may still be
+  // showing for a moment; taking a choice from it would put a value into the wrong place.
+  const fresh = () => !list.hidden && items.length > 0 && !!ctx && ctx.text === input.value && ctx.caret === input.selectionStart;
+  const accept = (i) => {
+    const it = items[i];
+    if (!it || !ctx || !fresh()) return;
+    const v = input.value, caret = input.selectionStart;
+    input.value = v.slice(0, ctx.from) + it.insert + v.slice(caret);
+    const pos = ctx.from + it.insert.length;
+    input.setSelectionRange(pos, pos);
+    close();
+    if (it.insert.endsWith("=")) refresh(); // a field was chosen: offer its values next
+  };
+  const refresh = async () => {
+    const my = ++seq;
+    const text = input.value, caret = input.selectionStart;
+    if (caret !== input.selectionEnd || !text) { close(); return; }
+    const t = searchToken(text, caret);
+    const word = text.slice(t.start, caret);
+    if (t.eq < 0) {
+      if (t.quote || !/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(word)) { close(); return; }
+      const w = word.toLowerCase();
+      show(SEARCH_FIELDS.filter(([n]) => n.startsWith(w)).map(([n, hint]) => ({ shown: n + "=", insert: n + "=", hint })), { from: t.start });
+      return;
+    }
+    const field = text.slice(t.start, t.eq).toLowerCase();
+    let prefix = text.slice(t.valueAt, caret);
+    if (/^["']/.test(prefix)) prefix = prefix.slice(1);
+    if (/["']$/.test(prefix) && t.quote === "") { close(); return; } // the value is already closed
+    let found;
+    if (SEARCH_FIXED[field]) found = SEARCH_FIXED[field].filter((v) => v.startsWith(prefix.toLowerCase()));
+    else if (SEARCH_LOOKUP.has(field)) {
+      try { found = (await apiJSON(`/api/v1/suggest?field=${encodeURIComponent(field)}&prefix=${encodeURIComponent(prefix)}`)).values; }
+      catch { found = []; }
+    } else found = [];
+    if (my !== seq) return; // typing went on while this was loading
+    show(found.filter((v) => !v.includes('"')).map((v) => ({ shown: v, insert: /[\s,']/.test(v) ? `"${v}"` : v })), { from: t.valueAt });
+  };
+  const later = () => { clearTimeout(timer); timer = setTimeout(refresh, 120); };
+  input.addEventListener("input", () => { seq++; later(); }); // an answer still on its way is for an earlier keystroke
+  input.addEventListener("click", later);
+  input.addEventListener("blur", close);
+  input.addEventListener("keyup", (e) => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) later(); });
+  input.addEventListener("keydown", (e) => {
+    const open = fresh();
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!open) { if (e.key === "ArrowDown") { refresh(); e.preventDefault(); } return; }
+      e.preventDefault();
+      at = e.key === "ArrowDown" ? (at + 1) % items.length : (at <= 0 ? items.length - 1 : at - 1);
+      mark();
+    } else if (e.key === "Enter" && open && at >= 0) { e.preventDefault(); accept(at); }
+    else if (e.key === "Tab" && open && at >= 0 && !e.shiftKey) { e.preventDefault(); accept(at); } // Tab only takes a choice you made; otherwise it moves on
+    else if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); close(); }
+  });
+  input.form && input.form.addEventListener("submit", close);
+}
+attachSuggest($("q"));
+attachSuggest($("dash-q"));
 $("db-form").onsubmit = (e) => { e.preventDefault(); runSearch(); };
 $("filters-btn").onclick = () => {
   const open = $("filters").hidden;
@@ -4748,46 +4890,96 @@ async function loadAlertsView() {
   const empty = { open: "No open alerts. They appear here when a rule matches.", acknowledged: "No acknowledged alerts.",
                   closed: "No closed alerts yet.", all: "No alerts yet. They appear here when a rule matches." }[alertTab];
   $("alerts-body").replaceChildren(...(data.alerts.length ? data.alerts.map(alertRow) :
-    [el("tr", { className: "empty" }, el("td", { colSpan: 7, textContent: empty }))]));
+    [el("tr", { className: "empty" }, el("td", { textContent: empty }))]));
 }
-// askCloseNote asks why an alert is being closed; it gives the trimmed note, or null if the person cancels.
-function askCloseNote() {
+// askNote asks for the reason behind an alert action, in a small dialog. It gives the trimmed
+// reason, or null if the person cancels. A required reason is 3 to 1000 characters; an optional
+// one may also be left empty.
+const CLOSE_ASK = { title: "Close this alert?", label: "Why is this alert being closed?", ok: "Close alert", required: true,
+                    hint: "For example: test traffic from the pen test, no action needed" };
+const ACK_ASK = { title: "Acknowledge this alert?", label: "Anything to note? (optional)", ok: "Acknowledge", required: false,
+                  hint: "For example: looking into it now" };
+function askNote(ask) {
   const d = $("dlg-close-alert"), box = $("close-alert-note"), ok = $("close-alert-ok");
-  const valid = () => { const n = box.value.trim().length; return n >= 3 && n <= 1000; };
+  $("close-alert-title").textContent = ask.title; $("close-alert-label").textContent = ask.label;
+  ok.textContent = ask.ok; box.placeholder = ask.hint;
+  const valid = () => { const n = box.value.trim().length; return (n === 0 && !ask.required) || (n >= 3 && n <= 1000); };
   box.oninput = () => { ok.disabled = !valid(); };
   box.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && valid()) { e.preventDefault(); d.close("ok"); } };
-  box.value = ""; ok.disabled = true;
+  box.value = ""; ok.disabled = !valid();
   return new Promise((resolve) => {
     d.onclose = () => resolve(d.returnValue === "ok" ? box.value.trim() : null);
     d.returnValue = ""; d.showModal(); box.focus();
   });
 }
+const alertWhen = (ms) => new Date(ms).toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+// alertTitle is what an alert is called in the list and in its popup: the rule and what it grouped by.
+function alertTitle(a) {
+  const out = [el("b", { textContent: a.rule_name })];
+  if (a.group_value) out.push(el("span", { className: "grp" }, (a.group_by === "src_ip" || a.group_by === "dst_ip") && !a.group_label ? ipPlain(a.group_value) : (a.group_label || a.group_value)));
+  else if (a.group_by) out.push(el("span", { className: "grp none", textContent: `no ${GROUP_LABEL[a.group_by]}` }));
+  return out;
+}
 function alertRow(a) {
+  const sev = el("i", { className: "sev-dot", title: SEV[a.severity] }); sev.style.setProperty("--c", `var(--sev-${a.severity})`);
+  const open = () => openAlertPopup(a.id);
+  const btn = el("button", { type: "button", className: "alert-title", onclick: open },
+    sev, el("span", { className: "visually-hidden", textContent: SEV[a.severity] + ": " }), ...alertTitle(a));
+  return el("tr", { className: "alert-row", onclick: (e) => { if (!e.target.closest("button, a")) open(); } }, el("td", {}, btn));
+}
+// openAlertPopup shows one alert in full: what it is, its description, and who did what to it, when and why.
+async function openAlertPopup(id) {
+  let data;
+  try { data = await apiJSON("/api/v1/alerts/" + id); } catch (err) { notice($("alerts-msg"), err.message); return; }
+  renderAlertPopup(data.alert, data.actions);
+  const d = $("dlg-alert");
+  if (!d.open) d.showModal();
+}
+const ACTION_LABEL = { acknowledged: "Acknowledged", closed: "Closed", open: "Reopened" };
+function renderAlertPopup(a, actions) {
+  const d = $("dlg-alert"), rule = rulesCache.find((x) => x.id === a.rule_id);
   const sev = el("span", { className: "sev" }, el("i"), SEV[a.severity]); sev.style.setProperty("--c", `var(--sev-${a.severity})`);
-  const what = el("td", { className: "what" });
-  what.append(el("b", { textContent: a.rule_name }));
-  if (a.group_value) what.append(el("span", { className: "grp" }, (a.group_by === "src_ip" || a.group_by === "dst_ip") && !a.group_label ? ipPlain(a.group_value) : (a.group_label || a.group_value)));
-  else if (a.group_by) what.append(el("span", { className: "grp none", textContent: `no ${GROUP_LABEL[a.group_by]}` }));
-  if (a.note) what.append(el("div", { className: "muted", textContent: a.note }));
-  if (a.status === "closed" && a.close_note) what.append(el("div", { className: "muted close-note", textContent: `Closed by ${a.updated_by || "someone"}: ${a.close_note}` }));
-  const fmt = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-  const set = (status) => async () => {
+  const description = (rule && rule.description) || a.note || "";
+  const facts = el("dl", { className: "pop-facts" });
+  const fact = (k, v) => facts.append(el("dt", { textContent: k }), el("dd", {}, v));
+  fact("Severity", sev);
+  fact("Status", el("span", { className: "status-" + a.status, textContent: a.status[0].toUpperCase() + a.status.slice(1) }));
+  fact("Events", nf.format(a.count));
+  fact("First seen", alertWhen(a.first_seen));
+  fact("Last seen", alertWhen(a.last_seen));
+  if (rule) fact("Rule", ruleSentence(rule));
+
+  const history = el("section", { className: "pop-section", "aria-label": "What happened to this alert" }, el("h3", { textContent: "Handling" }));
+  if (!actions.length) history.append(el("p", { className: "muted", textContent: "Nobody has acknowledged or closed this alert." }));
+  for (const x of [...actions].reverse()) {
+    history.append(el("div", { className: "pop-action action-" + x.status },
+      el("div", { className: "who" }, el("b", { textContent: ACTION_LABEL[x.status] || x.status }), ` by ${x.by || "someone"} on ${alertWhen(x.at)}`),
+      x.note ? el("p", { className: "why", textContent: x.note })
+             : el("p", { className: "why muted", textContent: x.status === "open" ? "Reopened for another look." : "No reason given." })));
+  }
+
+  const act = (status) => async () => {
     let note;
-    if (status === "closed") { note = await askCloseNote(); if (note === null) return; }
-    try { await apiJSON("/api/v1/alerts/" + a.id, { method: "PATCH", json: { status, note } }); loadAlertsView(); }
-    catch (err) { notice($("alerts-msg"), err.message); }
+    if (status === "closed" || status === "acknowledged") { note = await askNote(status === "closed" ? CLOSE_ASK : ACK_ASK); if (note === null) return; }
+    try {
+      await apiJSON("/api/v1/alerts/" + a.id, { method: "PATCH", json: { status, note } });
+      const data = await apiJSON("/api/v1/alerts/" + a.id);
+      renderAlertPopup(data.alert, data.actions);
+      loadAlertsView();
+    } catch (err) { notice($("alert-pop-msg"), err.message); }
   };
-  const acts = [el("a", { className: "btn btn-small", href: alertLink(a), textContent: "View events" })];
-  if (a.status === "open") acts.push(el("button", { className: "btn btn-small", textContent: "Acknowledge", onclick: set("acknowledged") }));
-  if (a.status !== "closed") acts.push(el("button", { className: "btn btn-small", textContent: "Close", onclick: set("closed") }));
-  else acts.push(el("button", { className: "btn btn-small", textContent: "Reopen", onclick: set("open") }));
-  return el("tr", {},
-    el("td", {}, sev), what,
-    el("td", { textContent: nf.format(a.count) }),
-    el("td", { className: "muted", textContent: fmt(a.first_seen) }),
-    el("td", { className: "muted", textContent: fmt(a.last_seen) }),
-    el("td", { className: "status-" + a.status, textContent: a.status[0].toUpperCase() + a.status.slice(1), title: a.updated_by ? "By " + a.updated_by : "" }),
-    el("td", { className: "actions" }, el("div", { className: "row-actions" }, ...acts)));
+  const acts = [el("a", { className: "btn", href: alertLink(a), textContent: "View events", onclick: () => d.close() })];
+  if (a.status === "open") acts.push(el("button", { className: "btn", type: "button", textContent: "Acknowledge", onclick: act("acknowledged") }));
+  if (a.status !== "closed") acts.push(el("button", { className: "btn", type: "button", textContent: "Close alert", onclick: act("closed") }));
+  else acts.push(el("button", { className: "btn", type: "button", textContent: "Reopen", onclick: act("open") }));
+  acts.push(el("button", { className: "btn btn-primary", type: "button", textContent: "Done", onclick: () => d.close() }));
+
+  $("alert-pop").replaceChildren(
+    el("h2", { id: "alert-pop-title" }, ...alertTitle(a)),
+    description ? el("p", { className: "pop-desc", textContent: description }) : "",
+    facts, history,
+    el("div", { className: "notice", id: "alert-pop-msg", role: "status", hidden: true }),
+    el("div", { className: "dialog-actions" }, ...acts));
 }
 // alertLink opens the Database on the events behind an alert.
 function alertLink(a) {
@@ -5734,7 +5926,7 @@ function levelSelect(t) {
     ...mcpView.levels.map((l) => el("option", { value: l.id, textContent: l.label, selected: l.id === t.level })));
   sel.onchange = async () => {
     const to = sel.value, name = (id) => (mcpView.levels.find((l) => l.id === id) || { label: id }).label;
-    if (to === "admin" && !(await confirmAction(`Give ${t.name} the Admin level?`, "The agent can then create, change and delete sources and parsers.", "Make admin"))) { sel.value = t.level; return; }
+    if (to === "admin" && !(await confirmAction(`Give ${t.name} the Admin level?`, "The agent can then create, change and delete sources and parsers, and add alert rules.", "Make admin"))) { sel.value = t.level; return; }
     try {
       await apiJSON("/api/v1/integrations/mcp/tokens/" + t.id, { method: "PATCH", json: { level: to } });
       notice($("mcp-msg"), `${t.name} is now ${name(to)}. Its next request uses the new level.`, true);
