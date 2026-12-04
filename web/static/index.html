@@ -22,6 +22,7 @@
     --paper: #f2f3f1; --surface: #ffffff; --raised: #e9ebe8; --ink: #1c1f21; --ink-2: #5f666b; --rule: #d9dcd8;
     --sev-0: #8a949b; --sev-1: #6c7a86; --sev-2: #2f8463; --sev-3: #85680f; --sev-4: #c35a1c; --sev-5: #c1333a; --sev-6: #8c2b69;
     --chart-other: #5f666b;
+    --cat-1: #2f6f9f; --cat-2: #b8741a; --cat-3: #5b8a3c; --cat-4: #8a5aa8; --cat-5: #2a8f94; --cat-6: #b0577b;
     --login-art: #e6e8e4;
     --sans: "Instrument Sans", system-ui, sans-serif;
     --mono: "Spline Sans Mono", ui-monospace, monospace;
@@ -33,6 +34,7 @@
       --paper: #1a1e21; --surface: #21262a; --raised: #2a3035; --ink: #e4e6e3; --ink-2: #8f979c; --rule: #30363a;
       --sev-0: #78828a; --sev-1: #8796a3; --sev-2: #49a985; --sev-3: #cfa52a; --sev-4: #e2793a; --sev-5: #e77478; --sev-6: #c0559a;
       --chart-other: #7d858a;
+      --cat-1: #5ea3d6; --cat-2: #e0a23f; --cat-3: #8cc063; --cat-4: #b88bd6; --cat-5: #55c1c7; --cat-6: #de88a8;
       --login-art: #131619;
     }
   }
@@ -41,6 +43,7 @@
     --paper: #1a1e21; --surface: #21262a; --raised: #2a3035; --ink: #e4e6e3; --ink-2: #8f979c; --rule: #30363a;
     --sev-0: #78828a; --sev-1: #8796a3; --sev-2: #49a985; --sev-3: #cfa52a; --sev-4: #e2793a; --sev-5: #e77478; --sev-6: #c0559a;
     --chart-other: #7d858a;
+    --cat-1: #5ea3d6; --cat-2: #e0a23f; --cat-3: #8cc063; --cat-4: #b88bd6; --cat-5: #55c1c7; --cat-6: #de88a8;
     --login-art: #131619;
   }
 
@@ -345,6 +348,19 @@
              padding: 8px 10px; font-size: 13px; box-shadow: 0 8px 24px -12px rgba(0, 0, 0, .4); white-space: nowrap; z-index: 3; }
   .tooltip b { display: block; font-size: 15px; }
   .tooltip span { display: block; color: var(--ink-2); }
+  .ipr-controls { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin-bottom: 16px; }
+  .ipr-controls .input { width: 90px; }
+  .ipr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+  .ipr-pie { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; }
+  .ipr-pie svg { width: 180px; height: 180px; flex: none; }
+  .ipr-pie .rank { flex: 1 1 160px; min-width: 0; }
+  .ipr-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 8px; vertical-align: -1px; }
+  .ipr-line { fill: none; stroke: var(--cat-1); stroke-width: 2; stroke-linejoin: round; }
+  .ipr-area { fill: var(--cat-1); fill-opacity: .12; stroke: none; }
+  .ipr-dot { fill: var(--cat-1); }
+  .chart .ipr-val { font-size: 11.5px; fill: var(--ink); font-variant-numeric: tabular-nums; }
+  .ipr-ip { font-family: var(--mono); margin-right: 12px; }
+  @media (max-width: 900px) { .ipr-grid { grid-template-columns: 1fr; } }
   .dash-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
   .rank { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
   .rank li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; font-size: 14px; }
@@ -1695,6 +1711,29 @@
       </section>
     </section>
 
+    <!-- IP Report: opened from the right-click menu on an address; it has no place in the sidebar -->
+    <section id="view-ip-report" class="page" aria-labelledby="ipr-title" hidden>
+      <div class="page-head">
+        <div><h1 id="ipr-title">IP Report</h1><p><span class="ipr-ip" id="ipr-ip"></span><span id="ipr-sub"></span></p></div>
+        <div class="page-actions"><button class="btn" type="button" id="ipr-back">Back</button><a class="btn" id="ipr-events" href="#/database">View events</a></div>
+      </div>
+      <form class="ipr-controls" id="ipr-form" novalidate>
+        <label for="ipr-amount">Show the last</label>
+        <input class="input" id="ipr-amount" type="number" min="1" step="1" inputmode="numeric" value="24">
+        <select class="input" id="ipr-unit" aria-label="Unit of time"><option value="minutes">minutes</option><option value="hours" selected>hours</option><option value="days">days</option></select>
+        <button class="btn" type="submit">Update</button>
+        <span class="notice bad" id="ipr-note" role="alert" hidden></span>
+      </form>
+      <div class="panel">
+        <div class="panel-head"><h2 id="ipr-line-title">Events over time</h2><span class="muted" id="ipr-total"></span></div>
+        <div class="chart" id="ipr-line"></div>
+      </div>
+      <div class="ipr-grid">
+        <div class="panel"><div class="panel-head"><h2>Events by source</h2></div><div id="ipr-pie"></div></div>
+        <div class="panel"><div class="panel-head"><h2>Events by severity</h2></div><div class="chart" id="ipr-bars"></div></div>
+      </div>
+    </section>
+
     <!-- Account -->
     <section id="view-account" class="page" aria-labelledby="account-title" hidden>
       <div class="page-head">
@@ -2564,7 +2603,7 @@ async function withBusy(form, fn) {
   finally { delete form.dataset.busy; for (const b of btns) b.disabled = false; }
 }
 let routeSeq = 0;
-const VIEWS = ["dashboard", "database", "alerts", "users", "sources", "intel", "parsers", "parser", "reports", "integrations", "system", "security", "account"];
+const VIEWS = ["dashboard", "database", "alerts", "users", "sources", "intel", "parsers", "parser", "reports", "integrations", "system", "security", "account", "ip-report"];
 function route() {
   ++routeSeq;
   // Page-scoped timers stop when the page changes (the health and alert-count timers in start() keep going).
@@ -2583,8 +2622,8 @@ function route() {
   setMenu(false);
   const params = new URLSearchParams(query || "");
   ({ dashboard: openDashboard, database: () => openDatabase(params), users: openUsers, sources: openSources, intel: () => openIntel(arg),
-     parsers: openParsers, parser: () => openParserEditor(arg), reports: openReports, integrations: () => openIntegrations(arg), system: openSystem, security: openAudit, account: openAccount, alerts: () => openAlerts(params) })[view]();
-  document.title = `${({ dashboard: "Dashboard", database: "Database", users: "Users", sources: "Sources", intel: "Intel", parsers: "Parsers", parser: "Parser", reports: "Reports", integrations: "Integrations", system: "System", security: "Security audit", account: "Account", alerts: "Alerts" })[view]} · SIEMLite`;
+     parsers: openParsers, parser: () => openParserEditor(arg), reports: openReports, integrations: () => openIntegrations(arg), system: openSystem, security: openAudit, account: openAccount, alerts: () => openAlerts(params), "ip-report": () => openIPReport(params) })[view]();
+  document.title = `${({ dashboard: "Dashboard", database: "Database", users: "Users", sources: "Sources", intel: "Intel", parsers: "Parsers", parser: "Parser", reports: "Reports", integrations: "Integrations", system: "System", security: "Security audit", account: "Account", alerts: "Alerts", "ip-report": "IP Report" })[view]} · SIEMLite`;
 }
 window.addEventListener("hashchange", () => { if (me) route(); });
 function setMenu(open) {
@@ -2804,6 +2843,153 @@ $("chart-table-btn").onclick = () => {
   $("chart-table-btn").setAttribute("aria-expanded", String(open));
 };
 new ResizeObserver(() => { if (lastStats && !$("view-dashboard").hidden) drawChart(lastStats); }).observe($("chart"));
+
+// --- IP Report ---
+// The page behind "Report" in an address's right-click menu: how often the address shows up in the
+// logs over the last N minutes, hours or days, in which sources and at what severities.
+let iprSeq = 0, iprLast = null;
+function openIPReport(params) {
+  const ip = (params.get("ip") || "").trim();
+  if (!ip) { location.hash = "#/dashboard"; return; }
+  const unit = ["minutes", "hours", "days"].includes(params.get("unit")) ? params.get("unit") : "hours";
+  $("ipr-ip").textContent = ip;
+  $("ipr-amount").value = params.get("amount") || "24";
+  $("ipr-unit").value = unit;
+  $("ipr-events").href = "#/database?q=" + encodeURIComponent("ip=" + ip);
+  loadIPReport();
+}
+async function loadIPReport() {
+  const ip = $("ipr-ip").textContent, unit = $("ipr-unit").value, amount = Number($("ipr-amount").value);
+  const limit = { minutes: 90 * 1440, hours: 90 * 24, days: 90 }[unit];
+  if (!Number.isInteger(amount) || amount < 1 || amount > limit) {
+    notice($("ipr-note"), `Enter a whole number from 1 to ${nf.format(limit)} ${unit}.`, false);
+    return;
+  }
+  notice($("ipr-note"), "");
+  const my = ++iprSeq;
+  history.replaceState(null, "", `#/ip-report?ip=${encodeURIComponent(ip)}&amount=${amount}&unit=${unit}`);
+  try {
+    const r = await apiJSON(`/api/v1/ip-report?ip=${encodeURIComponent(ip)}&amount=${amount}&unit=${unit}`);
+    if (my !== iprSeq) return;
+    iprLast = { r, amount, unit };
+    renderIPReport();
+  } catch (err) {
+    if (my === iprSeq) notice($("ipr-note"), "The report couldn't load: " + err.message, false);
+  }
+}
+$("ipr-form").onsubmit = (e) => { e.preventDefault(); loadIPReport(); };
+$("ipr-unit").onchange = loadIPReport;
+$("ipr-back").onclick = () => { if (history.length > 1) history.back(); else location.hash = "#/dashboard"; };
+
+function iprWindow(d) { return `the last ${nf.format(d.amount)} ${d.amount === 1 ? d.unit.replace(/s$/, "") : d.unit}`; }
+function renderIPReport() {
+  if (!iprLast) return;
+  const { r } = iprLast, rep = r.report, win = iprWindow(iprLast);
+  $("ipr-sub").textContent = rep.total ? `${nf.format(rep.total)} ${rep.total === 1 ? "event" : "events"} in ${win}` : `No events in ${win}`;
+  $("ipr-total").textContent = rep.total ? `${nf.format(rep.total)} ${rep.total === 1 ? "event" : "events"}` : "";
+  drawIPLine(r, win);
+  drawIPPie(rep, win);
+  drawIPBars(rep, win);
+}
+function iprEmpty(box, win) { box.replaceChildren(el("p", { className: "muted", textContent: `No events with this address in ${win}.` })); }
+
+function drawIPLine(r, win) {
+  const box = $("ipr-line"), buckets = r.report.buckets;
+  if (!r.report.total) { iprEmpty(box, win); return; }
+  const W = Math.max(280, box.clientWidth), H = 220, padL = 40, padB = 26, padT = 10, n = buckets.length;
+  const peak = Math.max(...buckets.map((b) => b.count)), max = niceMax(peak);
+  const plotW = W - padL - 8, plotH = H - padB - padT, slot = plotW / n;
+  const y = (v) => padT + plotH - (v / max) * plotH, x = (i) => padL + slot * i + slot / 2;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
+    "aria-label": `Line chart of how many events had this address in ${win}; the busiest period had ${nf.format(peak)}.` });
+  const grid = svgEl("g", { class: "grid" });
+  for (const v of [0, max / 2, max]) {
+    grid.append(svgEl("line", { x1: padL, x2: W, y1: y(v), y2: y(v) }));
+    const t = svgEl("text", { x: padL - 8, y: y(v) + 4, "text-anchor": "end" }); t.textContent = compact(v); grid.append(t);
+  }
+  svg.append(grid);
+  const pts = buckets.map((b, i) => `${x(i).toFixed(1)},${y(b.count).toFixed(1)}`);
+  svg.append(svgEl("path", { class: "ipr-area", d: `M${x(0)},${y(0)} L${pts.join(" L")} L${x(n - 1)},${y(0)} Z` }));
+  svg.append(svgEl("path", { class: "ipr-line", d: "M" + pts.join(" L") }));
+  const every = Math.ceil(n / Math.max(2, Math.floor(plotW / 90)));
+  const tip = el("div", { className: "tooltip", hidden: true });
+  buckets.forEach((b, i) => {
+    if (i % every === 0) {
+      const t = svgEl("text", { x: x(i), y: H - 8, "text-anchor": "middle" }); t.textContent = bucketLabel(b.start, r.bucket_ms); svg.append(t);
+    }
+    const dot = svgEl("circle", { class: "ipr-dot", cx: x(i), cy: y(b.count), r: b.count ? 3 : 0 });
+    svg.append(dot);
+    const hit = svgEl("rect", { class: "hit", x: padL + slot * i, y: padT, width: slot, height: plotH, tabindex: 0,
+      "aria-label": `${bucketLabel(b.start, r.bucket_ms, true)}: ${b.count} ${b.count === 1 ? "event" : "events"}` });
+    const showTip = () => {
+      tip.replaceChildren(el("b", { textContent: nf.format(b.count) + (b.count === 1 ? " event" : " events") }),
+        el("span", { textContent: bucketLabel(b.start, r.bucket_ms, true) }));
+      tip.hidden = false;
+      const left = Math.min(Math.max(0, (x(i) / W) * box.clientWidth - tip.offsetWidth / 2), box.clientWidth - tip.offsetWidth);
+      tip.style.left = left + "px";
+      tip.style.top = Math.max(0, (y(b.count) / H) * 220 - tip.offsetHeight - 8) + "px";
+    };
+    hit.addEventListener("pointerenter", showTip); hit.addEventListener("focus", showTip);
+    hit.addEventListener("pointerleave", () => (tip.hidden = true)); hit.addEventListener("blur", () => (tip.hidden = true));
+    svg.append(hit);
+  });
+  box.replaceChildren(svg, tip);
+}
+
+// The pie keeps the six busiest sources and puts the rest together as "Other sources".
+function drawIPPie(rep, win) {
+  const box = $("ipr-pie");
+  if (!rep.total) { iprEmpty(box, win); return; }
+  const top = rep.by_source.slice(0, 6), rest = rep.by_source.slice(6).reduce((a, s) => a + s.count, 0);
+  const slices = top.map((s, i) => ({ name: s.name, count: s.count, color: `var(--cat-${i + 1})` }));
+  if (rest) slices.push({ name: "Other sources", count: rest, color: "var(--chart-other)" });
+  const R = 82, C = 90, svg = svgEl("svg", { viewBox: "0 0 180 180", role: "img",
+    "aria-label": "Pie chart of events by source: " + slices.map((s) => `${s.name} ${s.count}`).join(", ") + "." });
+  let a0 = -Math.PI / 2;
+  for (const s of slices) {
+    const frac = s.count / rep.total, a1 = a0 + frac * 2 * Math.PI;
+    let node;
+    if (slices.length === 1) node = svgEl("circle", { cx: C, cy: C, r: R });
+    else {
+      const p = (a) => `${(C + R * Math.cos(a)).toFixed(2)},${(C + R * Math.sin(a)).toFixed(2)}`;
+      node = svgEl("path", { d: `M${C},${C} L${p(a0)} A${R},${R} 0 ${frac > .5 ? 1 : 0} 1 ${p(a1)} Z` });
+    }
+    node.setAttribute("fill", s.color); node.setAttribute("stroke", "var(--surface)"); node.setAttribute("stroke-width", "2");
+    const t = svgEl("title"); t.textContent = `${s.name}: ${nf.format(s.count)} ${s.count === 1 ? "event" : "events"}`; node.append(t);
+    svg.append(node);
+    a0 = a1;
+  }
+  const legend = el("ul", { className: "rank" }, ...slices.map((s) => {
+    const sw = el("i", { className: "ipr-swatch" }); sw.style.background = s.color;
+    const pct = 100 * s.count / rep.total;
+    return el("li", {}, el("span", {}, sw, s.name),
+      el("span", { className: "n", textContent: `${nf.format(s.count)} · ${pct < 1 ? "<1" : Math.round(pct)}%` }));
+  }));
+  box.replaceChildren(el("div", { className: "ipr-pie" }, svg, legend));
+}
+
+function drawIPBars(rep, win) {
+  const box = $("ipr-bars");
+  if (!rep.total) { iprEmpty(box, win); return; }
+  const SHORT = { 0: "Unknown", 1: "Info", 2: "Low", 3: "Medium", 4: "High", 5: "Critical", 6: "Fatal", 99: "Other" };
+  const ids = [1, 2, 3, 4, 5, 6];
+  for (const k of [0, 99]) if (rep.by_severity[k]) ids.push(k);
+  const W = Math.max(280, box.clientWidth), H = 220, padB = 26, padT = 22, slot = W / ids.length, bw = Math.min(40, slot - 8);
+  const max = Math.max(...ids.map((k) => rep.by_severity[k] || 0)), yMax = niceMax(max);
+  const plotH = H - padB - padT;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
+    "aria-label": "Bar chart of events by severity: " + ids.map((k) => `${SEV[k]} ${rep.by_severity[k] || 0}`).join(", ") + "." });
+  svg.append(svgEl("line", { x1: 0, x2: W, y1: padT + plotH, y2: padT + plotH, stroke: "var(--rule)" }));
+  ids.forEach((k, i) => {
+    const n = rep.by_severity[k] || 0, h = (n / yMax) * plotH, cx = slot * i + slot / 2, top = padT + plotH - h;
+    const color = k === 99 ? "var(--chart-other)" : `var(--sev-${k})`;
+    if (n) svg.append(segment(cx - bw / 2, top, bw, h, true, color));
+    const v = svgEl("text", { class: "ipr-val", x: cx, y: (n ? top : padT + plotH) - 6, "text-anchor": "middle" }); v.textContent = compact(n); svg.append(v);
+    const t = svgEl("text", { x: cx, y: H - 8, "text-anchor": "middle" }); t.textContent = SHORT[k]; svg.append(t);
+  });
+  box.replaceChildren(svg);
+}
+new ResizeObserver(() => { if (iprLast && !$("view-ip-report").hidden) renderIPReport(); }).observe($("ipr-line"));
 
 // --- Dates as mm/dd/yy ---
 function mdy(d) {
@@ -3665,7 +3851,7 @@ function ipCell(ip, cc, enr, intel) {
   return td;
 }
 // An IP is underlined: hovering shows where it is, a click searches SIEMLite for it (the Database, source or destination), and
-// right-click, the ContextMenu key or Shift+F10 opens a small menu (Talos Lookup, Add to list). Nothing is sent to Talos until it is chosen.
+// right-click, the ContextMenu key or Shift+F10 opens a small menu (Talos Lookup, Report, Add to list). Nothing is sent to Talos until it is chosen.
 const PRIVATE_IP = /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|::1$|f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:)/i;
 let ipTip;
 const countryName = (cc) => { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(cc) || cc; } catch { return cc; } };
@@ -3696,7 +3882,8 @@ function openIPMenu(ip, from, x, y) {
   closeIPMenu(false);
   if (typeof ipTip !== "undefined" && ipTip) ipTip.hidden = true;
   const items = [el("a", { role: "menuitem", tabIndex: -1, textContent: "TALOS Lookup", target: "_blank", rel: "noopener noreferrer",
-    href: "https://talosintelligence.com/reputation_center/lookup?search=" + encodeURIComponent(ip) })];
+    href: "https://talosintelligence.com/reputation_center/lookup?search=" + encodeURIComponent(ip) }),
+    el("a", { role: "menuitem", tabIndex: -1, textContent: "Report", href: "#/ip-report?ip=" + encodeURIComponent(ip) })];
   if (isAdmin) {
     const add = el("button", { type: "button", role: "menuitem", tabIndex: -1, textContent: "Add to list" });
     add.onclick = () => { closeIPMenu(false); openAddIP(ip, from); };

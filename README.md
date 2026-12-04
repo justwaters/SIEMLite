@@ -341,6 +341,7 @@ structured data) is not kept: if you need it, give that source a custom parser.
 | `GET /api/v1/alerts?status=open` | any signed-in user not limited to some sources | Alerts (`open`, `acknowledged`, `closed` or `all`) and the count in each state. |
 | `POST /api/v1/alerts` | same | Open an alert no rule raised: `{"title", "severity" (1-6), "group_by" (`src_ip`, `dst_ip`, `user` or `host`, optional), "group_value", "count", "note"}`. An open alert with the same title and group is updated instead (`200`; a new one is `201`). It is audited. |
 | `GET /api/v1/alerts/{id}` | same | One alert with `actions`: what was done to it (`acknowledged`, `closed` or `open` for reopened), `by` whom, `at` when and the `note` given, oldest first. |
+| `GET /api/v1/ip-report?ip=1.2.3.4&amount=24&unit=hours` | any signed-in user | What the logs hold for one address over the last `amount` `minutes`, `hours` or `days` (up to 90 days): events per time bucket, per source and per severity, from the sources the caller may see. |
 | `GET /api/v1/suggest?field=user&prefix=al` | any signed-in user | Up to five values of a search field (`source`, `ip`, `src_ip`, `dst_ip`, `user`, `host`, `program`, `country`) that start with the prefix, from the sources the caller may see. |
 | `PATCH /api/v1/alerts/{id}` | same | Acknowledge, close or reopen: `{"status": "acknowledged"}`. Closing needs a note: `{"status": "closed", "note": "Test traffic from the pen test."}` (3 to 1000 characters, no control characters apart from newlines); without one the answer is `400` "Say why you're closing this alert." The closed alert's JSON has `close_note` (and `updated_by` says who closed it); the note is also in the `alert.closed` audit entry. Acknowledging may carry a note too (3 to 1000 characters, or none); reopening needs none. Reopening or acknowledging clears `close_note` from the alert, but every action stays in the alert's `actions` and in the audit log. |
 | `GET /api/v1/rules`, `POST /api/v1/rules`, `PUT`/`DELETE /api/v1/rules/{id}` | any signed-in user (list), admin | Alert rules: `{"name", "description", "enabled", "severity", "query", "min_severity", "threat_only", "source_id", "group_by", "threshold", "window_minutes", "kind"}`. `kind` is `match` (the default), or `volume_over` / `volume_under` to alert when the source in `source_id` (required) sends more than / fewer than `threshold` events in `window_minutes`; those ignore `query`, `min_severity`, `threat_only` and `group_by`. |
@@ -525,8 +526,11 @@ is stored.
   threat-listed IPs, threat matches and reports) it is underlined: hover for its location, network and threat lists;
   click to search SIEMLite for it (`ip=<address>`, source or destination; Ctrl/Cmd-click opens the search in a new tab).
   Right-click it, or press the ContextMenu key or Shift+F10 on it, for a small menu: **TALOS Lookup** (opens
-  Cisco Talos in a new tab; nothing is sent to Talos until you choose it) and, for admins, **Add to list**, which adds
-  the address to one of your friendly lists (with an optional note) from a dialog. An IPv4 address that is only text, such as in an
+  Cisco Talos in a new tab; nothing is sent to Talos until you choose it), **Report** and, for admins, **Add to list**,
+  which adds the address to one of your friendly lists (with an optional note) from a dialog. **Report** opens the IP Report
+  page (it isn't in the sidebar; Back returns you): for the last number of minutes, hours or days you choose (up to 90 days),
+  a line graph of how often the address appears in the logs, a pie chart of its events by source and a bar chart of them
+  by severity. It counts the address as source or destination, and only in the sources you may see. An IPv4 address that is only text, such as in an
   event's message, its raw JSON or an alert's details, has the same hover tip and right-click menu, though it isn't underlined and
   clicking it doesn't search. The tip for those asks `GET /api/v1/ip/{address}` for the location, network and threat lists.
 - **Attribution.** The downloaded data is *IP geolocation data by [DB-IP.com](https://db-ip.com)*, licensed under

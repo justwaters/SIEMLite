@@ -180,6 +180,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/v1/logs", a.Require(auth.PermIngest, http.HandlerFunc(s.handleLogs)))
 	mux.Handle("GET /api/v1/search", a.Require(auth.PermSearch, http.HandlerFunc(s.handleSearch)))
 	mux.Handle("GET /api/v1/stats", a.Require(auth.PermSearch, http.HandlerFunc(s.handleStats)))
+	mux.Handle("GET /api/v1/ip-report", a.Require(auth.PermSearch, http.HandlerFunc(s.handleIPReport)))
 	mux.Handle("GET /api/v1/sources", a.Require(auth.PermSearch, http.HandlerFunc(s.handleListSources)))
 	mux.Handle("GET /api/v1/suggest", a.Require(auth.PermSearch, http.HandlerFunc(s.handleSuggest)))
 	mux.Handle("GET /api/v1/ip/{ip}", a.Require(auth.PermSearch, http.HandlerFunc(s.handleIPInfo)))
