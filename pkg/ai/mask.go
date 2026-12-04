@@ -177,7 +177,7 @@ func (m *masker) standIn(v string) bool {
 
 // fragments are the telling pieces of a real address: runs of at least three
 // parts of an IPv4, IPv6 or MAC address, and of at least two labels of a
-// name (fisni.com, corp.fisni), lowercased. Short or generic pieces are left
+// name (northwind.com, corp.northwind), lowercased. Short or generic pieces are left
 // out so ordinary numbers don't trip the check.
 func fragments(real string) []string {
 	l := strings.ToLower(real)

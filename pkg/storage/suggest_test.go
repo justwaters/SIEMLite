@@ -20,11 +20,11 @@ func TestSuggestValuesRespectsTheSourceLimit(t *testing.T) {
 				UserName: user, Host: host, SrcIP: src, SourceID: source})
 		}
 	}
-	add(1, "alice", "web1", "10.0.0.1", 3)
-	add(1, "alan", "web2", "10.0.0.2", 1)
-	add(2, "alex", "db1", "10.9.9.9", 5) // only in source 2
-	add(2, "alice", "db1", "10.0.0.1", 1)
-	add(2, "a_b", "db1", "10.0.0.3", 1)
+	add(1, "john.doe2", "web1", "10.0.0.1", 3)
+	add(1, "john.doe10", "web2", "10.0.0.2", 1)
+	add(2, "john.doe8", "db1", "10.9.9.9", 5) // only in source 2
+	add(2, "john.doe2", "db1", "10.0.0.1", 1)
+	add(2, "j_b", "db1", "10.0.0.3", 1)
 	if err := repo.InsertBatch(ctx, recs); err != nil {
 		t.Fatal(err)
 	}
@@ -36,11 +36,11 @@ func TestSuggestValuesRespectsTheSourceLimit(t *testing.T) {
 		}
 		return got
 	}
-	if got, want := get("user", "al", Filter{}), []string{"alex", "alice", "alan"}; !reflect.DeepEqual(got, want) {
+	if got, want := get("user", "jo", Filter{}), []string{"john.doe8", "john.doe2", "john.doe10"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("all sources: %v, want %v", got, want)
 	}
 	only1 := Filter{Restrict: true, AllowedSources: []int64{1}}
-	if got, want := get("user", "al", only1), []string{"alice", "alan"}; !reflect.DeepEqual(got, want) {
+	if got, want := get("user", "jo", only1), []string{"john.doe2", "john.doe10"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("source 1 only: %v, want %v", got, want)
 	}
 	if got := get("host", "db", only1); len(got) != 0 {
@@ -52,10 +52,10 @@ func TestSuggestValuesRespectsTheSourceLimit(t *testing.T) {
 	if got := get("ip", "10.", Filter{Restrict: true}); len(got) != 0 {
 		t.Errorf("a limit with no sources offered %v", got)
 	}
-	if got, want := get("user", "a_", Filter{}), []string{"a_b"}; !reflect.DeepEqual(got, want) {
+	if got, want := get("user", "j_", Filter{}), []string{"j_b"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("an underscore must match itself: %v, want %v", got, want)
 	}
-	if got := get("user", "a%", Filter{}); len(got) != 0 {
+	if got := get("user", "j%", Filter{}); len(got) != 0 {
 		t.Errorf("a percent sign must not be a wildcard: %v", got)
 	}
 	if _, err := repo.SuggestValues(ctx, "raw_data", "", 5, Filter{}); err == nil {

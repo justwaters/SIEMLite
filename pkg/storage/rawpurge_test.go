@@ -80,7 +80,7 @@ func TestRawLinesGoADayAfterArrival(t *testing.T) {
 		t.Errorf("removed %d lines for the second batch, want 1", n)
 	}
 	// What the parser made stays searchable and readable.
-	for _, match := range []string{"parsed", "web", "alice", `"10.1.2.3"`, `"10.9.9.9"`, `"auth.fail"`} {
+	for _, match := range []string{"parsed", "web", `"alice"`, `"10.1.2.3"`, `"10.9.9.9"`, `"auth.fail"`} {
 		recs, err := repo.Search(ctx, Filter{Match: match, Limit: 100})
 		if err != nil || len(recs) != 4 {
 			t.Errorf("search %q after removal found %d, %v; want 4", match, len(recs), err)

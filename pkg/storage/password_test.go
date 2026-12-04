@@ -18,16 +18,16 @@ func TestChangeOwnPasswordIsAllOrNothing(t *testing.T) {
 	defer db.Close()
 	repo := NewRepository(db)
 	sam, _ := repo.CreateUser(ctx, "sam", "old-hash", "standard", 1)
-	ann, _ := repo.CreateUser(ctx, "ann", "ann-hash", "standard", 1)
+	janeDoe, _ := repo.CreateUser(ctx, "jane.doe", "jane.doe-hash", "standard", 1)
 	if err := repo.CreateSession(ctx, "sam-session", sam, 1, 1<<50); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.CreateSession(ctx, "ann-session", ann, 1, 1<<50); err != nil {
+	if err := repo.CreateSession(ctx, "jane.doe-session", janeDoe, 1, 1<<50); err != nil {
 		t.Fatal(err)
 	}
 
 	// A token hash that is already taken makes the last step fail.
-	if err := repo.ChangeOwnPassword(ctx, sam, "new-hash", "ann-session", 2, 1<<50); err == nil {
+	if err := repo.ChangeOwnPassword(ctx, sam, "new-hash", "jane.doe-session", 2, 1<<50); err == nil {
 		t.Fatal("a clashing session was stored")
 	}
 	if _, hash, _ := repo.GetUserWithHash(ctx, sam); hash != "old-hash" {
@@ -49,7 +49,7 @@ func TestChangeOwnPasswordIsAllOrNothing(t *testing.T) {
 	if u, err := repo.FindSession(ctx, "sam-new", 3); err != nil || u.ID != sam {
 		t.Errorf("new session = %+v %v", u, err)
 	}
-	if _, err := repo.FindSession(ctx, "ann-session", 3); err != nil {
+	if _, err := repo.FindSession(ctx, "jane.doe-session", 3); err != nil {
 		t.Errorf("another user's session ended: %v", err)
 	}
 

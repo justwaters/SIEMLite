@@ -12,7 +12,7 @@ var fuzzNow = time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC)
 var seedLines = []string{
 	"Oct  2 11:58:01 web1 sshd[311]: Failed password for root from 203.0.113.7 port 22 ssh2",
 	`<34>1 2026-10-03T10:17:12.481Z host app 1234 ID47 [x@1 a="b"] message`,
-	`{"time":"2026-10-03T10:17:12Z","level":"error","user":"bob","src_ip":"192.0.2.10","msg":"x"}`,
+	`{"time":"2026-10-03T10:17:12Z","level":"error","user":"jane.doe2","src_ip":"192.0.2.10","msg":"x"}`,
 	`203.0.113.7 - - [03/Oct/2026:10:17:12 +0000] "POST /login HTTP/1.1" 401 512`,
 	"user=alice ip=10.0.0.41 action=login result=ok",
 	"999.999.999.999 panic: \x00\xff user ",
@@ -69,7 +69,7 @@ func FuzzPattern(f *testing.F) {
 // FuzzDraftPattern: a drafted pattern compiles and matches every line it was
 // drafted from, which is what the pattern builder promises.
 func FuzzDraftPattern(f *testing.F) {
-	f.Add("2026-10-03 10:17:12,481 WARN  [auth] login failed user=bob ip=192.0.2.10\n2026-10-03 10:17:15,002 INFO  [auth] login ok user=alice ip=10.0.0.41")
+	f.Add("2026-10-03 10:17:12,481 WARN  [auth] login failed user=jane.doe2 ip=192.0.2.10\n2026-10-03 10:17:15,002 INFO  [auth] login ok user=alice ip=10.0.0.41")
 	f.Add(seedLines[3] + "\n" + `10.0.0.41 - alice [03/Oct/2026:10:18:01 +0000] "GET /api/orders HTTP/1.1" 200 2048`)
 	f.Add("a b c\na b\na")
 	f.Add("{x} [y] (z)\n{q} [y] (z) w")

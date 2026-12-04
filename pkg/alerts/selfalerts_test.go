@@ -58,7 +58,7 @@ func TestMassIngestionRuleIgnoresTheAuditOfItsOwnAlert(t *testing.T) {
 	}
 	// Managing the alert: acknowledge, close, reopen, as the API records them.
 	for i, a := range []struct{ action, did string }{{"alert.acknowledged", "acknowledged"}, {"alert.closed", "closed"}, {"alert.open", "reopened"}} {
-		auditEvent(t, w, repo, now.Add(time.Duration(i+1)*time.Second), a.action, "JD Waters "+a.did+" the alert Mass ingestion of late logs")
+		auditEvent(t, w, repo, now.Add(time.Duration(i+1)*time.Second), a.action, "John Doe "+a.did+" the alert Mass ingestion of late logs")
 	}
 	w.Drain(ctx)
 	for i := 0; i < 2; i++ {
@@ -99,7 +99,7 @@ func TestACustomRuleDoesNotFireOnAlertLifecycleEvents(t *testing.T) {
 		t.Fatalf("after the real event: %v", got)
 	}
 	for i, a := range []struct{ action, did string }{{"alert.acknowledged", "acknowledged"}, {"alert.closed", "closed"}, {"alert.open", "reopened"}} {
-		auditEvent(t, w, repo, now.Add(time.Duration(i+1)*time.Second), a.action, "JD Waters "+a.did+" the alert Unusual zebra activity")
+		auditEvent(t, w, repo, now.Add(time.Duration(i+1)*time.Second), a.action, "John Doe "+a.did+" the alert Unusual zebra activity")
 	}
 	w.Drain(ctx)
 	eng.Check(ctx)
@@ -164,11 +164,11 @@ func TestRepairCorrectsAlertsRaisedByOwnAuditEvents(t *testing.T) {
 	t0 := time.Now().Add(-48 * time.Hour)
 	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
 	auditEvent(t, w, repo, at(0), "ingest.late", "Mass ingestion of late logs: 481 events from DealTracker - Prod01")
-	auditEvent(t, w, repo, at(10), "alert.closed", "JD Waters closed the alert Mass ingestion of late logs")
-	auditEvent(t, w, repo, at(20), "alert.acknowledged", "JD Waters acknowledged the alert Mass ingestion of late logs")
-	auditEvent(t, w, repo, at(30), "alert.closed", "JD Waters closed the alert Mass ingestion of late logs")
+	auditEvent(t, w, repo, at(10), "alert.closed", "John Doe closed the alert Mass ingestion of late logs")
+	auditEvent(t, w, repo, at(20), "alert.acknowledged", "John Doe acknowledged the alert Mass ingestion of late logs")
+	auditEvent(t, w, repo, at(30), "alert.closed", "John Doe closed the alert Mass ingestion of late logs")
 	auditEvent(t, w, repo, at(100), "ingest.late", "Mass ingestion of late logs: 90 events from another source") // a genuine second burst
-	auditEvent(t, w, repo, at(105), "alert.acknowledged", "JD Waters acknowledged the alert Mass ingestion of late logs")
+	auditEvent(t, w, repo, at(105), "alert.acknowledged", "John Doe acknowledged the alert Mass ingestion of late logs")
 	auditEvent(t, w, repo, at(200), "ingest.late", "Mass ingestion of late logs: 55 events from a third source") // and a third
 	w.Drain(ctx)
 	insert := func(status string, count int64, first, last time.Time) int64 {
@@ -254,9 +254,9 @@ func TestVolumeRuleOnInternalIgnoresAlertAudit(t *testing.T) {
 		Threshold: 3, WindowMinutes: 10}, now.Add(-time.Hour).UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
-	auditEvent(t, w, repo, now, "signin", "ann signed in")
+	auditEvent(t, w, repo, now, "signin", "jane.doe signed in")
 	for i, action := range []string{"alert.acknowledged", "alert.closed", "alert.open", "alert.closed"} {
-		auditEvent(t, w, repo, now.Add(-time.Duration(i+1)*time.Second), action, "ann managed the alert Busy audit log")
+		auditEvent(t, w, repo, now.Add(-time.Duration(i+1)*time.Second), action, "jane.doe managed the alert Busy audit log")
 	}
 	w.Drain(ctx)
 	if _, err := eng.Check(ctx); err != nil {
@@ -266,7 +266,7 @@ func TestVolumeRuleOnInternalIgnoresAlertAudit(t *testing.T) {
 		t.Fatalf("a volume rule counted the audit of managing alerts: %+v", got)
 	}
 	for i := 0; i < 3; i++ { // three real audit events more: now it is over
-		auditEvent(t, w, repo, now.Add(-time.Duration(10+i)*time.Second), "signin", "bob signed in")
+		auditEvent(t, w, repo, now.Add(-time.Duration(10+i)*time.Second), "signin", "jane.doe2 signed in")
 	}
 	w.Drain(ctx)
 	eng.Check(ctx)

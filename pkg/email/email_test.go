@@ -177,7 +177,7 @@ func cfgFor(host string, port int, security string) Config {
 }
 
 func TestSendModes(t *testing.T) {
-	msg := Message{To: []string{"Ann <ann@example.com>"}, Subject: "Hello", Body: "line one\nline two"}
+	msg := Message{To: []string{"Jane.Doe <jane.doe@example.com>"}, Subject: "Hello", Body: "line one\nline two"}
 	for _, tc := range []struct {
 		name     string
 		srv      *fakeServer
@@ -196,10 +196,10 @@ func TestSendModes(t *testing.T) {
 			if err := Send(context.Background(), cfg, "p@ss word", msg); err != nil {
 				t.Fatal(err)
 			}
-			if tc.srv.from != "siem@example.com" || len(tc.srv.rcpts) != 1 || tc.srv.rcpts[0] != "ann@example.com" {
+			if tc.srv.from != "siem@example.com" || len(tc.srv.rcpts) != 1 || tc.srv.rcpts[0] != "jane.doe@example.com" {
 				t.Errorf("envelope from=%q rcpts=%v", tc.srv.from, tc.srv.rcpts)
 			}
-			for _, want := range []string{"From: \"SIEM Lite\" <siem@example.com>", "To: \"Ann\" <ann@example.com>", "Subject: Hello",
+			for _, want := range []string{"From: \"SIEM Lite\" <siem@example.com>", "To: \"Jane.Doe\" <jane.doe@example.com>", "Subject: Hello",
 				"MIME-Version: 1.0", "Content-Type: text/plain; charset=\"utf-8\"", "line one", "line two"} {
 				if !strings.Contains(tc.srv.data, want) {
 					t.Errorf("message lacks %q:\n%s", want, tc.srv.data)
@@ -213,7 +213,7 @@ func TestSendModes(t *testing.T) {
 }
 
 func TestSendFailures(t *testing.T) {
-	msg := Message{To: []string{"ann@example.com"}, Subject: "x", Body: "y"}
+	msg := Message{To: []string{"jane.doe@example.com"}, Subject: "x", Body: "y"}
 	ctx := context.Background()
 
 	// Wrong password.
@@ -273,7 +273,7 @@ func TestMessageCannotInjectHeadersOrRecipients(t *testing.T) {
 	cfg := cfgFor(host, port, SecurityNone)
 	cfg.FromName = "Evil"
 	err := Send(context.Background(), cfg, "", Message{
-		To:      []string{"ann@example.com"},
+		To:      []string{"jane.doe@example.com"},
 		Subject: "Hi\r\nBcc: attacker@example.com\r\nX-Evil: 1",
 		Body:    "body",
 	})
@@ -284,7 +284,7 @@ func TestMessageCannotInjectHeadersOrRecipients(t *testing.T) {
 		t.Errorf("injected: rcpts=%v\n%s", f.rcpts, f.data)
 	}
 	// An address that tries to add a second recipient is refused outright.
-	if err := Send(context.Background(), cfg, "", Message{To: []string{"ann@example.com>\r\nRCPT TO:<x@y.z"}, Subject: "s", Body: "b"}); err == nil {
+	if err := Send(context.Background(), cfg, "", Message{To: []string{"jane.doe@example.com>\r\nRCPT TO:<x@y.z"}, Subject: "s", Body: "b"}); err == nil {
 		t.Error("a recipient with a line break was accepted")
 	}
 	cfg.FromAddress = "a@example.com\r\nBcc: x@y.z"
@@ -294,7 +294,7 @@ func TestMessageCannotInjectHeadersOrRecipients(t *testing.T) {
 	// Non-ASCII subjects and bodies are encoded, not sent raw.
 	f2 := &fakeServer{}
 	host, port = startServer(t, f2)
-	if err := Send(context.Background(), cfgFor(host, port, SecurityNone), "", Message{To: []string{"ann@example.com"}, Subject: "Alerte critique ⚠", Body: "événement"}); err != nil {
+	if err := Send(context.Background(), cfgFor(host, port, SecurityNone), "", Message{To: []string{"jane.doe@example.com"}, Subject: "Alerte critique ⚠", Body: "événement"}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(f2.data, "Subject: =?utf-8?q?") || strings.Contains(f2.data, "é") {
@@ -379,7 +379,7 @@ func TestServiceKeepsThePasswordSecret(t *testing.T) {
 	if err := svc.Save(ctx, cfg, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Send(ctx, Message{To: []string{"ann@example.com"}, Subject: "s", Body: "b"}); err != nil {
+	if err := svc.Send(ctx, Message{To: []string{"jane.doe@example.com"}, Subject: "s", Body: "b"}); err != nil {
 		t.Fatalf("send with the saved password: %v", err)
 	}
 	if !strings.Contains(f.data, `"Renamed"`) {
@@ -387,11 +387,11 @@ func TestServiceKeepsThePasswordSecret(t *testing.T) {
 	}
 
 	// Testing the form before saving: its own password if given, else the saved one.
-	if err := svc.SendWith(ctx, cfg, nil, Message{To: []string{"ann@example.com"}, Subject: "s", Body: "b"}); err != nil {
+	if err := svc.SendWith(ctx, cfg, nil, Message{To: []string{"jane.doe@example.com"}, Subject: "s", Body: "b"}); err != nil {
 		t.Errorf("SendWith saved password: %v", err)
 	}
 	wrong := "nope"
-	if err := svc.SendWith(ctx, cfg, &wrong, Message{To: []string{"ann@example.com"}, Subject: "s", Body: "b"}); err == nil {
+	if err := svc.SendWith(ctx, cfg, &wrong, Message{To: []string{"jane.doe@example.com"}, Subject: "s", Body: "b"}); err == nil {
 		t.Error("SendWith used the saved password instead of the one given")
 	}
 
@@ -406,7 +406,7 @@ func TestServiceKeepsThePasswordSecret(t *testing.T) {
 	} {
 		moved := cfg
 		mod(&moved)
-		err := svc.SendWith(ctx, moved, nil, Message{To: []string{"ann@example.com"}, Subject: "s", Body: "b"})
+		err := svc.SendWith(ctx, moved, nil, Message{To: []string{"jane.doe@example.com"}, Subject: "s", Body: "b"})
 		var bad InputError
 		if !errors.As(err, &bad) || !strings.Contains(err.Error(), "enter its password") {
 			t.Errorf("%s changed, saved password reused: %v", name, err)
@@ -415,7 +415,7 @@ func TestServiceKeepsThePasswordSecret(t *testing.T) {
 	// With its own password the same test is allowed; nothing was sent to the changed hosts.
 	renamed := cfg
 	renamed.FromName = "Only the sender name changed"
-	if err := svc.SendWith(ctx, renamed, nil, Message{To: []string{"ann@example.com"}, Subject: "s", Body: "b"}); err != nil {
+	if err := svc.SendWith(ctx, renamed, nil, Message{To: []string{"jane.doe@example.com"}, Subject: "s", Body: "b"}); err != nil {
 		t.Errorf("a change that doesn't affect where the password goes was refused: %v", err)
 	}
 
@@ -442,7 +442,7 @@ func TestServiceKeepsThePasswordSecret(t *testing.T) {
 	if v, _ := other.Get(ctx); !v.HasPassword || !v.PasswordUnreadable {
 		t.Errorf("other key: %+v", v)
 	}
-	if err := other.Send(ctx, Message{To: []string{"ann@example.com"}, Subject: "s", Body: "b"}); err == nil || !strings.Contains(err.Error(), "Enter the password again") {
+	if err := other.Send(ctx, Message{To: []string{"jane.doe@example.com"}, Subject: "s", Body: "b"}); err == nil || !strings.Contains(err.Error(), "Enter the password again") {
 		t.Errorf("other key send: %v", err)
 	}
 
@@ -471,7 +471,7 @@ func TestEnabledSwitchKeepsTheSettings(t *testing.T) {
 	svc := NewService(st, filepath.Join(t.TempDir(), "k.key"))
 	f := &fakeServer{}
 	host, port := startServer(t, f)
-	msg := Message{To: []string{"ann@example.com"}, Subject: "s", Body: "b"}
+	msg := Message{To: []string{"jane.doe@example.com"}, Subject: "s", Body: "b"}
 
 	// Nothing saved: not configured, and there's nothing to turn on.
 	if info, err := svc.Info(ctx); err != nil || info.Configured || info.Enabled {

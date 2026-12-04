@@ -30,7 +30,7 @@ func buildAt(t *testing.T, path string, k int) {
 	}
 	stmts = append(stmts,
 		`INSERT INTO users (id, username, password_hash, role, created_at) VALUES (1, 'root', 'h1', 'admin', 1)`,
-		fmt.Sprintf(`INSERT INTO users (id, username, password_hash, role, created_at) VALUES (2, 'ann', 'h2', '%s', 1)`,
+		fmt.Sprintf(`INSERT INTO users (id, username, password_hash, role, created_at) VALUES (2, 'jane.doe', 'h2', '%s', 1)`,
 			map[bool]string{true: "analyst", false: "standard"}[k < 6]),
 		`INSERT INTO sessions VALUES ('tok', 2, 1, 9999999999999)`,
 		`INSERT INTO indicators (type, value, source, added_at) VALUES ('ip', '203.0.113.7', 'feed', 1)`,
@@ -119,7 +119,7 @@ func TestUpgradeChainFromEveryVersion(t *testing.T) {
 				check(`PRAGMA integrity_check`, "ok")
 				check(`PRAGMA foreign_keys`, 1)
 				check(`SELECT COUNT(*) FROM pragma_foreign_key_check`, 0)
-				check(`SELECT role FROM users WHERE username = 'ann'`, "standard")
+				check(`SELECT role FROM users WHERE username = 'jane.doe'`, "standard")
 				check(`SELECT COUNT(*) FROM indicators`, 1)
 				check(`SELECT group_concat(kind, ' ') FROM (SELECT kind FROM sources WHERE kind <> 'token' ORDER BY kind)`, "internal syslog upload")
 				check(`SELECT COUNT(*) FROM alert_rules WHERE builtin = 1`, 5) // with "Mass ingestion of late logs" (v15)

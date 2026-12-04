@@ -85,9 +85,9 @@ func TestParseLineMessage(t *testing.T) {
 		{"3164 without PRI", "Oct  3 11:58:01 web1 sshd[311]: Failed password for root", "Failed password for root"},
 		{"5424", "<34>1 2026-10-03T11:58:01Z host app 1234 ID47 [sd@1 a=\"b\"] hello there", "hello there"},
 		{"5424 without PRI", "1 2026-10-03T11:58:01Z host app 1234 ID47 - hello there", "hello there"},
-		{"no header", "user=bob action=login", "user=bob action=login"},
+		{"no header", "user=jane.doe2 action=login", "user=jane.doe2 action=login"},
 		{"PRI only", "<13>just a note", "<13>just a note"},
-		{"ISO timestamp kept", "2026-10-04T13:42:07Z ERROR payment failed user=bob", "2026-10-04T13:42:07Z ERROR payment failed user=bob"},
+		{"ISO timestamp kept", "2026-10-04T13:42:07Z ERROR payment failed user=jane.doe2", "2026-10-04T13:42:07Z ERROR payment failed user=jane.doe2"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -103,7 +103,7 @@ func TestParseLineHeaders(t *testing.T) {
 	d := Defaults{Now: now}
 
 	t.Run("iso timestamp and level is not a syslog header", func(t *testing.T) {
-		line := "2026-10-04T13:42:07Z ERROR payment failed user=bob"
+		line := "2026-10-04T13:42:07Z ERROR payment failed user=jane.doe2"
 		ev := parse(t, line, d)
 		if ev.Device != nil {
 			t.Errorf("host = %+v, want none", ev.Device)
@@ -114,7 +114,7 @@ func TestParseLineHeaders(t *testing.T) {
 		if ev.SeverityID != ocsf.SeverityHigh {
 			t.Errorf("severity = %d", ev.SeverityID)
 		}
-		if ev.Message != line || ev.UserName() != "bob" {
+		if ev.Message != line || ev.UserName() != "jane.doe2" {
 			t.Errorf("message = %q, user = %q", ev.Message, ev.UserName())
 		}
 	})
@@ -173,8 +173,8 @@ func TestPlainLine(t *testing.T) {
 
 	for _, line := range []string{
 		"<38>Oct  3 11:58:01 web1 sshd[311]: Failed password for root from 203.0.113.7 port 22 ssh2",
-		"2026-10-04T13:42:07Z ERROR payment failed user=bob",
-		`{"level":"error","msg":"boom","user":"bob","src_ip":"198.51.100.9"}`,
+		"2026-10-04T13:42:07Z ERROR payment failed user=jane.doe2",
+		`{"level":"error","msg":"boom","user":"jane.doe2","src_ip":"198.51.100.9"}`,
 		"1 2026-10-03T11:58:01Z host app 1234 ID47 - fatal",
 	} {
 		ev := PlainLine(line+"\r\n", Defaults{Now: now})
@@ -217,7 +217,7 @@ func TestParseLineRsyslogFormat(t *testing.T) {
 	}{
 		{`2026-10-03T11:58:01.123456+00:00 web1 sshd[311]: Failed password for root from 203.0.113.7`, "web1", "sshd", "Failed password for root from 203.0.113.7", true},
 		{`2026-10-03T11:58:01Z web1 CRON[9]: (root) CMD (run-parts /etc/cron.hourly)`, "web1", "CRON", "(root) CMD (run-parts /etc/cron.hourly)", true},
-		{`2026-10-04T13:42:07Z ERROR payment failed user=bob`, "", "", `2026-10-04T13:42:07Z ERROR payment failed user=bob`, false},
+		{`2026-10-04T13:42:07Z ERROR payment failed user=jane.doe2`, "", "", `2026-10-04T13:42:07Z ERROR payment failed user=jane.doe2`, false},
 		{`2026-10-04T13:42:07Z ERROR payment: card declined`, "", "", `2026-10-04T13:42:07Z ERROR payment: card declined`, false},
 	} {
 		ev := ParseLine(tc.line, Defaults{Now: time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)})

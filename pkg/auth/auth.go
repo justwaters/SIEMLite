@@ -80,8 +80,8 @@ type Principal struct {
 	DisplayName string
 }
 
-// Label is how the person is named in messages: "Justin Waters
-// (justin@fisni.com)" when they have a display name, else the account name.
+// Label is how the person is named in messages: "John Doe
+// (john.doe@example.com)" when they have a display name, else the account name.
 func (p *Principal) Label() string {
 	if p.DisplayName == "" || p.DisplayName == p.Name {
 		return p.Name

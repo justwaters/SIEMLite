@@ -22,7 +22,7 @@ func TestRollVersionEndsSessionsOnAChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sso, err := repo.CreateExternalUser(ctx, "entra", "oid-1", "ann@example.com", "standard", now)
+	sso, err := repo.CreateExternalUser(ctx, "entra", "oid-1", "jane.doe@example.com", "standard", now)
 	if err != nil {
 		t.Fatal(err)
 	}

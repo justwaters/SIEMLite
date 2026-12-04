@@ -28,8 +28,8 @@ func TestCaptureGroupInPlaceholderRegex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := re.FindStringSubmatch("x bob from 1.2.3.4")
-	if len(m) != len(names)+1 || m[2] != "bob" || m[3] != "1.2.3.4" {
+	m := re.FindStringSubmatch("x jane.doe2 from 1.2.3.4")
+	if len(m) != len(names)+1 || m[2] != "jane.doe2" || m[3] != "1.2.3.4" {
 		t.Errorf("groups = %q for names %v", m, names)
 	}
 }

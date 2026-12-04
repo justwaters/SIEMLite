@@ -106,7 +106,7 @@ func TestFailedSignInsDontBlockAChange(t *testing.T) {
 func TestMicrosoftAccountHasNoPasswordToChange(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	id, err := e.repo.CreateExternalUser(ctx, "entra", "0000000a-0000-0000-0000-000000000001", "ann@example.com", "standard", 1)
+	id, err := e.repo.CreateExternalUser(ctx, "entra", "0000000a-0000-0000-0000-000000000001", "jane.doe@example.com", "standard", 1)
 	if err != nil {
 		t.Fatal(err)
 	}

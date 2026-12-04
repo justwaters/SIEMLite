@@ -23,8 +23,8 @@ func (internalSource) Builtin(context.Context, string) (int64, error) { return 4
 func TestAnEntrysFieldsCannotChangeItsAction(t *testing.T) {
 	c := &capture{}
 	l := New(c, internalSource{}, nil)
-	l.Record(context.Background(), Entry{Action: "signin", Message: "x", Fields: map[string]string{"action": "alert.closed", "target": "ann"}})
-	if c.fields["action"] != "signin" || c.fields["target"] != "ann" {
+	l.Record(context.Background(), Entry{Action: "signin", Message: "x", Fields: map[string]string{"action": "alert.closed", "target": "jane.doe"}})
+	if c.fields["action"] != "signin" || c.fields["target"] != "jane.doe" {
 		t.Errorf("fields = %v", c.fields)
 	}
 	l.Record(context.Background(), Entry{Action: "ingest.late", Message: "y"})

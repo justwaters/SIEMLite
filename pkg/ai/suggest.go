@@ -353,7 +353,7 @@ dst_port, user, host, app, message, severity. Give other values their own names 
 ` + targetsHelp + `
 
 Example. Lines:
-2026-10-03 10:17:12 WARN  [auth] login failed user=bob from 192.0.2.10
+2026-10-03 10:17:12 WARN  [auth] login failed user=jane.doe2 from 192.0.2.10
 2026-10-03 10:18:01 INFO  [billing] invoice sent user=alice from 10.0.0.41
 Answer:
 {"pattern":"{time} {level} [{component}] {message} user={user} from {src_ip}","fields":{"level":"severity"},"category":6,"severity":{"from":"auto"}}`

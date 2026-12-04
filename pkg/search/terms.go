@@ -11,7 +11,7 @@ import (
 )
 
 // The search box takes field terms beside words: src_ip=10.0.0.1,10.0.0.2
-// (commas mean "any of these") or user="Jonathan Martinez" or user='Jonathan Martinez'. Terms are separated
+// (commas mean "any of these") or user="John Doe" or user='John Doe'. Terms are separated
 // by spaces and all apply, together with the words. A name that isn't one of the
 // fields below is an extra field a parser found, such as action=login.
 //

@@ -21,7 +21,7 @@ func TestPreparation(t *testing.T) {
 	for want, lines := range map[string][]string{
 		parser.FormatJSON:    {`{"a":1}`, `{"b":"x"}`},
 		parser.FormatKV:      {"action=block src=1.2.3.4 dst=5.6.7.8", "action=allow src=1.2.3.5 dst=5.6.7.9 rule=x"},
-		parser.FormatPattern: {"2026-10-03 WARN login failed user=bob", "plain"},
+		parser.FormatPattern: {"2026-10-03 WARN login failed user=jane.doe2", "plain"},
 	} {
 		if got := detectFormat(lines); got != want {
 			t.Errorf("detectFormat(%q) = %s, want %s", lines, got, want)

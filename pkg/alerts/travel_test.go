@@ -177,20 +177,20 @@ func TestTravelPlausibleAndIgnored(t *testing.T) {
 	t0 := time.Now().Add(-5 * time.Hour)
 	insert(t, repo,
 		// London then Paris in 3 hours is fine.
-		signin("bob", "81.2.69.1", "auth.success", &london, t0),
-		signin("bob", "5.5.5.5", "auth.success", &paris, t0.Add(3*time.Hour)),
+		signin("jane.doe2", "81.2.69.1", "auth.success", &london, t0),
+		signin("jane.doe2", "5.5.5.5", "auth.success", &paris, t0.Add(3*time.Hour)),
 		// A user whose events have no coordinates.
-		signin("carol", "81.2.69.1", "auth.success", nil, t0),
-		signin("carol", "1.128.0.1", "auth.success", nil, t0.Add(time.Hour)),
+		signin("john.doe3", "81.2.69.1", "auth.success", nil, t0),
+		signin("john.doe3", "1.128.0.1", "auth.success", nil, t0.Add(time.Hour)),
 		// Failures aren't sign-ins.
-		signin("dave", "81.2.69.1", "auth.failure", &london, t0),
-		signin("dave", "1.128.0.1", "auth.failure", &sydney, t0.Add(time.Hour)),
+		signin("jane.doe3", "81.2.69.1", "auth.failure", &london, t0),
+		signin("jane.doe3", "1.128.0.1", "auth.failure", &sydney, t0.Add(time.Hour)),
 		// Different users don't mix.
-		signin("erin", "81.2.69.1", "auth.success", &london, t0),
-		signin("frank", "1.128.0.1", "auth.success", &sydney, t0.Add(time.Hour)),
+		signin("john.doe4", "81.2.69.1", "auth.success", &london, t0),
+		signin("jane.doe4", "1.128.0.1", "auth.success", &sydney, t0.Add(time.Hour)),
 		// A success after a failure from far away isn't a pair either.
-		signin("gina", "81.2.69.1", "auth.success", &london, t0),
-		signin("gina", "1.128.0.1", "auth.failure", &sydney, t0.Add(time.Hour)))
+		signin("john.doe9", "81.2.69.1", "auth.success", &london, t0),
+		signin("john.doe9", "1.128.0.1", "auth.failure", &sydney, t0.Add(time.Hour)))
 	check(t, eng)
 	if got := alertsByRule(t, repo)[storage.TravelRuleName]; len(got) != 0 {
 		t.Errorf("alerts = %+v", got)

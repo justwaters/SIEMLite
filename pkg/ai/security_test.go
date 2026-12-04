@@ -34,10 +34,10 @@ func TestMaskerFindsEveryAddress(t *testing.T) {
 		t.Errorf("things that aren't addresses were changed: %q", out)
 	}
 	// Host names (which can hold an address, as on EC2) and MAC addresses.
-	line := "conn from ip-10-0-0-1.ec2.internal to bastion.corp.fisni.com via db01.lan mac AA:BB:CC:00:11:22 or aa-bb-cc-00-11-23 user svc@fisni.com"
+	line := "conn from ip-10-0-0-1.ec2.internal to bastion.corp.northwind.com via db01.lan mac AA:BB:CC:00:11:22 or aa-bb-cc-00-11-23 user svc@northwind.com"
 	m = newMasker(nil)
 	out := m.mask(line)
-	for _, real := range []string{"ip-10-0-0-1", "ec2.internal", "fisni", "db01.lan", "AA:BB:CC:00:11:22", "aa-bb-cc-00-11-23"} {
+	for _, real := range []string{"ip-10-0-0-1", "ec2.internal", "northwind", "db01.lan", "AA:BB:CC:00:11:22", "aa-bb-cc-00-11-23"} {
 		if strings.Contains(out, real) {
 			t.Errorf("%q kept in %q", real, out)
 		}
@@ -151,14 +151,14 @@ func (r *recorder) chat(_ context.Context, msgs []map[string]string, _ any) (str
 func TestNothingLeaksThroughTheDraft(t *testing.T) {
 	sets := [][]string{
 		{"host=10.20.30.1:443 accepted", "host=10.20.30.9:80 accepted", "host=10.20.30.77:8080 accepted"},
-		{"conn bastion1.corp.fisni.com ok", "conn bastion2.corp.fisni.com ok"},
-		{"mail bob@fisni.com sent", "mail alice@fisni.com sent"},
+		{"conn bastion1.corp.northwind.com ok", "conn bastion2.corp.northwind.com ok"},
+		{"mail jane.doe2@northwind.com sent", "mail alice@northwind.com sent"},
 		{"peer fd12:3456:789a::1 up", "peer fd12:3456:789a::2 up"},
 		{"dev aa:bb:cc:00:11:22 joined", "dev aa:bb:cc:00:11:99 joined"},
 		{"src=10.20.30.1 dst=10.20.31.2", "src=10.20.30.5 dst=10.20.31.9"},
-		{`{"ip":"10.20.30.1","host":"db1.fisni.com"}`, `{"ip":"10.20.30.2","host":"db2.fisni.com"}`},
+		{`{"ip":"10.20.30.1","host":"db1.northwind.com"}`, `{"ip":"10.20.30.2","host":"db2.northwind.com"}`},
 	}
-	fragments := []string{"10.20.3", "20.30.", "fisni", "bastion", "fd12", "3456", "789a", "aa:bb:cc", "aa-bb-cc"}
+	fragments := []string{"10.20.3", "20.30.", "northwind", "bastion", "fd12", "3456", "789a", "aa:bb:cc", "aa-bb-cc"}
 	for _, lines := range sets {
 		r := &recorder{}
 		if _, err := suggest(context.Background(), newMasker(r), slogDiscard(), lines); err != nil {
@@ -181,11 +181,11 @@ func slogDiscard() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard
 func TestGuardStopsWhatMaskingMissed(t *testing.T) {
 	r := &recorder{}
 	m := newMasker(r)
-	m.mask("seen 10.20.30.1 and bastion1.corp.fisni.com") // replaced earlier in the conversation
+	m.mask("seen 10.20.30.1 and bastion1.corp.northwind.com") // replaced earlier in the conversation
 	for _, text := range []string{
-		"pattern host=10.20.30.{value}", // a network prefix
-		"conn {name}.corp.fisni.com",    // a domain
-		"mail {user}@fisni.com",         // a domain after a placeholder
+		"pattern host=10.20.30.{value}",  // a network prefix
+		"conn {name}.corp.northwind.com", // a domain
+		"mail {user}@northwind.com",      // a domain after a placeholder
 	} {
 		if !m.leaks(text) {
 			t.Errorf("not caught: %q", text)
@@ -193,7 +193,7 @@ func TestGuardStopsWhatMaskingMissed(t *testing.T) {
 	}
 	for _, text := range []string{
 		"took 30.1s, version 1.2.3, at 10:17:12",
-		"from " + m.toFake["10.20.30.1"] + " to " + m.toFake["bastion1.corp.fisni.com"],
+		"from " + m.toFake["10.20.30.1"] + " to " + m.toFake["bastion1.corp.northwind.com"],
 	} {
 		if m.leaks(text) {
 			t.Errorf("false alarm: %q", text)
@@ -205,11 +205,11 @@ func TestGuardStopsWhatMaskingMissed(t *testing.T) {
 		t.Errorf("sent anyway: %v %q", err, r.sent)
 	}
 	// Every dotted name is replaced, with no list of top-level names to slip
-	// past: an internal or new one (fisni.ai, db01.fisni) is a host too.
+	// past: an internal or new one (northwind.ai, db01.northwind) is a host too.
 	m = newMasker(nil)
-	in := `{"actor.ip":"x"} fisni.ai acme.co corp.us db01.fisni db01.lan`
+	in := `{"actor.ip":"x"} northwind.ai acme.co corp.us db01.northwind db01.lan`
 	out := m.mask(in)
-	for _, real := range []string{"actor.ip", "fisni.ai", "acme.co", "corp.us", "db01.fisni", "db01.lan"} {
+	for _, real := range []string{"actor.ip", "northwind.ai", "acme.co", "corp.us", "db01.northwind", "db01.lan"} {
 		if strings.Contains(out, real) {
 			t.Errorf("%q kept in %q", real, out)
 		}
@@ -224,15 +224,15 @@ func TestGuardStopsWhatMaskingMissed(t *testing.T) {
 func TestGuardLetsOrdinaryLogsThrough(t *testing.T) {
 	for _, lines := range [][]string{
 		{`203.0.113.7 - - [03/Oct/2026:10:17:12 +0000] "GET /index.html HTTP/1.1" 200 512 "-" "curl/8.1"`,
-			`198.51.100.23 - bob [03/Oct/2026:10:18:01 +0000] "POST /api/v1/login HTTP/2.0" 401 87 "https://siem.fisni.com/" "Mozilla/5.0"`},
+			`198.51.100.23 - jane.doe2 [03/Oct/2026:10:18:01 +0000] "POST /api/v1/login HTTP/2.0" 401 87 "https://siem.northwind.com/" "Mozilla/5.0"`},
 		{"Oct  3 10:20:01 bastion sshd[812]: Failed password for root from 10.20.30.7 port 51234 ssh2",
 			"Oct  3 10:20:05 bastion sshd[812]: Accepted publickey for alice from 10.20.30.8 port 40022 ssh2"},
-		{"action=block src=10.20.30.1 dst=172.16.5.9 proto=tcp dport=445 rule=deny-smb host=fw01.corp.fisni.com",
-			"action=allow src=10.20.30.2 dst=172.16.5.10 proto=udp dport=53 rule=dns host=fw01.corp.fisni.com"},
-		{`{"actor":{"ip":"10.20.30.1","user.name":"bob@fisni.com"},"host":"db1.fisni.com","mac":"aa:bb:cc:00:11:22","v":"1.2.3"}`,
-			`{"actor":{"ip":"10.20.30.2","user.name":"alice@fisni.com"},"host":"db2.fisni.com","mac":"aa:bb:cc:00:11:23","v":"1.2.3"}`},
-		{`CORP\jdoe logged on to WS-0142.corp.fisni.com from fe80::1c2b:3cff:fe4d:5e6f%eth0`,
-			`CORP\asmith logged on to WS-0177.corp.fisni.com from fe80::1c2b:3cff:fe4d:5e70%eth0`},
+		{"action=block src=10.20.30.1 dst=172.16.5.9 proto=tcp dport=445 rule=deny-smb host=fw01.corp.northwind.com",
+			"action=allow src=10.20.30.2 dst=172.16.5.10 proto=udp dport=53 rule=dns host=fw01.corp.northwind.com"},
+		{`{"actor":{"ip":"10.20.30.1","user.name":"jane.doe2@northwind.com"},"host":"db1.northwind.com","mac":"aa:bb:cc:00:11:22","v":"1.2.3"}`,
+			`{"actor":{"ip":"10.20.30.2","user.name":"alice@northwind.com"},"host":"db2.northwind.com","mac":"aa:bb:cc:00:11:23","v":"1.2.3"}`},
+		{`CORP\jdoe logged on to WS-0142.corp.northwind.com from fe80::1c2b:3cff:fe4d:5e6f%eth0`,
+			`CORP\jdoe2 logged on to WS-0177.corp.northwind.com from fe80::1c2b:3cff:fe4d:5e70%eth0`},
 	} {
 		r := &recorder{}
 		if _, err := suggest(context.Background(), newMasker(r), slogDiscard(), lines); err != nil {

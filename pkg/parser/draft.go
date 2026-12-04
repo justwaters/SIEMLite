@@ -222,7 +222,7 @@ func describe(col []string) []segment {
 		return []segment{{name: "clock"}}
 	}
 	// Shared leading and trailing punctuation-delimited text stays literal:
-	// user=bob / user=alice -> user={user}; [auth] / [billing] -> [{...}].
+	// user=jane.doe2 / user=alice -> user={user}; [auth] / [billing] -> [{...}].
 	pre, suf := commonEdges(col)
 	inner := make([]string, len(col))
 	for i, w := range col {

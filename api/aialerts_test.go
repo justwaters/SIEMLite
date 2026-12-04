@@ -78,10 +78,10 @@ func TestAIAlertsProposesRules(t *testing.T) {
 		d.Integrations = integrations.New(svc)
 	})
 	e.user("root", auth.RoleAdmin)
-	e.user("ann", auth.RoleStandard)
-	root, ann := e.client(), e.client()
+	e.user("jane.doe", auth.RoleStandard)
+	root, janeDoe := e.client(), e.client()
 	e.login(root, "root", password)
-	e.login(ann, "ann", password)
+	e.login(janeDoe, "jane.doe", password)
 	ctx := context.Background()
 
 	// Logs to read, and one of SIEMLite's own audit events that must not be.
@@ -98,7 +98,7 @@ func TestAIAlertsProposesRules(t *testing.T) {
 	e.worker.Drain(ctx)
 
 	// Only admins reach it.
-	if got := e.call(ann, "GET", "/api/v1/integrations/aialerts", nil, nil, nil); got != 403 {
+	if got := e.call(janeDoe, "GET", "/api/v1/integrations/aialerts", nil, nil, nil); got != 403 {
 		t.Errorf("a standard user read the AI Alerts settings: %d", got)
 	}
 	// Off until switched on.
@@ -193,7 +193,7 @@ func TestAIAlertsProposesRules(t *testing.T) {
 	if got := e.call(root, "POST", fmt.Sprintf("/api/v1/integrations/aialerts/proposals/%d/accept", p.ID), nil, nil, nil); got != 404 {
 		t.Errorf("accepting twice = %d", got)
 	}
-	if got := e.call(ann, "POST", fmt.Sprintf("/api/v1/integrations/aialerts/proposals/%d/accept", p.ID), nil, nil, nil); got != 403 {
+	if got := e.call(janeDoe, "POST", fmt.Sprintf("/api/v1/integrations/aialerts/proposals/%d/accept", p.ID), nil, nil, nil); got != 403 {
 		t.Errorf("a standard user accepted a proposal: %d", got)
 	}
 

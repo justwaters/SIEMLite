@@ -31,11 +31,11 @@ func TestRulesSkipSIEMLitesOwnAlertEvents(t *testing.T) {
 	}
 	if err := repo.InsertBatch(ctx, []Record{
 		rec(0, internal.ID, "Mass ingestion of late logs: 481 events", "ingest.late"),
-		rec(1, internal.ID, "JD Waters acknowledged the alert Mass ingestion of late logs", "alert.acknowledged"),
-		rec(2, internal.ID, "JD Waters closed the alert Mass ingestion of late logs", "alert.closed"),
-		rec(3, internal.ID, "JD Waters reopened the alert Mass ingestion of late logs", "alert.open"),
+		rec(1, internal.ID, "John Doe acknowledged the alert Mass ingestion of late logs", "alert.acknowledged"),
+		rec(2, internal.ID, "John Doe closed the alert Mass ingestion of late logs", "alert.closed"),
+		rec(3, internal.ID, "John Doe reopened the alert Mass ingestion of late logs", "alert.open"),
 		rec(4, internal.ID, "SIEMLite will add alerts of its own: a future action", "alert.escalated"),
-		rec(5, internal.ID, "JD Waters updated the alert rule Mass ingestion of late logs", "rule.save"),
+		rec(5, internal.ID, "John Doe updated the alert rule Mass ingestion of late logs", "rule.save"),
 		rec(6, other, "an outside app says mass ingestion of late logs", "alert.created"), // not SIEMLite's: it counts
 		rec(7, internal.ID, "an audit event with no fields about mass ingestion", ""),     // no action: it counts
 	}); err != nil {

@@ -33,10 +33,10 @@ func TestSearchIgnoresFieldNames(t *testing.T) {
 	ctx := context.Background()
 	db, repo := openTemp(t)
 	now := time.Now().UnixMilli()
-	fields := json.RawMessage(`{"meta.failed":"[]","meta.users":"[\"Jonathan Martinez\"]","action":"digest"}`)
+	fields := json.RawMessage(`{"meta.failed":"[]","meta.users":"[\"John Doe\"]","action":"digest"}`)
 	if err := repo.InsertBatch(ctx, []Record{
 		{Timestamp: now, CategoryUID: 3, ClassUID: 3002, SeverityID: 1, Message: "Emailed digest to 1 user(s)", RawData: "x", Fields: fields},
-		{Timestamp: now - 1000, CategoryUID: 3, ClassUID: 3002, SeverityID: 3, Message: "Login failed for bob", RawData: "y"},
+		{Timestamp: now - 1000, CategoryUID: 3, ClassUID: 3002, SeverityID: 3, Message: "Login failed for jane.doe2", RawData: "y"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestSearchIgnoresFieldNames(t *testing.T) {
 		if n := count(r, "failed"); n != 1 {
 			t.Errorf("%s: failed matched %d events, want 1 (only the one that says it)", when, n)
 		}
-		if n := count(r, "jonathan"); n != 1 {
+		if n := count(r, "john"); n != 1 {
 			t.Errorf("%s: a value in a field wasn't found (%d)", when, n)
 		}
 		if n := count(r, "digest"); n != 1 {
@@ -108,7 +108,7 @@ func TestFieldsTextMatchesTheUpgrade(t *testing.T) {
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	for _, doc := range []string{
-		`{"action":"digest","id":1782,"meta.failed":"[]","meta.users":"[\"Jonathan Martinez\",\"Ann B\"]"}`,
+		`{"action":"digest","id":1782,"meta.failed":"[]","meta.users":"[\"John Doe\",\"Jane.Doe B\"]"}`,
 		`{"b":"two","a":"one","c":"three"}`,
 		`{"z":1.5,"y":"last","x":"first"}`,
 		`{"only":"one"}`,

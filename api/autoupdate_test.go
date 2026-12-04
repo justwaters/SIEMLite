@@ -21,10 +21,10 @@ func TestAutoUpdateSchedule(t *testing.T) {
 		d.AutoUpdate = &update.Auto{Checker: c, Store: d.Repo}
 	})
 	e.user("root", auth.RoleAdmin)
-	e.user("ann", auth.RoleStandard)
-	root, ann, anon := e.client(), e.client(), e.client()
+	e.user("jane.doe", auth.RoleStandard)
+	root, janeDoe, anon := e.client(), e.client(), e.client()
 	e.login(root, "root", password)
-	e.login(ann, "ann", password)
+	e.login(janeDoe, "jane.doe", password)
 
 	var st update.AutoState
 	if got := e.call(root, "GET", "/api/v1/system/update/auto", nil, &st, nil); got != 200 || st.Enabled || len(st.Schedules) != 1 || st.Timezone == "" || !st.HoldForAlerts {
@@ -58,10 +58,10 @@ func TestAutoUpdateSchedule(t *testing.T) {
 	if !again.Enabled || len(again.Schedules) != 2 {
 		t.Errorf("a refused save changed the schedule: %+v", again)
 	}
-	if got := e.call(ann, "GET", "/api/v1/system/update/auto", nil, nil, nil); got != 403 {
+	if got := e.call(janeDoe, "GET", "/api/v1/system/update/auto", nil, nil, nil); got != 403 {
 		t.Errorf("standard user read = %d", got)
 	}
-	if got := e.call(ann, "PUT", "/api/v1/system/update/auto", body, nil, nil); got != 403 {
+	if got := e.call(janeDoe, "PUT", "/api/v1/system/update/auto", body, nil, nil); got != 403 {
 		t.Errorf("standard user save = %d", got)
 	}
 	if got := e.call(anon, "GET", "/api/v1/system/update/auto", nil, nil, nil); got != 401 {
@@ -100,10 +100,10 @@ func TestUpdateChannel(t *testing.T) {
 		d.Updates = c
 	})
 	e.user("root", auth.RoleAdmin)
-	e.user("ann", auth.RoleStandard)
-	root, ann := e.client(), e.client()
+	e.user("jane.doe", auth.RoleStandard)
+	root, janeDoe := e.client(), e.client()
 	e.login(root, "root", password)
-	e.login(ann, "ann", password)
+	e.login(janeDoe, "jane.doe", password)
 
 	var st update.Status
 	if got := e.call(root, "GET", "/api/v1/system/update?refresh=1", nil, &st, nil); got != 200 || st.Channel != "stable" || st.Latest != "v0.33" {
@@ -124,7 +124,7 @@ func TestUpdateChannel(t *testing.T) {
 			t.Errorf("%v = %d, want 400", bad, got)
 		}
 	}
-	if got := e.call(ann, "PUT", "/api/v1/system/update/channel", map[string]any{"channel": "stable"}, nil, nil); got != 403 {
+	if got := e.call(janeDoe, "PUT", "/api/v1/system/update/channel", map[string]any{"channel": "stable"}, nil, nil); got != 403 {
 		t.Errorf("standard user = %d", got)
 	}
 	if got := e.call(e.client(), "PUT", "/api/v1/system/update/channel", map[string]any{"channel": "stable"}, nil, nil); got != 401 {

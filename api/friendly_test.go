@@ -24,10 +24,10 @@ import (
 func TestFriendlyLists(t *testing.T) {
 	e := newEnvWith(t, func(d *api.Deps) { d.Intel = intel.NewService(d.Repo, intel.Config{}) })
 	e.user("root", auth.RoleAdmin)
-	e.user("ann", auth.RoleStandard)
-	root, ann := e.client(), e.client()
+	e.user("jane.doe", auth.RoleStandard)
+	root, janeDoe := e.client(), e.client()
 	e.login(root, "root", password)
-	e.login(ann, "ann", password)
+	e.login(janeDoe, "jane.doe", password)
 	if _, err := e.deps.Repo.AddIndicators(t.Context(), []storage.Indicator{{Type: "ip", Value: "203.0.113.7", Source: "feed"}}, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -35,10 +35,10 @@ func TestFriendlyLists(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := e.call(ann, "GET", "/api/v1/intel/friendly", nil, nil, nil); got != 403 {
+	if got := e.call(janeDoe, "GET", "/api/v1/intel/friendly", nil, nil, nil); got != 403 {
 		t.Errorf("a standard user read the friendly lists: %d", got)
 	}
-	if got := e.call(ann, "GET", "/api/v1/intel/feeds", nil, nil, nil); got != 403 {
+	if got := e.call(janeDoe, "GET", "/api/v1/intel/feeds", nil, nil, nil); got != 403 {
 		t.Errorf("a standard user read the feeds: %d", got)
 	}
 	if got := e.call(root, "POST", "/api/v1/intel/friendly", map[string]string{"name": " "}, nil, nil); got != 400 {
@@ -107,15 +107,15 @@ func TestFriendlyLists(t *testing.T) {
 func TestActivityTray(t *testing.T) {
 	e := newEnvWith(t, func(d *api.Deps) { d.Intel = intel.NewService(d.Repo, intel.Config{}) })
 	e.user("root", auth.RoleAdmin)
-	e.user("ann", auth.RoleStandard)
-	root, ann := e.client(), e.client()
+	e.user("jane.doe", auth.RoleStandard)
+	root, janeDoe := e.client(), e.client()
 	e.login(root, "root", password)
-	e.login(ann, "ann", password)
+	e.login(janeDoe, "jane.doe", password)
 	var out struct{ Tasks []api.Task }
 	if got := e.call(root, "GET", "/api/v1/activity", nil, &out, nil); got != 200 || out.Tasks == nil || len(out.Tasks) != 0 {
 		t.Errorf("idle: %d %+v", got, out)
 	}
-	if got := e.call(ann, "GET", "/api/v1/activity", nil, nil, nil); got != 403 {
+	if got := e.call(janeDoe, "GET", "/api/v1/activity", nil, nil, nil); got != 403 {
 		t.Errorf("a standard user read the activity: %d", got)
 	}
 }
@@ -137,11 +137,11 @@ func TestChatIntegrations(t *testing.T) {
 		d.Notify = func(ctx context.Context, a chatnotify.Alert) { d.Slack.Notify(ctx, a) }
 	})
 	e.user("root", auth.RoleAdmin)
-	e.user("ann", auth.RoleStandard)
-	root, ann := e.client(), e.client()
+	e.user("jane.doe", auth.RoleStandard)
+	root, janeDoe := e.client(), e.client()
 	e.login(root, "root", password)
-	e.login(ann, "ann", password)
-	if got := e.call(ann, "GET", "/api/v1/integrations/slack", nil, nil, nil); got != 403 {
+	e.login(janeDoe, "jane.doe", password)
+	if got := e.call(janeDoe, "GET", "/api/v1/integrations/slack", nil, nil, nil); got != 403 {
 		t.Errorf("a standard user read the Slack settings: %d", got)
 	}
 	// Teams still insists on a Teams address.
@@ -177,12 +177,12 @@ func TestChatIntegrations(t *testing.T) {
 		t.Errorf("the integrations list lacks them: %s", names)
 	}
 	// A manually raised alert is announced.
-	if got := e.call(root, "POST", "/api/v1/alerts", map[string]any{"title": "Odd login", "severity": 5, "group_by": "user", "group_value": "bob"}, nil, nil); got != 201 {
+	if got := e.call(root, "POST", "/api/v1/alerts", map[string]any{"title": "Odd login", "severity": 5, "group_by": "user", "group_value": "jane.doe2"}, nil, nil); got != 201 {
 		t.Fatalf("create alert = %d", got)
 	}
 	select {
 	case msg := <-hook:
-		if !strings.Contains(msg, "Odd login") || !strings.Contains(msg, "bob") {
+		if !strings.Contains(msg, "Odd login") || !strings.Contains(msg, "jane.doe2") {
 			t.Errorf("announcement = %s", msg)
 		}
 	case <-time.After(5 * time.Second):

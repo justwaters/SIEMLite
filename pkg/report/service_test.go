@@ -76,7 +76,7 @@ func TestValidateSchedule(t *testing.T) {
 		"bad weekday":   func(x *storage.ReportSchedule) { x.Weekday = 7 },
 		"bad covers":    func(x *storage.ReportSchedule) { x.CoversDays = 3 },
 		"bad address":   func(x *storage.ReportSchedule) { x.Recipients = "not an address" },
-		"named address": func(x *storage.ReportSchedule) { x.Recipients = "Bob <b@example.com>" },
+		"named address": func(x *storage.ReportSchedule) { x.Recipients = "Jane.Doe2 <b@example.com>" },
 		"too many": func(x *storage.ReportSchedule) {
 			x.Recipients = "a@e.com,b@e.com,c@e.com,d@e.com,e@e.com,f@e.com,g@e.com,h@e.com,i@e.com,j@e.com,k@e.com"
 		},

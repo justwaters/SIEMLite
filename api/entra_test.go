@@ -202,7 +202,7 @@ func TestSignInWithMicrosoft(t *testing.T) {
 		t.Error("the start redirect can be cached")
 	}
 	authURL, state := e.startSSO(br)
-	e.ms.Expect(authURL, annOID, "Ann@Example.com")
+	e.ms.Expect(authURL, annOID, "Jane.Doe@Example.com")
 
 	// Back from Microsoft: signed in, the flow cookie gone, the session cookie strict.
 	resp = e.get(br, "/api/v1/auth/entra/callback?code="+entratest.Code+"&state="+state)
@@ -220,7 +220,7 @@ func TestSignInWithMicrosoft(t *testing.T) {
 		t.Errorf("the flow cookie wasn't cleared: %+v", cleared)
 	}
 	var me struct{ Username, Role string }
-	if got := e.call(br, "GET", "/api/v1/me", nil, &me, nil); got != 200 || me.Username != "ann@example.com" || me.Role != "standard" {
+	if got := e.call(br, "GET", "/api/v1/me", nil, &me, nil); got != 200 || me.Username != "jane.doe@example.com" || me.Role != "standard" {
 		t.Fatalf("me = %d %+v", got, me)
 	}
 	// A Standard user, so not the admin pages.
@@ -237,7 +237,7 @@ func TestSignInWithMicrosoft(t *testing.T) {
 	e.call(root, "GET", "/api/v1/users", nil, &users, nil)
 	var annID int64
 	for _, u := range users {
-		if u.Username == "ann@example.com" && u.AuthProvider == "entra" && !u.Disabled {
+		if u.Username == "jane.doe@example.com" && u.AuthProvider == "entra" && !u.Disabled {
 			annID = u.ID
 		}
 	}
@@ -248,7 +248,7 @@ func TestSignInWithMicrosoft(t *testing.T) {
 	if got := e.call(root, "POST", "/api/v1/users/"+strconv.FormatInt(annID, 10)+"/password", map[string]any{"password": "a-long-enough-password"}, &er, nil); got != 400 || !strings.Contains(er["error"], "another service") {
 		t.Errorf("password for an SSO user = %d %v", got, er)
 	}
-	if got := e.login(e.client(), "ann@example.com", "anything-at-all-123"); got.StatusCode != 401 {
+	if got := e.login(e.client(), "jane.doe@example.com", "anything-at-all-123"); got.StatusCode != 401 {
 		t.Errorf("password sign-in for an SSO user = %d", got.StatusCode)
 	}
 
@@ -265,10 +265,10 @@ func TestSignInWithMicrosoft(t *testing.T) {
 		}
 		e.call(root, "GET", "/api/v1/search?q=Microsoft&limit=20", nil, &ev, nil)
 		for _, x := range ev.Events {
-			if strings.Contains(x.Message, "Test Person (ann@example.com) signed in with Microsoft") {
+			if strings.Contains(x.Message, "Test Person (jane.doe@example.com) signed in with Microsoft") {
 				found = true
 				// The User column shows the name, and the account name stays for filtering.
-				if x.UserName != "ann@example.com" || x.UserDisplay != "Test Person" {
+				if x.UserName != "jane.doe@example.com" || x.UserDisplay != "Test Person" {
 					t.Errorf("user = %q, display = %q", x.UserName, x.UserDisplay)
 				}
 			}
@@ -291,7 +291,7 @@ func TestSignInWithMicrosoft(t *testing.T) {
 	// And she can't get back in until she is in the group again.
 	br2 := e.browser()
 	authURL, state = e.startSSO(br2)
-	e.ms.Expect(authURL, annOID, "ann@example.com")
+	e.ms.Expect(authURL, annOID, "jane.doe@example.com")
 	resp = e.get(br2, "/api/v1/auth/entra/callback?code="+entratest.Code+"&state="+state)
 	if resp.Header.Get("Location") != "/?sso_error=not_in_group" || setCookie(resp, auth.CookieName) != nil {
 		t.Errorf("a removed person signed in: %d %q cookie=%v", resp.StatusCode, resp.Header.Get("Location"), setCookie(resp, auth.CookieName))
@@ -332,7 +332,7 @@ func TestSignInWithMicrosoftRefusals(t *testing.T) {
 	// A wrong state with a real flow cookie.
 	c := e.browser()
 	authURL, _ := e.startSSO(c)
-	e.ms.Expect(authURL, annOID, "ann@example.com")
+	e.ms.Expect(authURL, annOID, "jane.doe@example.com")
 	resp := e.get(c, "/api/v1/auth/entra/callback?code="+entratest.Code+"&state=not-the-state")
 	if resp.Header.Get("Location") != "/?sso_error=failed" || setCookie(resp, auth.CookieName) != nil {
 		t.Errorf("wrong state: %q", resp.Header.Get("Location"))
@@ -348,7 +348,7 @@ func TestSignInWithMicrosoftRefusals(t *testing.T) {
 	c = e.browser()
 	authURL, state = e.startSSO(c)
 	e.ms.Opts.OtherKey = entratest.RSAKey(t)
-	e.ms.Expect(authURL, annOID, "ann@example.com")
+	e.ms.Expect(authURL, annOID, "jane.doe@example.com")
 	resp = e.get(c, "/api/v1/auth/entra/callback?code="+entratest.Code+"&state="+state)
 	if resp.Header.Get("Location") != "/?sso_error=failed" || setCookie(resp, auth.CookieName) != nil {
 		t.Errorf("forged token: %q", resp.Header.Get("Location"))
@@ -356,10 +356,10 @@ func TestSignInWithMicrosoftRefusals(t *testing.T) {
 	e.ms.Opts = entratest.TokenOptions{}
 
 	// A name already used by a local account is refused, and not taken over.
-	e.user("ann@example.com", auth.RoleAdmin)
+	e.user("jane.doe@example.com", auth.RoleAdmin)
 	c = e.browser()
 	authURL, state = e.startSSO(c)
-	e.ms.Expect(authURL, annOID, "ann@example.com")
+	e.ms.Expect(authURL, annOID, "jane.doe@example.com")
 	resp = e.get(c, "/api/v1/auth/entra/callback?code="+entratest.Code+"&state="+state)
 	if resp.Header.Get("Location") != "/?sso_error=name_taken" || setCookie(resp, auth.CookieName) != nil {
 		t.Errorf("name taken: %q", resp.Header.Get("Location"))
@@ -388,16 +388,16 @@ func TestTurningOffEntraCannotLockEveryoneOut(t *testing.T) {
 	e.ms.Set(entratest.AdminGroup, annOID, true)
 	br := e.browser()
 	authURL, state := e.startSSO(br)
-	e.ms.Expect(authURL, annOID, "ann@example.com")
+	e.ms.Expect(authURL, annOID, "jane.doe@example.com")
 	if resp := e.get(br, "/api/v1/auth/entra/callback?code="+entratest.Code+"&state="+state); resp.Header.Get("Location") != "/" {
 		t.Fatalf("sign-in = %q", resp.Header.Get("Location"))
 	}
 	var me struct{ Role string }
 	if got := e.call(br, "GET", "/api/v1/me", nil, &me, nil); got != 200 || me.Role != "admin" {
-		t.Fatalf("ann = %d %+v", got, me)
+		t.Fatalf("jane.doe = %d %+v", got, me)
 	}
 
-	// The local admin can turn it off: Ann's session ends, and she can't sign in again until it is back on.
+	// The local admin can turn it off: Jane.Doe's session ends, and she can't sign in again until it is back on.
 	var card map[string]any
 	if got := e.call(root, "POST", "/api/v1/integrations/entra/enabled", map[string]any{"enabled": false}, &card, nil); got != 200 || card["state"] != "off" {
 		t.Fatalf("turn off = %d %v", got, card)
@@ -414,18 +414,18 @@ func TestTurningOffEntraCannotLockEveryoneOut(t *testing.T) {
 	if err := e.repo.SetUserDisabled(t.Context(), 1, true); err != nil && !strings.Contains(err.Error(), "admin") {
 		t.Fatal(err)
 	}
-	ann := e.browser()
-	authURL, state = e.startSSO(ann)
-	e.ms.Expect(authURL, annOID, "ann@example.com")
-	e.get(ann, "/api/v1/auth/entra/callback?code="+entratest.Code+"&state="+state)
+	janeDoe := e.browser()
+	authURL, state = e.startSSO(janeDoe)
+	e.ms.Expect(authURL, annOID, "jane.doe@example.com")
+	e.get(janeDoe, "/api/v1/auth/entra/callback?code="+entratest.Code+"&state="+state)
 	var er map[string]string
-	if got := e.call(ann, "POST", "/api/v1/integrations/entra/enabled", map[string]any{"enabled": false}, &er, nil); got != 400 || !strings.Contains(er["error"], "lock everyone out") {
+	if got := e.call(janeDoe, "POST", "/api/v1/integrations/entra/enabled", map[string]any{"enabled": false}, &er, nil); got != 400 || !strings.Contains(er["error"], "lock everyone out") {
 		t.Errorf("turning off as the only admin = %d %v", got, er)
 	}
-	if got := e.call(ann, "PUT", "/api/v1/integrations/entra", map[string]any{}, &er, nil); got != 400 {
+	if got := e.call(janeDoe, "PUT", "/api/v1/integrations/entra", map[string]any{}, &er, nil); got != 400 {
 		t.Errorf("removing as the only admin = %d %v", got, er)
 	}
-	if got := e.call(ann, "GET", "/api/v1/me", nil, nil, nil); got != 200 {
+	if got := e.call(janeDoe, "GET", "/api/v1/me", nil, nil, nil); got != 200 {
 		t.Errorf("the refused change signed her out = %d", got)
 	}
 }
@@ -444,7 +444,7 @@ func TestTurningOffDuringASignInLeavesNoSession(t *testing.T) {
 	}
 	br := e.browser()
 	authURL, state := e.startSSO(br)
-	e.ms.Expect(authURL, annOID, "ann@example.com")
+	e.ms.Expect(authURL, annOID, "jane.doe@example.com")
 	// The admin turns it off while the sign-in is being completed.
 	e.ms.BeforeCodeExchange = func() {
 		if got := e.call(root, "POST", "/api/v1/integrations/entra/enabled", map[string]any{"enabled": false}, nil, nil); got != 200 {
@@ -481,7 +481,7 @@ func TestMembershipCheckAtSignIn(t *testing.T) {
 
 		br := e.browser()
 		authURL, state := e.startSSO(br)
-		e.ms.Expect(authURL, annOID, "ann@example.com")
+		e.ms.Expect(authURL, annOID, "jane.doe@example.com")
 		e.get(br, "/api/v1/auth/entra/callback?code="+entratest.Code+"&state="+state)
 		if got := e.call(br, "GET", "/api/v1/me", nil, nil, nil); got != 200 {
 			t.Errorf("noFilter=%v: a member couldn't sign in (%d)", noFilter, got)
@@ -495,7 +495,7 @@ func TestMembershipCheckAtSignIn(t *testing.T) {
 
 		out := e.browser()
 		authURL, state = e.startSSO(out)
-		e.ms.Expect(authURL, bobOID, "bob@example.com")
+		e.ms.Expect(authURL, bobOID, "jane.doe2@example.com")
 		resp := e.get(out, "/api/v1/auth/entra/callback?code="+entratest.Code+"&state="+state)
 		if loc := resp.Header.Get("Location"); !strings.Contains(loc, "sso_error=not_in_group") {
 			t.Errorf("noFilter=%v: someone outside the group = %q", noFilter, loc)
@@ -514,10 +514,10 @@ func TestNewMemberNotYetInTheFilteredList(t *testing.T) {
 	if got := e.call(root, "PUT", "/api/v1/integrations/entra", entraForm(e), nil, nil); got != 200 {
 		t.Fatalf("save = %d", got)
 	}
-	e.ms.Lag = annOID // the filtered lookup doesn't know about ann yet
+	e.ms.Lag = annOID // the filtered lookup doesn't know about jane.doe yet
 	br := e.browser()
 	authURL, state := e.startSSO(br)
-	e.ms.Expect(authURL, annOID, "ann@example.com")
+	e.ms.Expect(authURL, annOID, "jane.doe@example.com")
 	e.get(br, "/api/v1/auth/entra/callback?code="+entratest.Code+"&state="+state)
 	if got := e.call(br, "GET", "/api/v1/me", nil, nil, nil); got != 200 || e.ms.Listed == 0 {
 		t.Errorf("a new member was refused (%d, listed %d)", got, e.ms.Listed)
@@ -533,20 +533,20 @@ func TestMicrosoftDisplayName(t *testing.T) {
 	root := e.client()
 	e.login(root, "root", password)
 	e.ms.Set(entratest.AccessGroup, annOID, true)
-	e.ms.Names = map[string]string{annOID: "Ann  Example\u202e"} // spaces and a direction override to tidy
+	e.ms.Names = map[string]string{annOID: "Jane  Doe\u202e"} // spaces and a direction override to tidy
 	if got := e.call(root, "PUT", "/api/v1/integrations/entra", entraForm(e), nil, nil); got != 200 {
 		t.Fatalf("save = %d", got)
 	}
 	br := e.browser()
 	authURL, state := e.startSSO(br)
-	e.ms.Expect(authURL, annOID, "Ann@Example.com")
+	e.ms.Expect(authURL, annOID, "Jane.Doe@Example.com")
 	e.get(br, "/api/v1/auth/entra/callback?code="+entratest.Code+"&state="+state)
 
 	var me struct {
 		Username    string `json:"username"`
 		DisplayName string `json:"display_name"`
 	}
-	if got := e.call(br, "GET", "/api/v1/me", nil, &me, nil); got != 200 || me.Username != "ann@example.com" || me.DisplayName != "Ann Example" {
+	if got := e.call(br, "GET", "/api/v1/me", nil, &me, nil); got != 200 || me.Username != "jane.doe@example.com" || me.DisplayName != "Jane Doe" {
 		t.Fatalf("me = %d %+v", got, me)
 	}
 	var users []struct {
@@ -556,7 +556,7 @@ func TestMicrosoftDisplayName(t *testing.T) {
 	e.call(root, "GET", "/api/v1/users", nil, &users, nil)
 	found := false
 	for _, u := range users {
-		found = found || (u.Username == "ann@example.com" && u.DisplayName == "Ann Example")
+		found = found || (u.Username == "jane.doe@example.com" && u.DisplayName == "Jane Doe")
 	}
 	if !found {
 		t.Errorf("users = %+v", users)
@@ -567,16 +567,16 @@ func TestMicrosoftDisplayName(t *testing.T) {
 	}
 	var res search.Result
 	e.call(root, "GET", "/api/v1/search?q="+url.QueryEscape(`"signed in with Microsoft"`), nil, &res, nil)
-	if res.Count != 1 || !strings.Contains(res.Events[0].Message, "Ann Example (ann@example.com) signed in with Microsoft") {
+	if res.Count != 1 || !strings.Contains(res.Events[0].Message, "Jane Doe (jane.doe@example.com) signed in with Microsoft") {
 		t.Errorf("audit = %d %+v", res.Count, res.Events)
 	}
 
 	// Renamed in Entra: the group check updates the name.
-	e.ms.Names[annOID] = "Ann Renamed"
+	e.ms.Names[annOID] = "Jane.Doe Renamed"
 	if got := e.call(root, "POST", "/api/v1/integrations/entra/sync", nil, nil, nil); got != 200 {
 		t.Fatalf("sync = %d", got)
 	}
-	if e.call(br, "GET", "/api/v1/me", nil, &me, nil); me.DisplayName != "Ann Renamed" || me.Username != "ann@example.com" {
+	if e.call(br, "GET", "/api/v1/me", nil, &me, nil); me.DisplayName != "Jane.Doe Renamed" || me.Username != "jane.doe@example.com" {
 		t.Errorf("after rename = %+v", me)
 	}
 	// Any other message that starts with her account name gets her display name too.
@@ -587,7 +587,7 @@ func TestMicrosoftDisplayName(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.call(root, "GET", "/api/v1/search?q="+url.QueryEscape(`"signed out"`), nil, &res, nil)
-	if res.Count != 1 || res.Events[0].Message != "Ann Renamed (ann@example.com) signed out" {
+	if res.Count != 1 || res.Events[0].Message != "Jane.Doe Renamed (jane.doe@example.com) signed out" {
 		t.Errorf("sign-out audit = %d %+v", res.Count, res.Events)
 	}
 }
@@ -603,7 +603,7 @@ func TestDisplayNameCantPassForAnotherAccount(t *testing.T) {
 	e.login(root, "root", password)
 	e.ms.Set(entratest.AccessGroup, annOID, true)
 	e.ms.Set(entratest.AccessGroup, caraOID, true)
-	e.ms.Names = map[string]string{annOID: "Pat Smith", caraOID: "Cara Jones"}
+	e.ms.Names = map[string]string{annOID: "Jane Doe", caraOID: "John Doe"}
 	if got := e.call(root, "PUT", "/api/v1/integrations/entra", entraForm(e), nil, nil); got != 200 {
 		t.Fatalf("save = %d", got)
 	}
@@ -621,25 +621,25 @@ func TestDisplayNameCantPassForAnotherAccount(t *testing.T) {
 		}
 		return me.DisplayName
 	}
-	if got := signIn(annOID, "ann@example.com"); got != "Pat Smith" {
+	if got := signIn(annOID, "jane.doe@example.com"); got != "Jane Doe" {
 		t.Fatalf("an ordinary name = %q", got)
 	}
 	for _, name := range []string{
-		"ADMIN",                            // a local account's username
-		"Pat Smith",                        // another person's display name
-		"ann@example.com",                  // another account's email
-		"Justin Waters (justin@fisni.com)", // shaped like "Name (account)"
-		"root ",                            // tidied, then a username
+		"ADMIN",                           // a local account's username
+		"Jane Doe",                        // another person's display name
+		"jane.doe@example.com",            // another account's email
+		"John Doe (john.doe@example.com)", // shaped like "Name (account)"
+		"root ",                           // tidied, then a username
 	} {
 		e.ms.Names[caraOID] = name
-		if got := signIn(caraOID, "cara@example.com"); got != "" {
+		if got := signIn(caraOID, "jane.doe8@example.com"); got != "" {
 			t.Errorf("%q was shown as %q", name, got)
 		}
 	}
 	// The membership check applies the same rule.
-	e.ms.Names[caraOID] = "Cara Jones"
-	signIn(caraOID, "cara@example.com")
-	e.ms.Names[caraOID] = "Pat Smith"
+	e.ms.Names[caraOID] = "John Doe"
+	signIn(caraOID, "jane.doe8@example.com")
+	e.ms.Names[caraOID] = "Jane Doe"
 	if got := e.call(root, "POST", "/api/v1/integrations/entra/sync", nil, nil, nil); got != 200 {
 		t.Fatalf("sync = %d", got)
 	}
@@ -649,8 +649,8 @@ func TestDisplayNameCantPassForAnotherAccount(t *testing.T) {
 	}
 	e.call(root, "GET", "/api/v1/users", nil, &users, nil)
 	for _, u := range users {
-		if u.Username == "cara@example.com" && u.DisplayName != "" {
-			t.Errorf("after the check, cara shows as %q", u.DisplayName)
+		if u.Username == "jane.doe8@example.com" && u.DisplayName != "" {
+			t.Errorf("after the check, jane.doe8 shows as %q", u.DisplayName)
 		}
 	}
 }
@@ -677,7 +677,7 @@ func TestRepeatedMicrosoftCallbackIsNotAFailure(t *testing.T) {
 	// the same session.
 	br := e.browser()
 	authURL, state := e.startSSO(br)
-	e.ms.Expect(authURL, annOID, "ann@example.com")
+	e.ms.Expect(authURL, annOID, "jane.doe@example.com")
 	path := "/api/v1/auth/entra/callback?code=" + entratest.Code + "&state=" + state
 	var wg sync.WaitGroup
 	resps := make([]*http.Response, 2)

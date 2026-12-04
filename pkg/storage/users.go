@@ -32,7 +32,7 @@ type User struct {
 	AuthProvider string `json:"auth_provider"`
 	ExternalID   string `json:"-"`
 	Disabled     bool   `json:"disabled"`
-	// DisplayName is the name to show, such as "Justin Waters" for a
+	// DisplayName is the name to show, such as "John Doe" for a
 	// Microsoft account; empty for most local accounts. Username stays the
 	// unique name that identifies the account.
 	DisplayName string `json:"display_name"`

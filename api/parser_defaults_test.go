@@ -11,10 +11,10 @@ import (
 func TestParserSeverityDefaults(t *testing.T) {
 	e := newEnv(t)
 	e.user("root", auth.RoleAdmin)
-	e.user("ann", auth.RoleStandard)
-	root, ann := e.client(), e.client()
+	e.user("jane.doe", auth.RoleStandard)
+	root, janeDoe := e.client(), e.client()
 	e.login(root, "root", password)
-	e.login(ann, "ann", password)
+	e.login(janeDoe, "jane.doe", password)
 
 	var rules []parser.SeverityCase
 	if got := e.call(root, "GET", "/api/v1/parsers/severity-defaults", nil, &rules, nil); got != 200 {
@@ -28,7 +28,7 @@ func TestParserSeverityDefaults(t *testing.T) {
 			t.Errorf("a default rule uses Fatal: %+v", r)
 		}
 	}
-	if got := e.call(ann, "GET", "/api/v1/parsers/severity-defaults", nil, nil, nil); got != 403 {
+	if got := e.call(janeDoe, "GET", "/api/v1/parsers/severity-defaults", nil, nil, nil); got != 403 {
 		t.Errorf("a standard user got %d, want 403", got)
 	}
 }

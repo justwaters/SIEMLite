@@ -29,7 +29,7 @@ func TestAlertActionsBackfillAndHistory(t *testing.T) {
 	if _, err := repo.SetAlertStatus(ctx, acked, AlertAcknowledged, "alice", "", ts+1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.SetAlertStatus(ctx, closed, AlertClosed, "bob", "Test traffic.", ts+2); err != nil {
+	if _, err := repo.SetAlertStatus(ctx, closed, AlertClosed, "jane.doe2", "Test traffic.", ts+2); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -55,7 +55,7 @@ func TestAlertActionsBackfillAndHistory(t *testing.T) {
 	want := map[int64][]AlertAction{
 		open:   {},
 		acked:  {{Status: AlertAcknowledged, By: "alice", At: ts + 1}},
-		closed: {{Status: AlertClosed, By: "bob", Note: "Test traffic.", At: ts + 2}},
+		closed: {{Status: AlertClosed, By: "jane.doe2", Note: "Test traffic.", At: ts + 2}},
 	}
 	for id, w := range want {
 		_, got, err := repo.GetAlert(ctx, id)
@@ -69,7 +69,7 @@ func TestAlertActionsBackfillAndHistory(t *testing.T) {
 		if st == AlertClosed {
 			note = "Done."
 		}
-		if _, err := repo.SetAlertStatus(ctx, acked, st, "carol", note, ts+10+int64(i)); err != nil {
+		if _, err := repo.SetAlertStatus(ctx, acked, st, "john.doe3", note, ts+10+int64(i)); err != nil {
 			t.Fatal(err)
 		}
 	}

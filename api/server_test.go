@@ -268,10 +268,10 @@ func TestLoginLockout(t *testing.T) {
 
 func TestPasswordPolicy(t *testing.T) {
 	e := newEnv(t)
-	if _, err := auth.CreateUser(context.Background(), e.repo, "bob", "short", auth.RoleAdmin); err == nil {
+	if _, err := auth.CreateUser(context.Background(), e.repo, "jane.doe2", "short", auth.RoleAdmin); err == nil {
 		t.Error("short password accepted")
 	}
-	if _, err := auth.CreateUser(context.Background(), e.repo, "bob", password, "superuser"); err == nil {
+	if _, err := auth.CreateUser(context.Background(), e.repo, "jane.doe2", password, "superuser"); err == nil {
 		t.Error("unknown role accepted")
 	}
 }

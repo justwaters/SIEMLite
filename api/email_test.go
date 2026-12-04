@@ -133,14 +133,14 @@ func TestEmailSettingsAPI(t *testing.T) {
 	}
 
 	// A test email goes through the form's settings.
-	test := map[string]any{"host": "127.0.0.1", "port": port, "security": "none", "from_address": "siem@example.com", "to": "ann@example.com"}
+	test := map[string]any{"host": "127.0.0.1", "port": port, "security": "none", "from_address": "siem@example.com", "to": "jane.doe@example.com"}
 	if got := e.call(root, "POST", "/api/v1/system/email/test", test, nil, nil); got != 200 {
 		t.Fatalf("test email = %d", got)
 	}
 	sink.mu.Lock()
 	got := sink.data
 	sink.mu.Unlock()
-	if !strings.Contains(got, "Subject: SIEMLite test email") || !strings.Contains(got, "To: <ann@example.com>") {
+	if !strings.Contains(got, "Subject: SIEMLite test email") || !strings.Contains(got, "To: <jane.doe@example.com>") {
 		t.Errorf("test email:\n%s", got)
 	}
 	// A bad recipient is the person's mistake; a dead server is a failed send.
@@ -151,7 +151,7 @@ func TestEmailSettingsAPI(t *testing.T) {
 	}
 	// The saved password is only used with the server it was saved for: aiming a test at
 	// another port needs a password of its own, so it can't be sent somewhere else.
-	test["to"], test["port"] = "ann@example.com", 1
+	test["to"], test["port"] = "jane.doe@example.com", 1
 	if got := e.call(root, "POST", "/api/v1/system/email/test", test, &er, nil); got != 400 || !strings.Contains(er["error"], "enter its password") {
 		t.Errorf("saved password reused for another server = %d %v", got, er)
 	}

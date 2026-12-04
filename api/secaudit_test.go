@@ -46,17 +46,17 @@ func TestSecurityAuditAPI(t *testing.T) {
 	t.Cleanup(srv.Close)
 	e := &env{t: t, srv: srv, repo: repo, worker: worker}
 	e.user("root", auth.RoleAdmin)
-	e.user("pat", auth.RoleStandard)
-	e.user("ann", auth.RoleAdmin)
-	root, pat := e.client(), e.client()
+	e.user("jane.doe9", auth.RoleStandard)
+	e.user("jane.doe", auth.RoleAdmin)
+	root, janeDoe9 := e.client(), e.client()
 	e.login(root, "root", password)
-	e.login(pat, "pat", password)
+	e.login(janeDoe9, "jane.doe9", password)
 
 	// Standard users and visitors can't see how the server could be attacked.
 	for _, c := range []string{"GET /api/v1/security-audit", "POST /api/v1/security-audit/run", "GET /api/v1/security-audit/report",
 		"POST /api/v1/security-audit/checks/siem.perms/fix", "PUT /api/v1/security-audit/checks/siem.perms/accept"} {
 		m, p, _ := strings.Cut(c, " ")
-		if got := e.call(pat, m, p, nil, nil, nil); got != 403 {
+		if got := e.call(janeDoe9, m, p, nil, nil, nil); got != 403 {
 			t.Errorf("standard user %s = %d, want 403", c, got)
 		}
 		if got := e.call(e.client(), m, p, nil, nil, nil); got != 401 {

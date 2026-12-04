@@ -16,13 +16,13 @@ import (
 func TestReports(t *testing.T) {
 	e := newEnvWith(t, func(d *api.Deps) { d.Reports = report.New(d.Repo, nil, d.Audit, "v-test", nil) })
 	e.user("root", auth.RoleAdmin)
-	e.user("ann", auth.RoleStandard)
-	root, ann := e.client(), e.client()
+	e.user("jane.doe", auth.RoleStandard)
+	root, janeDoe := e.client(), e.client()
 	e.login(root, "root", password)
-	e.login(ann, "ann", password)
+	e.login(janeDoe, "jane.doe", password)
 
 	for _, path := range []string{"/api/v1/reports/summary?days=7", "/api/v1/reports/runs", "/api/v1/reports/schedules"} {
-		if got := e.call(ann, "GET", path, nil, nil, nil); got != 403 {
+		if got := e.call(janeDoe, "GET", path, nil, nil, nil); got != 403 {
 			t.Errorf("a standard user read %s: %d", path, got)
 		}
 	}

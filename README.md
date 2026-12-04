@@ -299,7 +299,7 @@ means all of them apply, and quotes hold a value with spaces:
 | `src_ip=10.0.0.1,10.0.0.2` | the source address is one of those |
 | `dst_ip=...` | the destination address is one of those |
 | `ip=192.168.48.21` | either address is |
-| `user="Jonathan Martinez",bob` | the user is one of those (single quotes work too: `user='Jonathan Martinez'`) |
+| `user="John Doe",jane.doe2` | the user is one of those (single quotes work too: `user='John Doe'`) |
 | `host=web1` · `program=sshd` | the reporting host, or the program that wrote it |
 | `source=Firewall,Syslog` | the log source (its name, or id) is one of those |
 | `severity=high,critical` | the severity is (1-6, or info, low, medium, high, critical, fatal) |
@@ -736,7 +736,8 @@ time (the agent using it is refused straight away). The switch on the card keeps
 Agents can't reach users, passwords, sign-in settings, Microsoft sign-in, certificates, email, backups, retention, or changing and deleting alert rules
 (they can read rules, and an Admin token can add one with `create_rule`). A tool the token's level doesn't allow isn't listed, and calling it by name is refused. The tools run the
 same checks as the web pages, so a bad search, a missing name or a parser that doesn't compile comes back as a message the agent
-can act on. Everything an agent does is audited: each tool call, searches and other reads included, is recorded in the audit log
+can act on. An argument name a tool doesn't know is refused with the names it takes, and nothing runs, so a misnamed search
+can't quietly return every event; `query` is accepted as another name for a search's `q`. Everything an agent does is audited: each tool call, searches and other reads included, is recorded in the audit log
 (the INTERNAL source) under the token's name (`agent:<name>`) with the tool, its arguments and whether it worked, and a call the token's
 level refuses is recorded as `mcp.denied` at medium severity. To connect Claude Code:
 
@@ -935,7 +936,7 @@ Enter them on the card, choose **Test connection** (it shows the group names and
   kept, the check says so, and it can't sign in again while it is outside the group, so create another admin.
 - **Accounts are matched by Microsoft's object ID**, not by name. A Microsoft user name that matches an existing local account is
   refused, never linked to it, so nobody can take over a local account by having the same name.
-- **The display name is shown** (Justin Waters) in the sidebar, on the Account and Users pages and in audit messages, with
+- **The display name is shown** (John Doe) in the sidebar, on the Account and Users pages and in audit messages, with
   the account's email (its username, which stays unique) beside it where it identifies the account. It is taken from
   Microsoft at each sign-in and at every membership check, so a rename in Entra shows up within five minutes.
 - **Password sign-in stays** for local accounts unless you choose **Only allow sign-in with Microsoft** (see

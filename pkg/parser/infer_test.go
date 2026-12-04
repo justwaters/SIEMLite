@@ -24,7 +24,7 @@ const prettyAudit = `{
       "changes": null,
       "meta": {
         "users": [
-          "Jonathan Martinez"
+          "John Doe"
         ],
         "failed": []
       }
@@ -60,7 +60,7 @@ func TestSplitSamples(t *testing.T) {
 
 func TestDraftJSONAuditLog(t *testing.T) {
 	lines := SplitSamples(prettyAudit + "\n" +
-		`{"id":1580,"created_at":"2026-10-19T13:05:12Z","username":"jmartinez","user_id":42,"action":"login_failed","entity":"user","entity_id":42,"detail":"Wrong password","ip":"203.0.113.7","dest_ip":"10.0.0.5","via":"web","changes":null,"meta":{}}`)
+		`{"id":1580,"created_at":"2026-10-19T13:05:12Z","username":"jdoe","user_id":42,"action":"login_failed","entity":"user","entity_id":42,"detail":"Wrong password","ip":"203.0.113.7","dest_ip":"10.0.0.5","via":"web","changes":null,"meta":{}}`)
 	def := Draft(lines)
 	want := map[string]string{"created_at": "time", "username": "user", "detail": "message", "ip": "src_ip", "dest_ip": "dst_ip"}
 	for k, v := range want {
@@ -82,7 +82,7 @@ func TestDraftJSONAuditLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := ev.Event; e.Message != "Wrong password" || e.SeverityID != ocsf.SeverityLow || e.SrcEndpoint == nil || e.SrcEndpoint.IP != "203.0.113.7" || e.Actor == nil || e.Actor.User.Name != "jmartinez" {
+	if e := ev.Event; e.Message != "Wrong password" || e.SeverityID != ocsf.SeverityLow || e.SrcEndpoint == nil || e.SrcEndpoint.IP != "203.0.113.7" || e.Actor == nil || e.Actor.User.Name != "jdoe" {
 		t.Errorf("parsed = %+v", ev.Event)
 	}
 	if ev2, _ := p.Parse(lines[0], Defaults{}); ev2.Event.SeverityID != 1 || ev2.Event.Message != "Emailed digest to 1 user(s)" {
@@ -106,7 +106,7 @@ func TestDraftOtherShapes(t *testing.T) {
 		t.Errorf("web = %+v", web)
 	}
 	// Free text gets a pattern.
-	txt := Draft([]string{"Failed password for root from 203.0.113.7 port 51234 ssh2", "Failed password for bob from 198.51.100.2 port 4022 ssh2"})
+	txt := Draft([]string{"Failed password for root from 203.0.113.7 port 51234 ssh2", "Failed password for jane.doe2 from 198.51.100.2 port 4022 ssh2"})
 	if txt.Format != FormatPattern || txt.Pattern == "" {
 		t.Errorf("text = %+v", txt)
 	}

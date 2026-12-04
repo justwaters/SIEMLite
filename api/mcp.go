@@ -409,6 +409,16 @@ func (s *Server) mcpServer() *mcp.Server {
 				return api(ctx, s.handleDeleteSource, http.MethodDelete, "/api/v1/sources/"+id, nil, nil, map[string]string{"id": id})
 			})},
 	}
+	// Clients often guess "query" for the search text; take it as q rather than refuse.
+	for i, t := range tools {
+		if props, _ := t.Schema["properties"].(map[string]any); props != nil {
+			if _, ok := props["q"]; ok {
+				if _, taken := props["query"]; !taken {
+					tools[i].Aliases = map[string]string{"query": "q"}
+				}
+			}
+		}
+	}
 	return &mcp.Server{Name: "siemlite", Version: s.deps.Version, Instructions: mcpInstructions, Tools: tools, OnCall: s.auditMCPCall}
 }
 

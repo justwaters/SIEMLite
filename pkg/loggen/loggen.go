@@ -47,7 +47,7 @@ func New(seed uint64) *Generator {
 }
 
 var (
-	users     = []string{"alice", "bob", "carol", "dave", "erin", "frank", "grace", "heidi", "ivan", "judy"}
+	users     = []string{"alice", "jane.doe2", "john.doe3", "jane.doe3", "john.doe4", "jane.doe4", "john.doe5", "jane.doe5", "john.doe6", "jane.doe6"}
 	services  = []string{"svc-backup", "svc-deploy", "svc-monitor"}
 	webPaths  = []string{"/", "/login", "/cart", "/checkout", "/api/orders", "/api/products", "/search?q=boots", "/static/app.js", "/static/site.css", "/account"}
 	agents    = []string{"Mozilla/5.0", "curl/8.5", "Go-http-client/1.1", "python-requests/2.32"}

@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 )
 
@@ -45,7 +46,10 @@ type Tool struct {
 	Min         int  // the lowest level that may use it
 	ReadOnly    bool // changes nothing
 	Destructive bool // may delete or overwrite
-	Run         func(ctx context.Context, args json.RawMessage) (Result, error)
+	// Aliases are other names an argument is accepted under (alias -> the name in Schema),
+	// for names clients commonly guess, such as "query" for "q".
+	Aliases map[string]string
+	Run     func(ctx context.Context, args json.RawMessage) (Result, error)
 }
 
 // Server answers MCP requests for a set of tools.
@@ -207,7 +211,12 @@ func (s *Server) handleOne(ctx context.Context, level int, raw []byte) (response
 			if len(bytes.TrimSpace(p.Arguments)) == 0 {
 				p.Arguments = json.RawMessage("{}")
 			}
-			res := s.run(ctx, t, p.Arguments)
+			var res Result
+			if args, err := checkArgs(t, p.Arguments); err != nil {
+				res = Result{IsError: true, Text: err.Error()}
+			} else {
+				res = s.run(ctx, t, args)
+			}
 			if s.OnCall != nil {
 				s.OnCall(ctx, t, p.Arguments, res, false)
 			}
@@ -216,6 +225,54 @@ func (s *Server) handleOne(ctx context.Context, level int, raw []byte) (response
 		return errorResponse(req.ID, -32602, "unknown tool: "+p.Name), true
 	}
 	return errorResponse(req.ID, -32601, "method not found: "+req.Method), true
+}
+
+// checkArgs makes sure the arguments are an object whose names the tool's schema knows, after
+// renaming any aliases. An unknown name is an error, not something to drop: a search whose
+// query went under the wrong name would otherwise quietly return every event.
+func checkArgs(t Tool, raw json.RawMessage) (json.RawMessage, error) {
+	var args map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &args); err != nil || args == nil {
+		return nil, fmt.Errorf("The arguments must be a JSON object.")
+	}
+	props, _ := t.Schema["properties"].(map[string]any)
+	for alias, name := range t.Aliases {
+		v, ok := args[alias]
+		if !ok {
+			continue
+		}
+		if _, both := args[name]; both {
+			return nil, fmt.Errorf("Give %q or %q, not both: they are the same argument.", name, alias)
+		}
+		delete(args, alias)
+		args[name] = v
+	}
+	if open, ok := t.Schema["additionalProperties"].(bool); ok && !open {
+		var unknown []string
+		for k := range args {
+			if _, ok := props[k]; !ok {
+				unknown = append(unknown, k)
+			}
+		}
+		if len(unknown) > 0 {
+			sort.Strings(unknown)
+			known := make([]string, 0, len(props))
+			for k := range props {
+				known = append(known, k)
+			}
+			sort.Strings(known)
+			word := "argument"
+			if len(unknown) > 1 {
+				word = "arguments"
+			}
+			takes := "takes no arguments."
+			if len(known) > 0 {
+				takes = "takes: " + strings.Join(known, ", ") + "."
+			}
+			return nil, fmt.Errorf("Unknown %s %s. %s %s Nothing was run.", word, strings.Join(unknown, ", "), t.Name, takes)
+		}
+	}
+	return json.Marshal(args)
 }
 
 // run calls a tool, turning its error or a panic into text the model can read.

@@ -13,9 +13,9 @@ import (
 )
 
 const (
-	ann  = "0000000a-0000-0000-0000-000000000001"
-	bob  = "0000000b-0000-0000-0000-000000000002"
-	cara = "0000000c-0000-0000-0000-000000000003"
+	janeDoe  = "0000000a-0000-0000-0000-000000000001"
+	janeDoe2 = "0000000b-0000-0000-0000-000000000002"
+	janeDoe8 = "0000000c-0000-0000-0000-000000000003"
 )
 
 func TestConfigValidate(t *testing.T) {
@@ -60,18 +60,18 @@ func TestConfigValidate(t *testing.T) {
 
 func TestSignInCreatesAndRemembersAnAccount(t *testing.T) {
 	e := newEnv(t)
-	e.ms.Set(accessGroup, ann, true)
+	e.ms.Set(accessGroup, janeDoe, true)
 
-	u, err := e.signIn(strings.ToUpper(ann), "Ann@Example.com")
+	u, err := e.signIn(strings.ToUpper(janeDoe), "Jane.Doe@Example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u.Username != "ann@example.com" || u.Role != "standard" || u.AuthProvider != "entra" || u.ExternalID != ann || u.Disabled || u.Limited {
+	if u.Username != "jane.doe@example.com" || u.Role != "standard" || u.AuthProvider != "entra" || u.ExternalID != janeDoe || u.Disabled || u.Limited {
 		t.Fatalf("new account = %+v", u)
 	}
 	// The same person is the same account, even if their name changed.
-	again, err := e.signIn(ann, "ann.renamed@example.com")
-	if err != nil || again.ID != u.ID || again.Username != "ann@example.com" {
+	again, err := e.signIn(janeDoe, "jane.doe.renamed@example.com")
+	if err != nil || again.ID != u.ID || again.Username != "jane.doe@example.com" {
 		t.Errorf("second sign-in = %+v %v", again, err)
 	}
 	if list, _ := e.repo.ListExternalUsers(bg(), "entra"); len(list) != 1 {
@@ -81,27 +81,27 @@ func TestSignInCreatesAndRemembersAnAccount(t *testing.T) {
 
 func TestSignInRefusals(t *testing.T) {
 	e := newEnv(t)
-	e.ms.Set(accessGroup, ann, true)
+	e.ms.Set(accessGroup, janeDoe, true)
 
 	// Not in the group.
-	if _, err := e.signIn(bob, "bob@example.com"); code(err) != CodeNotInGroup {
+	if _, err := e.signIn(janeDoe2, "jane.doe2@example.com"); code(err) != CodeNotInGroup {
 		t.Errorf("non-member: %v", err)
 	}
-	if _, err := e.repo.FindExternalUser(bg(), "entra", bob); !errors.Is(err, storage.ErrUserNotFound) {
+	if _, err := e.repo.FindExternalUser(bg(), "entra", janeDoe2); !errors.Is(err, storage.ErrUserNotFound) {
 		t.Error("an account was made for someone outside the group")
 	}
 	// A name already used by a local account is never taken over.
-	e.repo.CreateUser(bg(), "ann@example.com", "hash", "admin", 1)
-	if _, err := e.signIn(ann, "ann@example.com"); code(err) != CodeNameTaken {
+	e.repo.CreateUser(bg(), "jane.doe@example.com", "hash", "admin", 1)
+	if _, err := e.signIn(janeDoe, "jane.doe@example.com"); code(err) != CodeNameTaken {
 		t.Errorf("name taken: %v", err)
 	}
-	if _, err := e.repo.FindExternalUser(bg(), "entra", ann); !errors.Is(err, storage.ErrUserNotFound) {
+	if _, err := e.repo.FindExternalUser(bg(), "entra", janeDoe); !errors.Is(err, storage.ErrUserNotFound) {
 		t.Error("the existing account was linked to the Microsoft identity")
 	}
 	// A user name that can't be an account name.
-	e.ms.Set(accessGroup, cara, true)
+	e.ms.Set(accessGroup, janeDoe8, true)
 	for _, upn := range []string{"", "has space@example.com", strings.Repeat("x", 70) + "@example.com"} {
-		if _, err := e.signIn(cara, upn); code(err) != CodeFailed {
+		if _, err := e.signIn(janeDoe8, upn); code(err) != CodeFailed {
 			t.Errorf("user name %q: %v", upn, err)
 		}
 	}
@@ -119,7 +119,7 @@ func TestSignInRefusals(t *testing.T) {
 
 func TestSignInRejectsBadTokens(t *testing.T) {
 	e := newEnv(t)
-	e.ms.Set(accessGroup, ann, true)
+	e.ms.Set(accessGroup, janeDoe, true)
 	other := entratest.RSAKey(t)
 
 	for name, mod := range map[string]func(){
@@ -133,7 +133,7 @@ func TestSignInRejectsBadTokens(t *testing.T) {
 	} {
 		e.ms.Opts = entratest.TokenOptions{}
 		mod()
-		u, err := e.signIn(ann, "ann@example.com")
+		u, err := e.signIn(janeDoe, "jane.doe@example.com")
 		if code(err) != CodeFailed || u != nil {
 			t.Errorf("%s accepted: %+v %v", name, u, err)
 		}
@@ -145,7 +145,7 @@ func TestSignInRejectsBadTokens(t *testing.T) {
 
 func TestSignInFlowIsBoundToTheBrowser(t *testing.T) {
 	e := newEnv(t)
-	e.ms.Set(accessGroup, ann, true)
+	e.ms.Set(accessGroup, janeDoe, true)
 	authURL, cookie, err := e.svc.BeginLogin(bg())
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +160,7 @@ func TestSignInFlowIsBoundToTheBrowser(t *testing.T) {
 	if strings.Contains(cookie, q.Get("state")) || strings.Contains(cookie, q.Get("nonce")) {
 		t.Error("the flow cookie shows its contents")
 	}
-	e.ms.Expect(authURL, ann, "ann@example.com")
+	e.ms.Expect(authURL, janeDoe, "jane.doe@example.com")
 
 	if _, err := e.svc.CompleteLogin(bg(), entratest.Code, "wrong-state", cookie); code(err) != CodeFailed {
 		t.Errorf("wrong state: %v", err)
@@ -203,41 +203,41 @@ func TestAdminGroupSetsTheRole(t *testing.T) {
 	if err := e.svc.Save(bg(), cfg, nil); err != nil {
 		t.Fatal(err)
 	}
-	e.ms.Set(accessGroup, ann, true)
-	e.ms.Set(accessGroup, bob, true)
-	e.ms.Set(adminGroup, ann, true)
+	e.ms.Set(accessGroup, janeDoe, true)
+	e.ms.Set(accessGroup, janeDoe2, true)
+	e.ms.Set(adminGroup, janeDoe, true)
 
-	a, err := e.signIn(ann, "ann@example.com")
+	a, err := e.signIn(janeDoe, "jane.doe@example.com")
 	if err != nil || a.Role != "admin" {
 		t.Fatalf("admin-group member = %+v %v", a, err)
 	}
-	b, err := e.signIn(bob, "bob@example.com")
+	b, err := e.signIn(janeDoe2, "jane.doe2@example.com")
 	if err != nil || b.Role != "standard" {
 		t.Fatalf("everyone else = %+v %v", b, err)
 	}
 	// Leaving the admin group demotes at the next sign-in (another admin exists).
 	e.repo.CreateUser(bg(), "root", "h", "admin", 1)
-	e.ms.Remove(adminGroup, ann)
-	if a, err = e.signIn(ann, "ann@example.com"); err != nil || a.Role != "standard" {
+	e.ms.Remove(adminGroup, janeDoe)
+	if a, err = e.signIn(janeDoe, "jane.doe@example.com"); err != nil || a.Role != "standard" {
 		t.Errorf("demoted = %+v %v", a, err)
 	}
 	// Joining it promotes, and a limit set on the account is kept.
 	e.repo.UpdateUserAccess(bg(), b.ID, "standard", true, nil)
-	e.ms.Set(adminGroup, bob, true)
-	if b, err = e.signIn(bob, "bob@example.com"); err != nil || b.Role != "admin" {
+	e.ms.Set(adminGroup, janeDoe2, true)
+	if b, err = e.signIn(janeDoe2, "jane.doe2@example.com"); err != nil || b.Role != "admin" {
 		t.Errorf("promoted = %+v %v", b, err)
 	}
 }
 
 func TestWithoutAnAdminGroupRolesAreLeftAlone(t *testing.T) {
 	e := newEnv(t)
-	e.ms.Set(accessGroup, ann, true)
-	a, err := e.signIn(ann, "ann@example.com")
+	e.ms.Set(accessGroup, janeDoe, true)
+	a, err := e.signIn(janeDoe, "jane.doe@example.com")
 	if err != nil || a.Role != "standard" {
 		t.Fatal(a, err)
 	}
 	e.repo.UpdateUserAccess(bg(), a.ID, "admin", false, nil) // an admin promoted her by hand
-	if a, err = e.signIn(ann, "ann@example.com"); err != nil || a.Role != "admin" {
+	if a, err = e.signIn(janeDoe, "jane.doe@example.com"); err != nil || a.Role != "admin" {
 		t.Errorf("a role set by hand was overwritten: %+v %v", a, err)
 	}
 }
@@ -248,14 +248,14 @@ func TestSyncSwitchesPeopleOffAndOn(t *testing.T) {
 	cfg.AdminGroupID = adminGroup
 	e.svc.Save(bg(), cfg, nil)
 	e.repo.CreateUser(bg(), "root", "h", "admin", 1)
-	for _, p := range []struct{ oid, name string }{{ann, "ann@example.com"}, {bob, "bob@example.com"}, {cara, "cara@example.com"}} {
+	for _, p := range []struct{ oid, name string }{{janeDoe, "jane.doe@example.com"}, {janeDoe2, "jane.doe2@example.com"}, {janeDoe8, "jane.doe8@example.com"}} {
 		e.ms.Set(accessGroup, p.oid, true)
 		if _, err := e.signIn(p.oid, p.name); err != nil {
 			t.Fatal(err)
 		}
 	}
-	annU, _ := e.repo.FindExternalUser(bg(), "entra", ann)
-	e.repo.CreateSession(bg(), "ann-session", annU.ID, 1, 1<<50)
+	annU, _ := e.repo.FindExternalUser(bg(), "entra", janeDoe)
+	e.repo.CreateSession(bg(), "jane.doe-session", annU.ID, 1, 1<<50)
 
 	// Nothing changed yet.
 	st, err := e.svc.Sync(bg())
@@ -263,43 +263,43 @@ func TestSyncSwitchesPeopleOffAndOn(t *testing.T) {
 		t.Fatalf("quiet sync = %+v %v", st, err)
 	}
 
-	// Ann leaves, Bob's Microsoft account is disabled, Cara becomes an admin.
-	e.ms.Remove(accessGroup, ann)
-	e.ms.Set(accessGroup, bob, false)
-	e.ms.Set(adminGroup, cara, true)
+	// Jane.Doe leaves, Jane.Doe2's Microsoft account is disabled, Jane.Doe8 becomes an admin.
+	e.ms.Remove(accessGroup, janeDoe)
+	e.ms.Set(accessGroup, janeDoe2, false)
+	e.ms.Set(adminGroup, janeDoe8, true)
 	st, err = e.svc.Sync(bg())
 	if err != nil || st.Disabled != 2 || st.Changed != 1 || st.Members != 1 {
 		t.Fatalf("sync = %+v %v", st, err)
 	}
-	for oid, want := range map[string]bool{ann: true, bob: true, cara: false} {
+	for oid, want := range map[string]bool{janeDoe: true, janeDoe2: true, janeDoe8: false} {
 		u, _ := e.repo.FindExternalUser(bg(), "entra", oid)
 		if u.Disabled != want {
 			t.Errorf("%s disabled = %v, want %v", u.Username, u.Disabled, want)
 		}
 	}
-	if c, _ := e.repo.FindExternalUser(bg(), "entra", cara); c.Role != "admin" {
-		t.Errorf("cara's role = %s", c.Role)
+	if c, _ := e.repo.FindExternalUser(bg(), "entra", janeDoe8); c.Role != "admin" {
+		t.Errorf("jane.doe8's role = %s", c.Role)
 	}
-	if _, err := e.repo.FindSession(bg(), "ann-session", 2); !errors.Is(err, storage.ErrUserNotFound) {
+	if _, err := e.repo.FindSession(bg(), "jane.doe-session", 2); !errors.Is(err, storage.ErrUserNotFound) {
 		t.Error("a removed person's session still works")
 	}
-	if _, err := e.signIn(ann, "ann@example.com"); code(err) != CodeNotInGroup {
+	if _, err := e.signIn(janeDoe, "jane.doe@example.com"); code(err) != CodeNotInGroup {
 		t.Errorf("a removed person signed in: %v", err)
 	}
 
 	// They come back: switched on by the next sync, or at their next sign-in.
-	e.ms.Set(accessGroup, ann, true)
-	e.ms.Set(accessGroup, bob, true)
+	e.ms.Set(accessGroup, janeDoe, true)
+	e.ms.Set(accessGroup, janeDoe2, true)
 	if st, err = e.svc.Sync(bg()); err != nil || st.Enabled != 2 {
 		t.Fatalf("sync back = %+v %v", st, err)
 	}
-	if u, _ := e.repo.FindExternalUser(bg(), "entra", ann); u.Disabled {
-		t.Error("ann still disabled")
+	if u, _ := e.repo.FindExternalUser(bg(), "entra", janeDoe); u.Disabled {
+		t.Error("jane.doe still disabled")
 	}
-	e.ms.Remove(accessGroup, bob)
+	e.ms.Remove(accessGroup, janeDoe2)
 	e.svc.Sync(bg())
-	e.ms.Set(accessGroup, bob, true)
-	if u, err := e.signIn(bob, "bob@example.com"); err != nil || u.Disabled {
+	e.ms.Set(accessGroup, janeDoe2, true)
+	if u, err := e.signIn(janeDoe2, "jane.doe2@example.com"); err != nil || u.Disabled {
 		t.Errorf("signing in re-enables: %+v %v", u, err)
 	}
 	// The status is kept for the page.
@@ -313,36 +313,36 @@ func TestSyncNeverRemovesTheLastAdmin(t *testing.T) {
 	cfg := e.cfg
 	cfg.AdminGroupID = adminGroup
 	e.svc.Save(bg(), cfg, nil)
-	e.ms.Set(accessGroup, ann, true)
-	e.ms.Set(adminGroup, ann, true)
-	a, err := e.signIn(ann, "ann@example.com") // the only admin
+	e.ms.Set(accessGroup, janeDoe, true)
+	e.ms.Set(adminGroup, janeDoe, true)
+	a, err := e.signIn(janeDoe, "jane.doe@example.com") // the only admin
 	if err != nil || a.Role != "admin" {
 		t.Fatal(a, err)
 	}
-	e.ms.Remove(accessGroup, ann)
-	e.ms.Remove(adminGroup, ann)
+	e.ms.Remove(accessGroup, janeDoe)
+	e.ms.Remove(adminGroup, janeDoe)
 	if _, err := e.svc.Sync(bg()); err != nil {
 		t.Fatal(err)
 	}
-	if u, _ := e.repo.FindExternalUser(bg(), "entra", ann); u.Disabled || u.Role != "admin" {
+	if u, _ := e.repo.FindExternalUser(bg(), "entra", janeDoe); u.Disabled || u.Role != "admin" {
 		t.Errorf("the last admin was switched off or demoted: %+v", u)
 	}
 }
 
 func TestSyncChangesNothingWhenMicrosoftFails(t *testing.T) {
 	e := newEnv(t)
-	e.ms.Set(accessGroup, ann, true)
-	if _, err := e.signIn(ann, "ann@example.com"); err != nil {
+	e.ms.Set(accessGroup, janeDoe, true)
+	if _, err := e.signIn(janeDoe, "jane.doe@example.com"); err != nil {
 		t.Fatal(err)
 	}
 	e.repo.CreateUser(bg(), "root", "h", "admin", 1)
-	e.ms.Remove(accessGroup, ann) // she has left, but Graph is failing, so nobody can know
+	e.ms.Remove(accessGroup, janeDoe) // she has left, but Graph is failing, so nobody can know
 	e.ms.GraphStatus = 500
 	st, err := e.svc.Sync(bg())
 	if err == nil || st.OK || st.Error == "" {
 		t.Fatalf("sync = %+v %v", st, err)
 	}
-	if u, _ := e.repo.FindExternalUser(bg(), "entra", ann); u.Disabled {
+	if u, _ := e.repo.FindExternalUser(bg(), "entra", janeDoe); u.Disabled {
 		t.Error("someone was switched off on an incomplete answer")
 	}
 	// Missing permission is explained.
@@ -381,11 +381,11 @@ func TestSyncReadsEveryPageAndRefusesForeignLinks(t *testing.T) {
 
 func TestTestConnection(t *testing.T) {
 	e := newEnv(t)
-	e.ms.Set(accessGroup, ann, true)
-	e.ms.Set(accessGroup, bob, true)
+	e.ms.Set(accessGroup, janeDoe, true)
+	e.ms.Set(accessGroup, janeDoe2, true)
 	cfg := e.cfg
 	cfg.AdminGroupID = adminGroup
-	e.ms.Set(adminGroup, ann, true)
+	e.ms.Set(adminGroup, janeDoe, true)
 
 	res, err := e.svc.Test(bg(), &cfg, nil) // saved secret, same app
 	if err != nil || res.AccessGroup == "" || res.AccessGroupMembers != 2 || res.AdminGroupMembers != 1 || !strings.HasSuffix(res.RedirectURI, "/api/v1/auth/entra/callback") {
@@ -482,16 +482,16 @@ func TestTurningOffSignsMicrosoftAccountsOut(t *testing.T) {
 	cfg := e.cfg
 	cfg.AdminGroupID = adminGroup
 	e.svc.Save(bg(), cfg, nil)
-	e.ms.Set(accessGroup, ann, true)
-	e.ms.Set(accessGroup, bob, true)
-	e.ms.Set(adminGroup, ann, true)
-	a, err := e.signIn(ann, "ann@example.com") // an admin who signs in with Microsoft
+	e.ms.Set(accessGroup, janeDoe, true)
+	e.ms.Set(accessGroup, janeDoe2, true)
+	e.ms.Set(adminGroup, janeDoe, true)
+	a, err := e.signIn(janeDoe, "jane.doe@example.com") // an admin who signs in with Microsoft
 	if err != nil || a.Role != "admin" {
 		t.Fatal(a, err)
 	}
-	b, _ := e.signIn(bob, "bob@example.com")
-	e.repo.CreateSession(bg(), "ann", a.ID, 1, 1<<50)
-	e.repo.CreateSession(bg(), "bob", b.ID, 1, 1<<50)
+	b, _ := e.signIn(janeDoe2, "jane.doe2@example.com")
+	e.repo.CreateSession(bg(), "jane.doe", a.ID, 1, 1<<50)
+	e.repo.CreateSession(bg(), "jane.doe2", b.ID, 1, 1<<50)
 	alive := func(tok string) bool { _, err := e.repo.FindSession(bg(), tok, 2); return err == nil }
 	var in InputError
 
@@ -505,7 +505,7 @@ func TestTurningOffSignsMicrosoftAccountsOut(t *testing.T) {
 	if v, _ := e.svc.Get(bg()); !v.Enabled || !v.Configured {
 		t.Errorf("a refused change took effect: %+v", v)
 	}
-	if !alive("ann") || !alive("bob") {
+	if !alive("jane.doe") || !alive("jane.doe2") {
 		t.Error("a refused change ended sessions")
 	}
 
@@ -515,23 +515,23 @@ func TestTurningOffSignsMicrosoftAccountsOut(t *testing.T) {
 	if err := e.svc.SetEnabled(bg(), false); err != nil {
 		t.Fatal(err)
 	}
-	if alive("ann") || alive("bob") {
+	if alive("jane.doe") || alive("jane.doe2") {
 		t.Error("Microsoft sessions survived turning the integration off")
 	}
 	if !alive("root") {
 		t.Error("a local session was ended")
 	}
-	if u, _ := e.repo.FindExternalUser(bg(), "entra", ann); u.Disabled || u.Role != "admin" {
+	if u, _ := e.repo.FindExternalUser(bg(), "entra", janeDoe); u.Disabled || u.Role != "admin" {
 		t.Errorf("the accounts should be kept as they were: %+v", u)
 	}
-	if _, err := e.signIn(bob, "bob@example.com"); !errors.Is(err, ErrNotActive) {
+	if _, err := e.signIn(janeDoe2, "jane.doe2@example.com"); !errors.Is(err, ErrNotActive) {
 		t.Errorf("signing in while off: %v", err)
 	}
 	// Turning it on again lets them sign in again.
 	if err := e.svc.SetEnabled(bg(), true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.signIn(bob, "bob@example.com"); err != nil {
+	if _, err := e.signIn(janeDoe2, "jane.doe2@example.com"); err != nil {
 		t.Errorf("signing in after turning it back on: %v", err)
 	}
 
@@ -550,16 +550,16 @@ func TestTurningOffSignsMicrosoftAccountsOut(t *testing.T) {
 
 func TestTurningOffIsAllowedWithoutMicrosoftAdmins(t *testing.T) {
 	e := newEnv(t) // no admin group, so everyone is Standard and nobody depends on Microsoft to administer
-	e.ms.Set(accessGroup, bob, true)
-	b, err := e.signIn(bob, "bob@example.com")
+	e.ms.Set(accessGroup, janeDoe2, true)
+	b, err := e.signIn(janeDoe2, "jane.doe2@example.com")
 	if err != nil || b.Role != "standard" {
 		t.Fatal(b, err)
 	}
-	e.repo.CreateSession(bg(), "bob", b.ID, 1, 1<<50)
+	e.repo.CreateSession(bg(), "jane.doe2", b.ID, 1, 1<<50)
 	if err := e.svc.SetEnabled(bg(), false); err != nil {
 		t.Fatalf("turning off with no Microsoft admins: %v", err)
 	}
-	if _, err := e.repo.FindSession(bg(), "bob", 2); err == nil {
+	if _, err := e.repo.FindSession(bg(), "jane.doe2", 2); err == nil {
 		t.Error("the session survived")
 	}
 }
@@ -569,13 +569,13 @@ func TestSyncSaysWhoWasKeptBecauseTheyAreTheLastAdmin(t *testing.T) {
 	cfg := e.cfg
 	cfg.AdminGroupID = adminGroup
 	e.svc.Save(bg(), cfg, nil)
-	e.ms.Set(accessGroup, ann, true)
-	e.ms.Set(adminGroup, ann, true)
-	if _, err := e.signIn(ann, "ann@example.com"); err != nil {
+	e.ms.Set(accessGroup, janeDoe, true)
+	e.ms.Set(adminGroup, janeDoe, true)
+	if _, err := e.signIn(janeDoe, "jane.doe@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	e.ms.Remove(accessGroup, ann)
-	e.ms.Remove(adminGroup, ann)
+	e.ms.Remove(accessGroup, janeDoe)
+	e.ms.Remove(adminGroup, janeDoe)
 	st, err := e.svc.Sync(bg())
 	if err != nil || st.Disabled != 0 || st.Protected != 1 {
 		t.Fatalf("sync = %+v %v", st, err)

@@ -227,7 +227,7 @@ func TestRaiseVolumeAlert(t *testing.T) {
 func TestRaiseManualAlert(t *testing.T) {
 	ctx := context.Background()
 	_, repo := openTemp(t)
-	in := Alert{RuleName: "Odd login", Severity: 3, GroupBy: "user", GroupValue: "bob", Count: 2, Note: "first", UpdatedBy: "agent"}
+	in := Alert{RuleName: "Odd login", Severity: 3, GroupBy: "user", GroupValue: "jane.doe2", Count: 2, Note: "first", UpdatedBy: "agent"}
 	a, created, err := repo.RaiseManualAlert(ctx, in, 1000)
 	if err != nil || !created {
 		t.Fatalf("%v %v", created, err)

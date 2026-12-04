@@ -184,7 +184,7 @@ func checkAccountLockout(t *testing.T) {
 		d.Proxies, _ = api.ParseProxies("127.0.0.1") // so each try can claim another address
 	})
 	e.user("alice", "standard")
-	e.user("bob", "standard")
+	e.user("jane.doe2", "standard")
 	c := e.client()
 	for i := 0; i < 50; i++ {
 		b, _ := json.Marshal(map[string]string{"username": "Alice", "password": "wrong-password-" + fmt.Sprint(i)})
@@ -197,7 +197,7 @@ func checkAccountLockout(t *testing.T) {
 	// Locked out, alice answers exactly like a wrong password, so the limit can't be used to find accounts.
 	expect(t, "alice with the right password after a spray", e.do(c, "POST", "/api/v1/login", string(b),
 		map[string]string{"X-Forwarded-For": "198.51.100.1"}), http.StatusUnauthorized)
-	b, _ = json.Marshal(map[string]string{"username": "bob", "password": password})
-	expect(t, "bob is unaffected", e.do(c, "POST", "/api/v1/login", string(b),
+	b, _ = json.Marshal(map[string]string{"username": "jane.doe2", "password": password})
+	expect(t, "jane.doe2 is unaffected", e.do(c, "POST", "/api/v1/login", string(b),
 		map[string]string{"X-Forwarded-For": "198.51.100.2"}), http.StatusOK)
 }

@@ -72,15 +72,15 @@ func TestToolsListShowsOnlyWhatTheLevelMayUse(t *testing.T) {
 	_, m := call(t, s, LevelAdmin, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	for _, x := range m["result"].(map[string]any)["tools"].([]any) {
 		tool := x.(map[string]any)
-		ann := tool["annotations"].(map[string]any)
+		janeDoe := tool["annotations"].(map[string]any)
 		switch tool["name"] {
 		case "look":
-			if ann["readOnlyHint"] != true || ann["destructiveHint"] != false {
-				t.Errorf("look annotations = %v", ann)
+			if janeDoe["readOnlyHint"] != true || janeDoe["destructiveHint"] != false {
+				t.Errorf("look annotations = %v", janeDoe)
 			}
 		case "remove":
-			if ann["destructiveHint"] != true {
-				t.Errorf("remove annotations = %v", ann)
+			if janeDoe["destructiveHint"] != true {
+				t.Errorf("remove annotations = %v", janeDoe)
 			}
 		}
 	}

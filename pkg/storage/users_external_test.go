@@ -22,12 +22,12 @@ func TestExternalUsers(t *testing.T) {
 	}
 
 	// An external account is found by its provider id, not its name.
-	id, err := repo.CreateExternalUser(ctx, "entra", "oid-1", "ann@example.com", "standard", 5)
+	id, err := repo.CreateExternalUser(ctx, "entra", "oid-1", "jane.doe@example.com", "standard", 5)
 	if err != nil {
 		t.Fatal(err)
 	}
 	u, err := repo.FindExternalUser(ctx, "entra", "oid-1")
-	if err != nil || u.ID != id || u.Username != "ann@example.com" || u.AuthProvider != "entra" || u.ExternalID != "oid-1" || u.Role != "standard" {
+	if err != nil || u.ID != id || u.Username != "jane.doe@example.com" || u.AuthProvider != "entra" || u.ExternalID != "oid-1" || u.Role != "standard" {
 		t.Fatalf("FindExternalUser = %+v %v", u, err)
 	}
 	if _, err := repo.FindExternalUser(ctx, "entra", "nobody"); !errors.Is(err, ErrUserNotFound) {
@@ -41,22 +41,22 @@ func TestExternalUsers(t *testing.T) {
 	if _, err := repo.CreateExternalUser(ctx, "entra", "oid-2", "ROOT", "admin", 6); !errors.Is(err, ErrUserExists) {
 		t.Errorf("taking over a local name: %v", err)
 	}
-	if _, err := repo.CreateExternalUser(ctx, "entra", "oid-3", "ann@example.com", "standard", 6); !errors.Is(err, ErrUserExists) {
+	if _, err := repo.CreateExternalUser(ctx, "entra", "oid-3", "jane.doe@example.com", "standard", 6); !errors.Is(err, ErrUserExists) {
 		t.Errorf("taking over another person's name: %v", err)
 	}
 	// The same person can't be added twice under a new name.
-	if _, err := repo.CreateExternalUser(ctx, "entra", "oid-1", "ann.new@example.com", "standard", 6); !errors.Is(err, ErrUserExists) {
+	if _, err := repo.CreateExternalUser(ctx, "entra", "oid-1", "jane.doe.new@example.com", "standard", 6); !errors.Is(err, ErrUserExists) {
 		t.Errorf("duplicate external id: %v", err)
 	}
-	if _, err := repo.CreateExternalUser(ctx, ProviderLocal, "x", "bob", "standard", 6); err == nil {
+	if _, err := repo.CreateExternalUser(ctx, ProviderLocal, "x", "jane.doe2", "standard", 6); err == nil {
 		t.Error("an external account with the local provider was created")
 	}
-	if _, err := repo.CreateExternalUser(ctx, "entra", "", "bob", "standard", 6); err == nil {
+	if _, err := repo.CreateExternalUser(ctx, "entra", "", "jane.doe2", "standard", 6); err == nil {
 		t.Error("an external account with no id was created")
 	}
 
 	// It has no password to sign in with.
-	if ok, err := repo.SetPassword(ctx, "ann@example.com", "newhash"); ok || !errors.Is(err, ErrExternalUser) {
+	if ok, err := repo.SetPassword(ctx, "jane.doe@example.com", "newhash"); ok || !errors.Is(err, ErrExternalUser) {
 		t.Errorf("SetPassword for an external user = %v %v", ok, err)
 	}
 	if ok, err := repo.SetPassword(ctx, "root", "newhash"); !ok || err != nil {
@@ -149,7 +149,7 @@ func TestSessionsAndAdminsByProvider(t *testing.T) {
 	repo := NewRepository(db)
 	local, _ := repo.CreateUser(ctx, "root", "h", "admin", 1)
 	a, _ := repo.CreateExternalUser(ctx, "entra", "o1", "boss@example.com", "admin", 2)
-	b, _ := repo.CreateExternalUser(ctx, "entra", "o2", "ann@example.com", "standard", 2)
+	b, _ := repo.CreateExternalUser(ctx, "entra", "o2", "jane.doe@example.com", "standard", 2)
 	for tok, id := range map[string]int64{"t-local": local, "t-a": a, "t-b": b} {
 		if err := repo.CreateSession(ctx, tok, id, 1, 1<<50); err != nil {
 			t.Fatal(err)

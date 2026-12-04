@@ -172,16 +172,16 @@ func TestRepeatWindowEmptyUserAndUsers(t *testing.T) {
 	// No user: never counted, and never grouped as "".
 	recs = append(recs, burst("", 4, "x", 12, t0)...)
 	// Two users, one at the threshold, one a short.
-	recs = append(recs, burst("bob", 5, "x", 5, t0)...)
-	recs = append(recs, burst("carol", 5, "x", 4, t0)...)
+	recs = append(recs, burst("jane.doe2", 5, "x", 5, t0)...)
+	recs = append(recs, burst("john.doe3", 5, "x", 4, t0)...)
 	insert(t, repo, recs...)
 	check(t, eng)
 	got := mine(t, repo, "Same level")
-	if len(got) != 1 || got[0].GroupValue != "bob" {
+	if len(got) != 1 || got[0].GroupValue != "jane.doe2" {
 		t.Fatalf("alerts = %+v", got)
 	}
-	// Carol's fifth arrives: she gets her own alert; bob's stays one.
-	insert(t, repo, ev("carol", 5, "x", t0.Add(time.Minute)))
+	// John.Doe3's fifth arrives: she gets her own alert; jane.doe2's stays one.
+	insert(t, repo, ev("john.doe3", 5, "x", t0.Add(time.Minute)))
 	check(t, eng)
 	got = mine(t, repo, "Same level")
 	if len(got) != 2 {
@@ -274,10 +274,10 @@ func TestRepeatSeverityKeepsItsFilters(t *testing.T) {
 	repeatRule(t, repo, "Same level", storage.RuleRepeatSeverity, "login", 3, 10)
 	t0 := time.Now().Add(-20 * time.Minute)
 	insert(t, repo, burst("alice", 4, "other thing", 5, t0)...)
-	insert(t, repo, burst("bob", 4, "login thing", 3, t0)...)
+	insert(t, repo, burst("jane.doe2", 4, "login thing", 3, t0)...)
 	check(t, eng)
 	got := mine(t, repo, "Same level")
-	if len(got) != 1 || got[0].GroupValue != "bob" {
+	if len(got) != 1 || got[0].GroupValue != "jane.doe2" {
 		t.Fatalf("alerts = %+v", got)
 	}
 }

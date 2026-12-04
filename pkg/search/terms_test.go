@@ -33,25 +33,25 @@ func TestParseTerms(t *testing.T) {
 		threat bool
 	}
 	for in, w := range map[string]want{
-		``:                                     {},
-		`failed AND "invalid user"`:            {words: `failed AND "invalid user"`},
-		`src_ip=10.0.0.1`:                      {conds: []storage.Cond{{Field: "src_ip", Values: []string{"10.0.0.1"}}}},
-		`ip=192.168.48.20,192.168.48.21`:       {conds: []storage.Cond{{Field: "ip", Values: []string{"192.168.48.20", "192.168.48.21"}}}},
-		`failed src_ip=1.1.1.1 dst_ip=2.2.2.2`: {words: "failed", conds: []storage.Cond{{Field: "src_ip", Values: []string{"1.1.1.1"}}, {Field: "dst_ip", Values: []string{"2.2.2.2"}}}},
-		`failed AND src_ip=1.1.1.1`:            {words: "failed", conds: []storage.Cond{{Field: "src_ip", Values: []string{"1.1.1.1"}}}},
-		`src_ip=1.1.1.1 AND failed`:            {words: "failed", conds: []storage.Cond{{Field: "src_ip", Values: []string{"1.1.1.1"}}}},
-		`a AND src_ip=1.1.1.1 AND b`:           {words: "a AND b", conds: []storage.Cond{{Field: "src_ip", Values: []string{"1.1.1.1"}}}},
-		`USER="Jonathan Martinez",bob`:         {conds: []storage.Cond{{Field: "user", Values: []string{"Jonathan Martinez", "bob"}}}},
-		`user='John Doe'`:                      {conds: []storage.Cond{{Field: "user", Values: []string{"John Doe"}}}},
-		`failed user='John Doe',bob host=web1`: {words: "failed", conds: []storage.Cond{{Field: "user", Values: []string{"John Doe", "bob"}}, {Field: "host", Values: []string{"web1"}}}},
-		`user="O'Brien"`:                       {conds: []storage.Cond{{Field: "user", Values: []string{"O'Brien"}}}},
-		`user=O'Brien`:                         {conds: []storage.Cond{{Field: "user", Values: []string{"O'Brien"}}}},
-		`"a=b" user=x`:                         {words: `"a=b"`, conds: []storage.Cond{{Field: "user", Values: []string{"x"}}}},
-		`severity=high,critical,3`:             {conds: []storage.Cond{{Field: "severity", Values: []string{"4", "5", "3"}}}},
-		`country=nl,de asn=AS15169`:            {conds: []storage.Cond{{Field: "country", Values: []string{"NL", "DE"}}, {Field: "asn", Values: []string{"15169"}}}},
-		`threat=true`:                          {threat: true},
-		`action=login meta.users="Ann B"`:      {conds: []storage.Cond{{Field: "action", Values: []string{"login"}}, {Field: "meta.users", Values: []string{"Ann B"}}}},
-		`(src_ip=1.1.1.1)`:                     {words: `(src_ip=1.1.1.1)`},
+		``:                                           {},
+		`failed AND "invalid user"`:                  {words: `failed AND "invalid user"`},
+		`src_ip=10.0.0.1`:                            {conds: []storage.Cond{{Field: "src_ip", Values: []string{"10.0.0.1"}}}},
+		`ip=192.168.48.20,192.168.48.21`:             {conds: []storage.Cond{{Field: "ip", Values: []string{"192.168.48.20", "192.168.48.21"}}}},
+		`failed src_ip=1.1.1.1 dst_ip=2.2.2.2`:       {words: "failed", conds: []storage.Cond{{Field: "src_ip", Values: []string{"1.1.1.1"}}, {Field: "dst_ip", Values: []string{"2.2.2.2"}}}},
+		`failed AND src_ip=1.1.1.1`:                  {words: "failed", conds: []storage.Cond{{Field: "src_ip", Values: []string{"1.1.1.1"}}}},
+		`src_ip=1.1.1.1 AND failed`:                  {words: "failed", conds: []storage.Cond{{Field: "src_ip", Values: []string{"1.1.1.1"}}}},
+		`a AND src_ip=1.1.1.1 AND b`:                 {words: "a AND b", conds: []storage.Cond{{Field: "src_ip", Values: []string{"1.1.1.1"}}}},
+		`USER="John Doe",jane.doe2`:                  {conds: []storage.Cond{{Field: "user", Values: []string{"John Doe", "jane.doe2"}}}},
+		`user='John Doe'`:                            {conds: []storage.Cond{{Field: "user", Values: []string{"John Doe"}}}},
+		`failed user='John Doe',jane.doe2 host=web1`: {words: "failed", conds: []storage.Cond{{Field: "user", Values: []string{"John Doe", "jane.doe2"}}, {Field: "host", Values: []string{"web1"}}}},
+		`user="O'Brien"`:                             {conds: []storage.Cond{{Field: "user", Values: []string{"O'Brien"}}}},
+		`user=O'Brien`:                               {conds: []storage.Cond{{Field: "user", Values: []string{"O'Brien"}}}},
+		`"a=b" user=x`:                               {words: `"a=b"`, conds: []storage.Cond{{Field: "user", Values: []string{"x"}}}},
+		`severity=high,critical,3`:                   {conds: []storage.Cond{{Field: "severity", Values: []string{"4", "5", "3"}}}},
+		`country=nl,de asn=AS15169`:                  {conds: []storage.Cond{{Field: "country", Values: []string{"NL", "DE"}}, {Field: "asn", Values: []string{"15169"}}}},
+		`threat=true`:                                {threat: true},
+		`action=login meta.users="Jane.Doe B"`:       {conds: []storage.Cond{{Field: "action", Values: []string{"login"}}, {Field: "meta.users", Values: []string{"Jane.Doe B"}}}},
+		`(src_ip=1.1.1.1)`:                           {words: `(src_ip=1.1.1.1)`},
 	} {
 		words, conds, threat, err := e.parseTerms(ctx, in, &Query{})
 		if err != nil {
@@ -63,16 +63,16 @@ func TestParseTerms(t *testing.T) {
 		}
 	}
 	for in, why := range map[string]string{
-		`src_ip=`:                    "needs a value",
-		`user="unclosed`:             "quote",
-		`user='unclosed`:             "quote",
-		`NOT user=bob`:               "NOT",
-		`user=bob OR user=ann`:       "OR",
-		`severity=loud`:              "1-6",
-		`country=NLD`:                "two-letter",
-		`asn=abc`:                    "number",
-		`threat=maybe`:               "true or false",
-		`source=nothing-called-this`: "no source",
+		`src_ip=`:                         "needs a value",
+		`user="unclosed`:                  "quote",
+		`user='unclosed`:                  "quote",
+		`NOT user=jane.doe2`:              "NOT",
+		`user=jane.doe2 OR user=jane.doe`: "OR",
+		`severity=loud`:                   "1-6",
+		`country=NLD`:                     "two-letter",
+		`asn=abc`:                         "number",
+		`threat=maybe`:                    "true or false",
+		`source=nothing-called-this`:      "no source",
 	} {
 		if _, _, _, err := e.parseTerms(ctx, in, &Query{}); err == nil || !strings.Contains(err.Error(), why) {
 			t.Errorf("%q: error = %v, want one about %q", in, err, why)
@@ -99,10 +99,10 @@ func TestSearchWithFieldTerms(t *testing.T) {
 	}
 	if err := repo.InsertBatch(ctx, []storage.Record{
 		mk(0, "192.168.48.20", "10.0.0.1", "alice", 3, "login failed", "", src),
-		mk(1, "192.168.48.21", "10.0.0.2", "bob", 3, "login failed", "", 0),
+		mk(1, "192.168.48.21", "10.0.0.2", "jane.doe2", 3, "login failed", "", 0),
 		mk(2, "192.168.48.22", "10.0.0.1", "alice", 1, "login ok", "", src),
-		mk(3, "10.9.9.9", "192.168.48.21", "carol", 5, "port scan", "", 0),
-		mk(4, "", "", "system", 1, "Emailed digest", `{"action":"digest","meta.failed":"[]","meta.users":"[\"Jonathan Martinez\",\"Ann B\"]","id":1782}`, 0),
+		mk(3, "10.9.9.9", "192.168.48.21", "john.doe3", 5, "port scan", "", 0),
+		mk(4, "", "", "system", 1, "Emailed digest", `{"action":"digest","meta.failed":"[]","meta.users":"[\"John Doe\",\"Jane.Doe B\"]","id":1782}`, 0),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -115,38 +115,38 @@ func TestSearchWithFieldTerms(t *testing.T) {
 		return res.Count
 	}
 	for q, want := range map[string]int{
-		`src_ip=192.168.48.20`:               1,
-		`src_ip=192.168.48.20,192.168.48.21`: 2,
-		`ip=192.168.48.21`:                   2, // as a source and as a destination
-		`ip=192.168.48.20,192.168.48.21`:     3,
-		`dst_ip=10.0.0.1`:                    2,
-		`user=alice`:                         2,
-		`user=alice,bob`:                     3,
-		`user=alice severity=info`:           1,
-		`user=alice,bob failed`:              2,
-		`failed AND user=bob`:                1,
-		`severity=high,critical`:             1,
-		`host=web1`:                          5,
-		`source=firewall`:                    2,
-		`source=Firewall,internal`:           2,
-		`action=digest`:                      1,
-		`action=digest,login`:                1,
-		`id=1782`:                            1,
-		`meta.users="Jonathan Martinez"`:     1,
-		`meta.users="Ann B"`:                 1,
-		`meta.users="Nobody"`:                0,
-		`action=nope`:                        0,
-		`failed`:                             2, // the field named failed on the digest doesn't count
-		`jonathan`:                           1, // its value does
-		`threat=true`:                        0,
-		`src_ip=192.168.48.20 user=bob`:      0,
+		`src_ip=192.168.48.20`:                1,
+		`src_ip=192.168.48.20,192.168.48.21`:  2,
+		`ip=192.168.48.21`:                    2, // as a source and as a destination
+		`ip=192.168.48.20,192.168.48.21`:      3,
+		`dst_ip=10.0.0.1`:                     2,
+		`user=alice`:                          2,
+		`user=alice,jane.doe2`:                3,
+		`user=alice severity=info`:            1,
+		`user=alice,jane.doe2 failed`:         2,
+		`failed AND user=jane.doe2`:           1,
+		`severity=high,critical`:              1,
+		`host=web1`:                           5,
+		`source=firewall`:                     2,
+		`source=Firewall,internal`:            2,
+		`action=digest`:                       1,
+		`action=digest,login`:                 1,
+		`id=1782`:                             1,
+		`meta.users="John Doe"`:               1,
+		`meta.users="Jane.Doe B"`:             1,
+		`meta.users="Nobody"`:                 0,
+		`action=nope`:                         0,
+		`failed`:                              2, // the field named failed on the digest doesn't count
+		`doe`:                                 1, // its value does
+		`threat=true`:                         0,
+		`src_ip=192.168.48.20 user=jane.doe2`: 0,
 	} {
 		if got := count(q); got != want {
 			t.Errorf("%q found %d events, want %d", q, got, want)
 		}
 	}
 	// Terms combine with the filter boxes (both apply).
-	res, err := e.Search(ctx, Query{Text: `user=alice,bob`, SrcIP: "192.168.48.21", Limit: 10})
+	res, err := e.Search(ctx, Query{Text: `user=alice,jane.doe2`, SrcIP: "192.168.48.21", Limit: 10})
 	if err != nil || res.Count != 1 {
 		t.Errorf("a term and a filter box = %v %v", res, err)
 	}

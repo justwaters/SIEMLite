@@ -60,7 +60,7 @@ func TestSSH(t *testing.T) {
 		{"password auth", map[string]string{"/etc/ssh/sshd_config": "PermitRootLogin no\n"}, Warn},
 		{"root password", map[string]string{"/etc/ssh/sshd_config": "PermitRootLogin yes\nPasswordAuthentication no\n"}, Fail},
 		{"first value wins", map[string]string{"/etc/ssh/sshd_config": "PermitRootLogin no\nPasswordAuthentication no\nPermitRootLogin yes\n"}, Pass},
-		{"match is ignored", map[string]string{"/etc/ssh/sshd_config": "PasswordAuthentication no\nMatch User bob\n  PasswordAuthentication yes\n"}, Pass},
+		{"match is ignored", map[string]string{"/etc/ssh/sshd_config": "PasswordAuthentication no\nMatch User jane.doe2\n  PasswordAuthentication yes\n"}, Pass},
 		{"include", map[string]string{
 			"/etc/ssh/sshd_config":           "Include /etc/ssh/sshd_config.d/*.conf\nPasswordAuthentication no\n",
 			"/etc/ssh/sshd_config.d/10.conf": "PermitEmptyPasswords yes\n",
@@ -90,7 +90,7 @@ func TestAccounts(t *testing.T) {
 	e := hostEnv(t, map[string]string{
 		"/etc/passwd": "root:x:0:0::/root:/bin/bash\ntoor:x:0:0::/root:/bin/sh\nalice:x:1000:1000::/home/alice:/bin/bash\n",
 		"/etc/shadow": "root:!:1:::::\nalice::1:::::\n",
-		"/etc/group":  "sudo:x:27:alice,bob,c,d,e,f\n",
+		"/etc/group":  "sudo:x:27:alice,jane.doe2,c,d,e,f\n",
 	})
 	if got := outcome(t, "host.uid0", e); got.Status != Fail || !strings.Contains(got.Detail, "toor") {
 		t.Errorf("uid0 = %s %q", got.Status, got.Detail)
@@ -403,7 +403,7 @@ func TestServiceRepeatFixAndAccept(t *testing.T) {
 	if err := os.Chmod(key, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	second, err := svc.Run(ctx, e, "bob")
+	second, err := svc.Run(ctx, e, "jane.doe2")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +411,7 @@ func TestServiceRepeatFixAndAccept(t *testing.T) {
 		t.Errorf("second run perms = %+v", p)
 	}
 	st, _ = svc.State(ctx)
-	if len(st.History) != 2 || st.History[1].By != "bob" {
+	if len(st.History) != 2 || st.History[1].By != "jane.doe2" {
 		t.Errorf("history = %+v", st.History)
 	}
 	md := second.Markdown()

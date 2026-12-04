@@ -154,7 +154,7 @@ def run_snippets(snips, workdir, base_url):
             for _ in range(50):
                 time.sleep(0.2)
                 r = run(["curl", "-s", "-X", "POST", f"http://127.0.0.1:{port}/api/log", "-H", "Content-Type: text/plain",
-                         "--data-binary", "ERROR payment failed user=bob order=1042"], work)
+                         "--data-binary", "ERROR payment failed user=jane.doe2 order=1042"], work)
                 if r.returncode == 0:
                     out = r.stdout
                     break

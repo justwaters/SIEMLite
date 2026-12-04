@@ -26,7 +26,7 @@ func prettyAuditLog(when time.Time, id int, user, action, detail, ip string) str
       "dest_ip": "",
       "via": "auto",
       "changes": null,
-      "meta": {"users": ["Jonathan Martinez"], "failed": []}
+      "meta": {"users": ["John Doe"], "failed": []}
     }`
 }
 
@@ -44,7 +44,7 @@ func TestSIEMLiteDraftsAParser(t *testing.T) {
 	e.login(sam, "sam", password)
 	now := time.Now()
 	pasted := prettyAuditLog(now.Add(-time.Hour), 1577, "system", "stipulation_digest", "Emailed digest to 1 user(s)", "") + "\n" +
-		prettyAuditLog(now.Add(-time.Minute), 1580, "jmartinez", "login_failed", "Wrong password", "203.0.113.7")
+		prettyAuditLog(now.Add(-time.Minute), 1580, "jdoe", "login_failed", "Wrong password", "203.0.113.7")
 
 	if got := e.call(sam, "POST", "/api/v1/parsers/draft", map[string]string{"text": pasted}, nil, nil); got != 403 {
 		t.Errorf("standard user = %d", got)
@@ -103,7 +103,7 @@ func TestSIEMLiteDraftsAParser(t *testing.T) {
 	}
 	ev := res.Events[0]
 	// login_failed rates Low: "fail" is Low in the default keyword ratings.
-	if ev.UserName != "jmartinez" || ev.SrcIP != "203.0.113.7" || ev.SeverityID != 2 || !strings.Contains(string(ev.Fields), `"action":"login_failed"`) {
+	if ev.UserName != "jdoe" || ev.SrcIP != "203.0.113.7" || ev.SeverityID != 2 || !strings.Contains(string(ev.Fields), `"action":"login_failed"`) {
 		t.Errorf("event = user %q src %q sev %d fields %s", ev.UserName, ev.SrcIP, ev.SeverityID, ev.Fields)
 	}
 	// Plain text still goes line by line.

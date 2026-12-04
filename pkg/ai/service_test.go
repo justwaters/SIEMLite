@@ -275,7 +275,7 @@ func TestCloudModelWithMaskedAddresses(t *testing.T) {
 		t.Fatalf("view = %s", raw)
 	}
 	lines := []string{
-		"Blocked 203.0.113.7 to 10.20.30.40 mail bob@corp.example.org",
+		"Blocked 203.0.113.7 to 10.20.30.40 mail jane.doe2@corp.example.org",
 		"Blocked 198.51.100.23 to 10.20.30.40 mail alice@corp.example.org",
 	}
 	sug, err := s.Suggest(ctx, lines)
@@ -286,7 +286,7 @@ func TestCloudModelWithMaskedAddresses(t *testing.T) {
 		t.Errorf("suggestion = %+v", sug)
 	}
 	for _, body := range fr.sent {
-		for _, real := range []string{"203.0.113.7", "198.51.100.23", "10.20.30.40", "bob@corp.example.org", "alice@corp.example.org"} {
+		for _, real := range []string{"203.0.113.7", "198.51.100.23", "10.20.30.40", "jane.doe2@corp.example.org", "alice@corp.example.org"} {
 			if strings.Contains(body, real) {
 				t.Errorf("%s was sent to the cloud", real)
 			}

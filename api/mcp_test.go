@@ -82,16 +82,16 @@ func (e *env) mcpToken(root *http.Client, name, level string) string {
 func TestMCPTokensAndLevels(t *testing.T) {
 	e := newEnv(t)
 	e.user("root", auth.RoleAdmin)
-	e.user("ann", auth.RoleStandard)
-	root, ann := e.client(), e.client()
+	e.user("jane.doe", auth.RoleStandard)
+	root, janeDoe := e.client(), e.client()
 	e.login(root, "root", password)
-	e.login(ann, "ann", password)
+	e.login(janeDoe, "jane.doe", password)
 
 	// Only admins manage tokens, and the card starts as not set up.
-	if got := e.call(ann, "GET", "/api/v1/integrations/mcp", nil, nil, nil); got != 403 {
+	if got := e.call(janeDoe, "GET", "/api/v1/integrations/mcp", nil, nil, nil); got != 403 {
 		t.Errorf("a standard user read the MCP settings = %d", got)
 	}
-	if got := e.call(ann, "POST", "/api/v1/integrations/mcp/tokens", map[string]string{"name": "x", "level": "admin"}, nil, nil); got != 403 {
+	if got := e.call(janeDoe, "POST", "/api/v1/integrations/mcp/tokens", map[string]string{"name": "x", "level": "admin"}, nil, nil); got != 403 {
 		t.Errorf("a standard user made a token = %d", got)
 	}
 	var list struct {
@@ -291,6 +291,11 @@ func TestMCPTools(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	other := &ocsf.Event{Time: now.UnixMilli(), CategoryUID: 4, ClassUID: 4001, ActivityID: 1, SeverityID: 1,
+		Message: "connection allowed", RawData: "allow 10.1.1.1", SrcEndpoint: &ocsf.Endpoint{IP: "10.1.1.1"}}
+	if err := e.worker.Submit(ctx, other); err != nil {
+		t.Fatal(err)
+	}
 	e.worker.Drain(ctx)
 
 	type searchOut struct {
@@ -323,6 +328,32 @@ func TestMCPTools(t *testing.T) {
 	}
 	if msg, isErr := e.tool(read, "search_events", map[string]any{"limit": "many"}); !isErr {
 		t.Errorf("a limit that is not a number = %q", msg)
+	}
+	// The search text under the name clients often guess, "query", is used, not dropped
+	// (dropping it returned the newest events from every address).
+	res = searchOut{}
+	text, isErr = e.tool(read, "search_events", map[string]any{"query": "src_ip=10.9.8.7", "limit": 20})
+	if json.Unmarshal([]byte(text), &res); isErr || res.Count != 3 || len(res.Events) != 3 {
+		t.Fatalf("query as the search text = %v %s", isErr, text)
+	}
+	for _, ev := range res.Events {
+		if ev["src_ip"] != "10.9.8.7" {
+			t.Errorf("query src_ip=10.9.8.7 returned %v", ev)
+		}
+	}
+	// A name the tool doesn't know is refused, with the names it does know, and nothing runs.
+	if msg, isErr := e.tool(read, "search_events", map[string]any{"qeury": "src_ip=10.9.8.7"}); !isErr ||
+		!strings.Contains(msg, "Unknown argument qeury") || !strings.Contains(msg, "src_ip") || strings.Contains(msg, `"count"`) {
+		t.Errorf("an unknown argument = %q %v", msg, isErr)
+	}
+	if msg, isErr := e.tool(read, "search_events", map[string]any{"q": "a", "query": "b"}); !isErr || !strings.Contains(msg, "not both") {
+		t.Errorf("q and query together = %q %v", msg, isErr)
+	}
+	if msg, isErr := e.tool(read, "get_stats", map[string]any{"hours": 24, "source": 1}); !isErr || !strings.Contains(msg, "Unknown argument source") {
+		t.Errorf("an unknown argument on another tool = %q %v", msg, isErr)
+	}
+	if msg, isErr := e.tool(read, "search_events", []any{"src_ip=10.9.8.7"}); !isErr || !strings.Contains(msg, "JSON object") {
+		t.Errorf("arguments that aren't an object = %q %v", msg, isErr)
 	}
 	var stats map[string]any
 	if text, isErr := e.tool(read, "get_stats", map[string]any{"hours": 24}); isErr || json.Unmarshal([]byte(text), &stats) != nil {
@@ -398,7 +429,7 @@ func TestMCPTools(t *testing.T) {
 	if !strings.Contains(text, "edge firewall") {
 		t.Errorf("list_sources after the rename = %s", text)
 	}
-	lines := []string{"user=alice action=login src=10.0.0.5 result=failed", "user=bob action=login src=10.0.0.6 result=ok"}
+	lines := []string{"user=alice action=login src=10.0.0.5 result=failed", "user=jane.doe2 action=login src=10.0.0.6 result=ok"}
 	var draft struct {
 		Definition json.RawMessage `json:"definition"`
 	}
@@ -438,8 +469,13 @@ func TestMCPTools(t *testing.T) {
 	if msg, isErr := e.tool(analyst, "create_rule", map[string]any{"name": "x", "severity": 3, "threshold": 1, "window_minutes": 5}); !isErr || !strings.Contains(msg, "analyst") {
 		t.Errorf("an analyst token created a rule: %q %v", msg, isErr)
 	}
+	// An agent can't make a built-in rule or overwrite one by id: those names are refused.
+	if msg, isErr := e.tool(admin, "create_rule", map[string]any{"name": "Agent rule", "severity": 4, "threshold": 5, "window_minutes": 10,
+		"builtin": true, "id": 1}); !isErr || !strings.Contains(msg, "Unknown arguments builtin, id") {
+		t.Errorf("create_rule with builtin and id = %q %v", msg, isErr)
+	}
 	text, isErr = e.tool(admin, "create_rule", map[string]any{"name": "Agent rule", "description": "From an agent", "severity": 4, "query": "failed",
-		"group_by": "src_ip", "threshold": 5, "window_minutes": 10, "builtin": true, "id": 1})
+		"group_by": "src_ip", "threshold": 5, "window_minutes": 10})
 	var madeRule struct {
 		ID      int64  `json:"id"`
 		Enabled bool   `json:"enabled"`
@@ -512,8 +548,11 @@ func TestMCPLineBatchIsCapped(t *testing.T) {
 	for i := range many {
 		many[i] = "a"
 	}
-	for _, tool := range []string{"draft_parser", "test_parser"} {
-		text, isErr := e.tool(tok, tool, map[string]any{"lines": many, "definition": map[string]any{"name": "x", "format": "text", "pattern": "{message}"}})
+	for tool, args := range map[string]map[string]any{
+		"draft_parser": {"lines": many},
+		"test_parser":  {"lines": many, "definition": map[string]any{"name": "x", "format": "text", "pattern": "{message}"}},
+	} {
+		text, isErr := e.tool(tok, tool, args)
 		if !isErr || !strings.Contains(text, "limit is 1000") {
 			t.Errorf("%s with 1001 lines = %v %q", tool, isErr, text)
 		}
@@ -613,10 +652,10 @@ func TestMCPCreateAlert(t *testing.T) {
 func TestMCPTokenLevelCanBeChangedByAnAdmin(t *testing.T) {
 	e := newEnv(t)
 	e.user("root", auth.RoleAdmin)
-	e.user("ann", auth.RoleStandard)
-	root, ann := e.client(), e.client()
+	e.user("jane.doe", auth.RoleStandard)
+	root, janeDoe := e.client(), e.client()
 	e.login(root, "root", password)
-	e.login(ann, "ann", password)
+	e.login(janeDoe, "jane.doe", password)
 	token := e.mcpToken(root, "agent", "read")
 	var all struct {
 		Tokens []struct {
@@ -643,7 +682,7 @@ func TestMCPTokenLevelCanBeChangedByAnAdmin(t *testing.T) {
 	}
 
 	// Only an admin may change it.
-	if got := e.call(ann, "PATCH", path, map[string]string{"level": "admin"}, nil, nil); got != 403 {
+	if got := e.call(janeDoe, "PATCH", path, map[string]string{"level": "admin"}, nil, nil); got != 403 {
 		t.Errorf("a standard user changed a token's level = %d, want 403", got)
 	}
 	if got := e.call(e.client(), "PATCH", path, map[string]string{"level": "admin"}, nil, nil); got != 401 {
@@ -685,28 +724,28 @@ func TestMCPTokenLevelCanBeChangedByAnAdmin(t *testing.T) {
 
 func TestIPInfo(t *testing.T) {
 	e := newEnv(t)
-	e.user("ann", auth.RoleStandard)
-	ann := e.client()
+	e.user("jane.doe", auth.RoleStandard)
+	janeDoe := e.client()
 	if got := e.call(e.client(), "GET", "/api/v1/ip/8.8.8.8", nil, nil, nil); got != 401 {
 		t.Errorf("signed out = %d, want 401", got)
 	}
-	e.login(ann, "ann", password)
+	e.login(janeDoe, "jane.doe", password)
 	var out struct {
 		IP      string
 		Private bool
 		GeoIP   string
 	}
-	if got := e.call(ann, "GET", "/api/v1/ip/8.8.8.8", nil, &out, nil); got != 200 || out.IP != "8.8.8.8" || out.Private {
+	if got := e.call(janeDoe, "GET", "/api/v1/ip/8.8.8.8", nil, &out, nil); got != 200 || out.IP != "8.8.8.8" || out.Private {
 		t.Errorf("a public address = %d %+v", got, out)
 	}
-	if got := e.call(ann, "GET", "/api/v1/ip/10.0.0.5", nil, &out, nil); got != 200 || !out.Private {
+	if got := e.call(janeDoe, "GET", "/api/v1/ip/10.0.0.5", nil, &out, nil); got != 200 || !out.Private {
 		t.Errorf("a private address = %d %+v", got, out)
 	}
-	if got := e.call(ann, "GET", "/api/v1/ip/::ffff:1.2.3.4", nil, &out, nil); got != 200 || out.IP != "1.2.3.4" {
+	if got := e.call(janeDoe, "GET", "/api/v1/ip/::ffff:1.2.3.4", nil, &out, nil); got != 200 || out.IP != "1.2.3.4" {
 		t.Errorf("a mapped IPv6 address = %d %+v", got, out)
 	}
 	for _, bad := range []string{"not-an-ip", "1.2.3", "999.1.1.1"} {
-		if got := e.call(ann, "GET", "/api/v1/ip/"+bad, nil, nil, nil); got != 400 {
+		if got := e.call(janeDoe, "GET", "/api/v1/ip/"+bad, nil, nil, nil); got != 400 {
 			t.Errorf("%q = %d, want 400", bad, got)
 		}
 	}

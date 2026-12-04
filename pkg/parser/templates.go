@@ -27,7 +27,7 @@ var Templates = []Definition{
 		Format:      FormatJSON,
 		Severity:    SeverityRule{From: "auto"},
 		Samples: []string{
-			`{"time":"2026-10-03T10:17:12Z","level":"error","msg":"payment failed","user":"bob","client":{"ip":"192.0.2.10"}}`,
+			`{"time":"2026-10-03T10:17:12Z","level":"error","msg":"payment failed","user":"jane.doe2","client":{"ip":"192.0.2.10"}}`,
 			`{"time":"2026-10-03T10:17:20Z","level":"info","msg":"order created","user":"alice","order_id":1042}`,
 		},
 		Fields: map[string]string{"client.ip": "src_ip"},
@@ -70,6 +70,6 @@ var LogGenerator = Definition{
 	Samples: []string{
 		`2026-10-04T13:42:07.123Z|bastion-01|sshd|warning|auth.failure|203.0.113.7|51234|10.0.4.12|22|root|Failed password for root from 203.0.113.7`,
 		`2026-10-04T13:42:08.004Z|web-01|nginx|info|http.request|198.51.100.23|40112|10.0.2.10|443|-|GET /cart 200 35058b 10ms "Mozilla/5.0"`,
-		`2026-10-04T13:42:09.871Z|ws-017|defender|critical|av.detection|-|-|-|-|erin|Threat detected: Ransom.Lockbit in C:\Users\erin\Downloads\invoice.pdf.exe; quarantine failed`,
+		`2026-10-04T13:42:09.871Z|ws-017|defender|critical|av.detection|-|-|-|-|john.doe4|Threat detected: Ransom.Lockbit in C:\Users\john.doe4\Downloads\invoice.pdf.exe; quarantine failed`,
 	},
 }

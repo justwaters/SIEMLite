@@ -39,7 +39,7 @@ func TestAIParsersIntegration(t *testing.T) {
 	root, sam := e.client(), e.client()
 	e.login(root, "root", password)
 	e.login(sam, "sam", password)
-	lines := map[string]any{"lines": []string{"Failed password for root from 203.0.113.7 port 51234 ssh2", "Failed password for bob from 198.51.100.2 port 4022 ssh2"}}
+	lines := map[string]any{"lines": []string{"Failed password for root from 203.0.113.7 port 51234 ssh2", "Failed password for jane.doe2 from 198.51.100.2 port 4022 ssh2"}}
 
 	for _, path := range []string{"/api/v1/integrations/ai", "/api/v1/integrations/ai/cloud-models"} {
 		if got := e.call(sam, "GET", path, nil, nil, nil); got != 403 {

@@ -1093,11 +1093,7 @@
           <label class="field-label">Host <input class="input" id="f-host" placeholder="web1"></label>
           <label class="field-label">Country <input class="input" id="f-country" maxlength="2" placeholder="Two letters, e.g. NL"></label>
           <label class="check wide"><input type="checkbox" id="f-threat"> Only threat intel matches</label>
-          <p class="syntax">Search for words or <code>"exact phrases"</code>, combine them with <code>AND</code>, <code>OR</code>
-            and <code>NOT</code>, and end a word with <code>*</code> to match its beginning: <code>failed AND ssh</code>, <code>admin*</code>.
-            Add field terms beside them, with commas for &ldquo;any of&rdquo;: <code>src_ip=10.0.0.1,10.0.0.2</code>, <code>ip=192.168.48.21</code>
-            (either side), <code>user="Jonathan Martinez"</code> (or <code>user='Jonathan Martinez'</code>), <code>severity=high,critical</code>, <code>source=Firewall</code>,
-            <code>host</code>, <code>program</code>, <code>country</code>, <code>asn</code>, <code>threat=true</code>, or a field a parser found, like <code>action=login</code>.</p>
+          <p class="syntax">Search syntax can be found in the <a href="https://justwaters.github.io/SIEMLite/docs" target="_blank" rel="noopener noreferrer">SIEMLite Docs</a></p>
           <div class="filters-foot">
             <button type="button" class="btn" id="clear-filters">Clear filters</button>
             <button type="submit" class="btn btn-primary">Search</button>
@@ -4365,7 +4361,7 @@ function sourceDialog(s) {
 }
 // Snippets for sending one log line, all built from the same address and
 // token so they stay in step. Each string is escaped for its language.
-const SAMPLE_LOG = "ERROR payment failed user=bob order=1042";
+const SAMPLE_LOG = "ERROR payment failed user=jane.doe2 order=1042";
 const PLACEHOLDER_ADDRESS = "https://siemlite.example.com";
 function shq(v) { return "'" + String(v).replace(/'/g, "'\\''") + "'"; }
 function snippets({ url, token }) {

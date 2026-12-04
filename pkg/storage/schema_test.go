@@ -244,7 +244,7 @@ func TestUpgradeToV14(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := NewRepository(db)
-	id, _ := repo.CreateExternalUser(ctx, "entra", "oid-1", "justin@fisni.com", "admin", 1)
+	id, _ := repo.CreateExternalUser(ctx, "entra", "oid-1", "john.doe@example.com", "admin", 1)
 	for _, stmt := range []string{`ALTER TABLE users DROP COLUMN display_name`, `ALTER TABLE alert_rules DROP COLUMN kind`, `ALTER TABLE alerts DROP COLUMN close_note`, `ALTER TABLE alerts DROP COLUMN closed_seq`, `ALTER TABLE alerts DROP COLUMN note`, `PRAGMA user_version = 13`} {
 		if _, err := db.Write.Exec(stmt); err != nil {
 			t.Fatal(stmt, err)
@@ -256,13 +256,13 @@ func TestUpgradeToV14(t *testing.T) {
 	}
 	defer db.Close()
 	repo = NewRepository(db)
-	if u, err := repo.GetUser(ctx, id); err != nil || u.Username != "justin@fisni.com" || u.DisplayName != "" {
+	if u, err := repo.GetUser(ctx, id); err != nil || u.Username != "john.doe@example.com" || u.DisplayName != "" {
 		t.Fatalf("after upgrade = %+v %v", u, err)
 	}
-	if err := repo.SetDisplayName(ctx, id, "Justin Waters"); err != nil {
+	if err := repo.SetDisplayName(ctx, id, "John Doe"); err != nil {
 		t.Fatal(err)
 	}
-	if u, _ := repo.GetUser(ctx, id); u.DisplayName != "Justin Waters" {
+	if u, _ := repo.GetUser(ctx, id); u.DisplayName != "John Doe" {
 		t.Errorf("display name = %q", u.DisplayName)
 	}
 }

@@ -89,7 +89,7 @@ func TestJSONAndKV(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ev := res.Event; ev.SrcIP() != "192.0.2.10" || ev.UserName() != "bob" || ev.Message != "payment failed" || ev.SeverityID != ocsf.SeverityHigh {
+	if ev := res.Event; ev.SrcIP() != "192.0.2.10" || ev.UserName() != "jane.doe2" || ev.Message != "payment failed" || ev.SeverityID != ocsf.SeverityHigh {
 		t.Errorf("json event: src=%q user=%q msg=%q sev=%d", ev.SrcIP(), ev.UserName(), ev.Message, ev.SeverityID)
 	}
 
@@ -227,7 +227,7 @@ func TestCaseVariantsCantFillTheReserve(t *testing.T) {
 		obj[fmt.Sprintf("!%03d", i)] = "noise"
 	}
 	for _, v := range []string{"USER", "User", "uSER", "usER", "useR"} {
-		obj[v] = "mallory"
+		obj[v] = "john.doe7"
 	}
 	b, _ := json.Marshal(obj)
 	res, err := p.Parse(string(b), Defaults{Now: time.Now()})
@@ -265,7 +265,7 @@ func TestOtherAliasesCantDisplaceTheRealName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	obj := map[string]any{"user": "alice", "account": "mallory", "username": "mallory", "user_name": "mallory"}
+	obj := map[string]any{"user": "alice", "account": "john.doe7", "username": "john.doe7", "user_name": "john.doe7"}
 	for i := 0; i < 300; i++ {
 		obj[fmt.Sprintf("!%03d", i)] = "noise"
 	}

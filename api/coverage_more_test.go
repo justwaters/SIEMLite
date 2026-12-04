@@ -473,9 +473,9 @@ func TestChatIntegrationErrors(t *testing.T) {
 func TestNewEndpointsAccessMatrix(t *testing.T) {
 	e := newEnvWith(t, fullDeps(t, offline{}))
 	e.user("root", auth.RoleAdmin)
-	e.user("ann", auth.RoleStandard)
-	ann, anon := e.client(), e.client()
-	e.login(ann, "ann", password)
+	e.user("jane.doe", auth.RoleStandard)
+	janeDoe, anon := e.client(), e.client()
+	e.login(janeDoe, "jane.doe", password)
 	_, key, _ := auth.CreateKey(context.Background(), e.repo, "app", nil, false)
 
 	type ep struct{ method, path, body string }
@@ -497,7 +497,7 @@ func TestNewEndpointsAccessMatrix(t *testing.T) {
 		if got, _ := e.raw(anon, x.method, x.path, x.body); got != 401 {
 			t.Errorf("anonymous %s %s = %d, want 401", x.method, x.path, got)
 		}
-		if got, _ := e.raw(ann, x.method, x.path, x.body); got != 403 {
+		if got, _ := e.raw(janeDoe, x.method, x.path, x.body); got != 403 {
 			t.Errorf("standard user %s %s = %d, want 403", x.method, x.path, got)
 		}
 		req, _ := http.NewRequest(x.method, e.srv.URL+x.path, strings.NewReader(x.body))

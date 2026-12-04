@@ -203,7 +203,7 @@ func TestOnlyMicrosoftSignIn(t *testing.T) {
 	// Microsoft sign-in still works.
 	br := e.browser()
 	authURL, state := e.startSSO(br)
-	e.ms.Expect(authURL, annOID, "ann@example.com")
+	e.ms.Expect(authURL, annOID, "jane.doe@example.com")
 	e.get(br, "/api/v1/auth/entra/callback?code="+entratest.Code+"&state="+state)
 	if got := e.call(br, "GET", "/api/v1/me", nil, nil, nil); got != 200 {
 		t.Errorf("Microsoft account = %d", got)

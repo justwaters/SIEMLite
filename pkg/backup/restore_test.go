@@ -38,7 +38,7 @@ func populate(t *testing.T, e *env) {
 	if _, err := e.repo.CreateUser(ctx, "root", "hash-root", "admin", 1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.repo.CreateUser(ctx, "bob", "hash-bob", "standard", 2); err != nil {
+	if _, err := e.repo.CreateUser(ctx, "jane.doe2", "hash-jane.doe2", "standard", 2); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.repo.SaveRule(ctx, storage.Rule{Name: "backup rule", Enabled: true, Severity: 4, Query: "backupneedle",
@@ -100,7 +100,7 @@ func checkPopulated(t *testing.T, e *env) {
 	}
 
 	users, err := e.repo.ListUsers(ctx)
-	if err != nil || len(users) != 2 || users[0].Username != "root" || users[1].Username != "bob" || users[1].Role != "standard" {
+	if err != nil || len(users) != 2 || users[0].Username != "root" || users[1].Username != "jane.doe2" || users[1].Role != "standard" {
 		t.Errorf("users = %+v, %v", users, err)
 	}
 	rules, err := e.repo.ListRules(ctx)

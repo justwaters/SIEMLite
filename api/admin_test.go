@@ -255,11 +255,11 @@ func TestUserManagement(t *testing.T) {
 		t.Errorf("unknown source = %d, want 400", got)
 	}
 	var u storage.User
-	e.call(root, "POST", "/api/v1/users", map[string]any{"username": "alex", "password": password, "role": "admin"}, &u, nil)
+	e.call(root, "POST", "/api/v1/users", map[string]any{"username": "john.doe8", "password": password, "role": "admin"}, &u, nil)
 	if got := e.call(root, "POST", fmt.Sprintf("/api/v1/users/%d/password", u.ID), map[string]any{"password": "a whole new password"}, nil, nil); got != 200 {
 		t.Errorf("set password = %d", got)
 	}
-	expect(t, "new password works", e.login(e.client(), "alex", "a whole new password"), 200)
+	expect(t, "new password works", e.login(e.client(), "john.doe8", "a whole new password"), 200)
 	if got := e.call(root, "DELETE", fmt.Sprintf("/api/v1/users/%d", u.ID), nil, nil, nil); got != 200 {
 		t.Errorf("delete user = %d", got)
 	}
@@ -320,7 +320,7 @@ func TestSourceParserNone(t *testing.T) {
 	}
 
 	syslogLine := "<38>Oct  3 11:58:01 web1 sshd[311]: Failed password for root from 203.0.113.7 port 22 ssh2"
-	jsonLine := `{"level":"error","msg":"login failed user=bob from 198.51.100.9","user":"bob"}`
+	jsonLine := `{"level":"error","msg":"login failed user=jane.doe2 from 198.51.100.9","user":"jane.doe2"}`
 	send := func(lines ...string) {
 		t.Helper()
 		expect(t, "send", e.do(e.client(), "POST", "/api/v1/logs", strings.Join(lines, "\n"), bearer), 202)
@@ -574,10 +574,10 @@ func TestDeletedSourceDoesNotWidenAccess(t *testing.T) {
 		t.Fatalf("the new source reused id %d", a.ID)
 	}
 	send(tokenB, "marker from the new source")
-	kim := limitedUser("kim", b.ID)
+	janeDoe7 := limitedUser("jane.doe7", b.ID)
 	e.worker.Drain(ctx)
-	if got := events(kim); len(got) != 1 || !strings.HasPrefix(got[0], "new: ") {
-		t.Errorf("kim, limited to the new source, sees %v", got)
+	if got := events(janeDoe7); len(got) != 1 || !strings.HasPrefix(got[0], "new: ") {
+		t.Errorf("jane.doe7, limited to the new source, sees %v", got)
 	}
 	if got := events(sam); len(got) != 0 {
 		t.Errorf("sam, whose source was deleted, now sees %v", got)
