@@ -573,3 +573,20 @@ func TestScramblingKeepsIPv6Subnets(t *testing.T) {
 		t.Errorf("sent %s, got %s", a.sent[0], got)
 	}
 }
+
+// A known user name is found even where a longer known name almost matches around it.
+func TestKnownUsersInsideLongerNames(t *testing.T) {
+	ctx := context.Background()
+	s := scrambleService(t)
+	a := &answerer{reply: func(string) string { return "{}" }}
+	users := []string{"jdoe", "jdoe.admin", "Bob", "root"}
+	text := "login jdoe.admins then JDOE and jdoe.admin, xbob not bob? root ok"
+	if _, err := s.newStableMasker(a, Masking{IP: "none", Users: true}).chat(WithUsers(ctx, users), []map[string]string{{"role": "user", "content": text}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	sent := a.sent[0]
+	low := strings.ToLower(sent)
+	if strings.Contains(low, "jdoe") || strings.Contains(sent, " bob?") || !strings.Contains(sent, "xbob") || !strings.Contains(sent, "root ok") {
+		t.Errorf("sent %s", sent)
+	}
+}

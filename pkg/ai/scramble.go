@@ -76,9 +76,6 @@ type stableMasker struct {
 	kinds  map[string]string // stand-in -> its kind
 	ips    []string          // real IP addresses replaced, for the facts about them
 	err    error
-
-	usersRe   *regexp.Regexp // the task's user names
-	usersDone bool
 }
 
 func (s *Service) newStableMasker(next chatter, cfg Masking) *stableMasker {
@@ -370,49 +367,58 @@ func (m *stableMasker) mask(ctx context.Context, s string, users []string) strin
 	return s
 }
 
-// knownUsersRe matches any of the task's user names (longest first), compiled once per request.
-func (m *stableMasker) knownUsersRe(users []string) *regexp.Regexp {
-	if m.usersRe != nil || m.usersDone {
-		return m.usersRe
-	}
-	m.usersDone = true
-	var alts []string
+// maskKnownUsers replaces the task's user names wherever they stand as whole words, one name at
+// a time, longest first. After a match that isn't a whole word it looks again from the next
+// character, so a name inside a longer one (jdoe in jdoe.admins) is still found.
+func (m *stableMasker) maskKnownUsers(ctx context.Context, s string, users []string) string {
+	seen := map[string]bool{}
+	var names []string
 	for _, u := range users {
-		if len(u) >= 3 && !commonUsers[strings.ToLower(u)] && !strings.Contains(u, "@") {
-			alts = append(alts, regexp.QuoteMeta(u))
+		l := asciiLower(u)
+		if len(u) >= 3 && !commonUsers[l] && !strings.Contains(u, "@") && !seen[l] {
+			seen[l] = true
+			names = append(names, u)
 		}
 	}
-	if len(alts) == 0 {
-		return nil
-	}
-	sort.Slice(alts, func(i, j int) bool { return len(alts[i]) > len(alts[j]) })
-	m.usersRe, _ = regexp.Compile(`(?i)(?:` + strings.Join(alts, "|") + `)`)
-	return m.usersRe
-}
-
-// maskKnownUsers replaces the task's user names wherever they stand as whole words.
-func (m *stableMasker) maskKnownUsers(ctx context.Context, s string, users []string) string {
-	re := m.knownUsersRe(users)
-	if re == nil {
-		return s
-	}
+	sort.Slice(names, func(i, j int) bool { return len(names[i]) > len(names[j]) })
 	isWord := func(c byte) bool {
 		return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '@' || c == '-' || c == '.'
 	}
-	var b strings.Builder
-	last := 0
-	for _, loc := range re.FindAllStringIndex(s, -1) {
-		i, j := loc[0], loc[1]
-		// A whole word: not inside a longer name (a dot after the name ends a sentence).
-		if (i > 0 && isWord(s[i-1])) || (j < len(s) && isWord(s[j]) && s[j] != '.') {
-			continue
+	for _, u := range names {
+		lu, low := asciiLower(u), asciiLower(s) // same length as s, so offsets agree
+		var b strings.Builder
+		last, pos := 0, 0
+		for {
+			k := strings.Index(low[pos:], lu)
+			if k < 0 {
+				break
+			}
+			i := pos + k
+			j := i + len(lu)
+			// A whole word: not inside a longer name (a dot after the name ends a sentence).
+			if (i > 0 && isWord(s[i-1])) || (j < len(s) && isWord(s[j]) && s[j] != '.') {
+				pos = i + 1
+				continue
+			}
+			b.WriteString(s[last:i])
+			b.WriteString(m.simple(ctx, "user", s[i:j], "user%d"))
+			last, pos = j, j
 		}
-		b.WriteString(s[last:i])
-		b.WriteString(m.simple(ctx, "user", s[i:j], "user%d"))
-		last = j
+		b.WriteString(s[last:])
+		s = b.String()
 	}
-	b.WriteString(s[last:])
-	return b.String()
+	return s
+}
+
+// asciiLower lowercases ASCII letters only, so the result has the same byte offsets.
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 32
+		}
+	}
+	return string(b)
 }
 
 func isNumber(s string) bool {
