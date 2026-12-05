@@ -579,14 +579,15 @@ func TestKnownUsersInsideLongerNames(t *testing.T) {
 	ctx := context.Background()
 	s := scrambleService(t)
 	a := &answerer{reply: func(string) string { return "{}" }}
-	users := []string{"jdoe", "jdoe.admin", "Bob", "root"}
-	text := "login jdoe.admins then JDOE and jdoe.admin, xbob not bob? root ok"
+	users := []string{"jdoe", "jdoe.admin", "Bob", "root", "Émile.Ñúñez"}
+	text := "login jdoe.admins then JDOE and jdoe.admin, xbob not bob? root ok; ÉMILE.ÑÚÑEZ and émile.ñúñez signed in, xémile.ñúñez not"
 	if _, err := s.newStableMasker(a, Masking{IP: "none", Users: true}).chat(WithUsers(ctx, users), []map[string]string{{"role": "user", "content": text}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	sent := a.sent[0]
 	low := strings.ToLower(sent)
-	if strings.Contains(low, "jdoe") || strings.Contains(sent, " bob?") || !strings.Contains(sent, "xbob") || !strings.Contains(sent, "root ok") {
+	if strings.Contains(low, "jdoe") || strings.Contains(sent, " bob?") || !strings.Contains(sent, "xbob") || !strings.Contains(sent, "root ok") ||
+		strings.Count(low, "émile") != 1 || !strings.Contains(sent, "xémile.ñúñez not") {
 		t.Errorf("sent %s", sent)
 	}
 }
