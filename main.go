@@ -334,6 +334,7 @@ func run() error {
 	// its settings until the page saves its own.
 	agentSvc := agents.New(repo)
 	aiSvc := ai.NewService(repo, secret.NewBox(secret.KeyPath(*dbPath)), ai.Defaults{OllamaURL: *aiURL, Model: *aiModel}, slog.Default())
+	aiSvc.Runs, aiSvc.Scrambles = repo, repo // the run ledger and the stand-in map
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -354,7 +355,7 @@ func run() error {
 			notifyChat(cctx, a)
 		}()
 	})
-	aiAlertsSvc := aialerts.New(repo, engine, aiSvc, auditLog, slog.Default())
+	aiAlertsSvc := aialerts.New(repo, engine, aiSvc.ForTask(ai.TaskAlerts), auditLog, slog.Default())
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -517,7 +518,7 @@ func run() error {
 	srv := api.NewServer(*addr, api.Deps{
 		DB: db, Repo: repo, Ingest: worker, Search: engine, GeoIP: geoSvc, Enricher: enrichers, Retention: cleaner,
 		Auth: authn, Intel: intelSvc, Syslog: syslogSrv, Router: router, AI: aiSvc, AIAlerts: aiAlertsSvc, Reports: reportSvc, Slack: slackSvc, Teams: teamsSvc, Notify: notifyChat,
-		Backups: backups, Started: started, Version: version(), Updates: updates, AutoUpdate: autoUpdate, Email: emailSvc, Agents: agentSvc, Integrations: integrations.New(emailSvc, slackSvc, teamsSvc, entraSvc, aiSvc, aiAlertsSvc, agentSvc), Entra: entraSvc, Proxies: proxies, LocalAddr: *localAddr, Certs: certMgr, Audit: auditLog, Alerts: alertEngine,
+		Backups: backups, Started: started, Version: version(), Updates: updates, AutoUpdate: autoUpdate, Email: emailSvc, Agents: agentSvc, Integrations: integrations.New(emailSvc, slackSvc, teamsSvc, entraSvc, agentSvc), Entra: entraSvc, Proxies: proxies, LocalAddr: *localAddr, Certs: certMgr, Audit: auditLog, Alerts: alertEngine,
 		SecAudit: secaudit.New(repo, hostname()), SecConfig: secaudit.Config{
 			DBPath: *dbPath, SecretKeyPath: secret.KeyPath(*dbPath), TLSKeyPath: *keyFile, ACMEDir: filepath.Join(filepath.Dir(*dbPath), "acme"),
 			Addr: *addr, LocalAddr: *localAddr, HTTPAddr: *httpAddr, SyslogUDP: *syslogUDP, SyslogTCP: *syslogTCP, SyslogTLS: *syslogTLS,

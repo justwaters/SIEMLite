@@ -27,6 +27,7 @@ type chatter interface {
 type ollama struct {
 	url, model string
 	http       *http.Client
+	thinking   string // a worker's level; anything but off asks the model to think
 }
 
 func newOllama(url, model string) *ollama {
@@ -105,11 +106,21 @@ func (o *ollama) chat(ctx context.Context, msgs []map[string]string, schema any)
 		Message struct {
 			Content string `json:"content"`
 		} `json:"message"`
+		PromptEvalCount int64 `json:"prompt_eval_count"`
+		EvalCount       int64 `json:"eval_count"`
 	}
-	err := o.call(ctx, http.MethodPost, "/api/chat", map[string]any{
+	body := map[string]any{
 		"model": o.model, "messages": msgs, "stream": false, "format": schema,
 		"options": map[string]any{"temperature": 0.1},
-	}, &out)
+	}
+	if o.thinking != "" && o.thinking != "off" {
+		body["think"] = true
+	}
+	err := o.call(ctx, http.MethodPost, "/api/chat", body, &out)
+	if err == nil {
+		free := 0.0 // a model on this server costs nothing
+		reportUsage(ctx, out.PromptEvalCount, out.EvalCount, &free)
+	}
 	return out.Message.Content, err
 }
 
@@ -241,7 +252,8 @@ const DefaultOpenRouter = "https://openrouter.ai/api/v1"
 type openRouter struct {
 	base, key, model string
 	http             *http.Client
-	allowFree        bool // a ":free" model may go to companies that keep what is sent
+	allowFree        bool   // a ":free" model may go to companies that keep what is sent
+	thinking         string // a worker's level
 }
 
 // dataCollection is what OpenRouter is told about companies that keep or train on what they are sent.
@@ -259,16 +271,24 @@ func (o *openRouter) chat(ctx context.Context, msgs []map[string]string, schema 
 				Content string `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
+		Usage *openAIUsage `json:"usage"`
 	}
-	err := o.call(ctx, http.MethodPost, "/chat/completions", map[string]any{
+	body := map[string]any{
 		"model": o.model, "messages": msgs, "temperature": 0.1,
 		"response_format": map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "parser", "schema": schema}},
 		// Only providers that honour the JSON shape, and none that keep what is sent.
 		"provider": map[string]any{"require_parameters": true, "data_collection": o.dataCollection()},
-	}, &out)
+		// The answer says what it used and cost.
+		"usage": map[string]any{"include": true},
+	}
+	if o.thinking != "" && o.thinking != "off" {
+		body["reasoning"] = map[string]any{"effort": o.thinking}
+	}
+	err := o.call(ctx, http.MethodPost, "/chat/completions", body, &out)
 	if err != nil {
 		return "", err
 	}
+	out.Usage.report(ctx)
 	if len(out.Choices) == 0 {
 		return "", errors.New("OpenRouter returned no answer")
 	}

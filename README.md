@@ -199,7 +199,8 @@ usually within seconds, then who issued it and until when. Or set it from the st
 - **Sources** (admins): add sources (each gets an access token and ready-to-paste code), see when each source last sent logs, choose how each source's lines are read (Automatic, None or a parser), add logs by hand, and enable, disable or delete a token (Manage).
 - **Parsers** (admins): build, upload, export and edit parsers.
 - **Reports** (admins): a summary of a period (events, threats, alerts) that you preview on the page, download as a PDF, or schedule to be emailed. See [Reports](#reports).
-- **Integrations** (admins): connect SIEMLite to other services. Each integration is a card you set up and then turn on or off: email, Slack, Microsoft Teams, sign-in with Microsoft Entra ID, AI Parsers, AI Alerts and AI agents (MCP).
+- **Agents** (admins): the models that do work for SIEMLite (workers), the tasks they do (parser drafting, alert suggestions, explaining alerts), and budgets and scrambling. See [Agents](#agents).
+- **Integrations** (admins): connect SIEMLite to other services. Each integration is a card you set up and then turn on or off: email, Slack, Microsoft Teams, sign-in with Microsoft Entra ID, and Agent access (MCP).
 - **System** (admins): the version and whether a newer release is out (with an update button), the HTTPS certificate (self-signed or Let's Encrypt), how long events are kept, database size and uptime, and backups: create, schedule, download, upload, restore and delete.
 - **Security audit** (admins): checks SIEMLite's setup and the server it runs on, and tracks each finding until it is fixed. See [Security audit](#security-audit).
 - **Account** (everyone; select your name at the bottom of the sidebar): your role and what it lets you see, the theme (System, Light
@@ -357,8 +358,16 @@ structured data) is not kept: if you need it, give that source a custom parser.
 | `GET`/`DELETE /api/v1/backups/{name}`, `POST /api/v1/backups/{name}/restore` | admin | Download or delete a backup; restore it (SIEMLite restarts). |
 | `GET`/`PUT /api/v1/intel/feeds`, `POST .../intel/feeds/refresh` | admin | The [threat feeds](#threat-intel) on offer with their state, choosing them (`{"feeds": ["feodo", "ipsum3"]}`), and a download now (`202`). |
 | `GET`/`POST /api/v1/intel/friendly`, `PATCH`/`DELETE .../friendly/{id}`, `POST`/`DELETE .../friendly/{id}/entries` | admin | The friendly address lists: list them with their entries, create (`{"name", "description"}`), rename, delete, add addresses and ranges as text (`{"values": "203.0.113.7, 198.51.100.0/24", "note"}`; anything unreadable refuses the whole request) and remove one (`?value=`). |
-| `GET`/`PUT /api/v1/integrations/aialerts`, `POST .../aialerts/run`, `GET .../aialerts/proposals?status=pending`, `POST .../aialerts/proposals/{id}/accept` and `.../dismiss` | admin | The [AI Alerts](#ai-alerts) settings (`{"interval_hours": 1/6/24, "lookback_hours": 1/6/24/168}`; on and off is `POST /api/v1/integrations/aialerts/enabled`) with the last look's result, a look now (`202`, it runs in the background), the proposed rules, and accepting (makes the rule, switched on) or dismissing one. |
-| `GET`/`PUT /api/v1/integrations/ai`, `POST /api/v1/integrations/ai/test`, `GET /api/v1/integrations/ai/cloud-models` | admin | The [AI Parsers](#ai-parsers) settings (`{"provider": "local"/"openrouter"/"anthropic"/"google"/"openai"/"nvidia", "ollama_url", "local_model", "cloud_model", "send_addresses", "api_key", "key_for"}`; `api_key` is write-only and is for the service `key_for` (or `provider`): leaving it out keeps the saved one and `""` removes it; `openrouter_key` from v0.19 still works), with this server's hardware, the recommended model and the download's progress; a connection test (the same fields); and a service's models with the ones recommended (`GET ?provider=` uses the saved key, `POST {"provider", "api_key"}` the one given). |
+| `GET /api/v1/agents` | admin | The [Agents](#agents) page: workers (with readiness, the tasks they do and this month's use), tasks (worker, on or off, state such as `ready` or `paused` with the reason), masking, budgets with what is used this period, prices, how many values have stand-ins, the services' settings (Ollama, hardware, catalog, which keys are saved) and Alert suggestions' schedule and last look. |
+| `POST /api/v1/agents/workers`, `PUT`/`DELETE .../workers/{id}`, `POST .../workers/test` | admin | Add, change or remove a worker (`{"name", "provider": "local"/"openrouter"/"anthropic"/"google"/"openai"/"nvidia", "model", "thinking": "off"/"low"/"medium"/"high", "scramble"}`); a first worker takes every task that has none, and a removed one leaves its tasks without one. Test a worker's settings without saving (`{"provider", "model", "api_key"}`, the key optional). |
+| `PUT /api/v1/agents/providers`, `PUT /api/v1/agents/keys/{provider}` | admin | The services' settings (`{"ollama_url", "allow_free_models"}`); save a cloud service's API key (`{"api_key"}`, write-only; `""` removes it, refused while a worker uses the service). |
+| `PUT /api/v1/agents/tasks/{task}` | admin | Give a task (`parser`, `alerts`, `explain`) a worker (`0` for none) and turn it on or off (`{"worker", "enabled"}`); for `alerts` also `interval_hours` (1/6/24) and `lookback_hours` (1/6/24/168). |
+| `GET /api/v1/agents/runs?task=&limit=` | admin | Recent runs, newest first: task, worker, model, status (`ok`, `error`, `refused`), items, tokens, cost (`cost_known` false when not priced), message and who asked. |
+| `PUT /api/v1/agents/masking`, `POST /api/v1/agents/masking/reset` | admin | What scrambling replaces (`{"ip": "none"/"subnet"/"full", "address", "users", "domains"}`); forget every stand-in. |
+| `PUT /api/v1/agents/budgets`, `PUT /api/v1/agents/prices` | admin | Replace the budgets (`{"budgets": [{"scope": "worker"/"task", "target": "<worker id or task>", "unit": "usd"/"tokens", "amount", "period": "day"/"week"/"month", "per_run"}]}`, one per worker or task) and the price list (`{"prices": [{"model", "input", "output"}]}`, dollars per million tokens). |
+| `GET .../integrations/aialerts/proposals?status=pending`, `POST .../proposals/{id}/accept` and `.../dismiss`, `POST .../aialerts/run` | admin | Alert suggestions' proposed rules, accepting (makes the rule, switched on) or dismissing one, and a look now (`202`, in the background). `GET`/`PUT /api/v1/integrations/aialerts` still read and set its schedule. |
+| `GET`/`PUT /api/v1/integrations/ai`, `POST .../ai/test`, `GET`/`POST .../ai/cloud-models` | admin | The AI Parsers settings from before the Agents page, kept for a release: `PUT` sets the parser-drafting task's worker (made, as Default, if there's none) and the service settings as before. A service's models with the ones recommended (`GET ?provider=` uses the saved key, `POST {"provider", "api_key"}` the one given). |
+| `POST /api/v1/alerts/{id}/explain` | any user who can see alerts | Ask the [alert explainer](#tasks) about an alert; answers and keeps `{"summary", "why", "check_first", "model", "by", "at"}` (`GET /api/v1/alerts/{id}` includes it as `explanation`). `404` with no worker, `409` when a budget pauses it. |
 | `POST /api/v1/parsers/test`, `POST /api/v1/parsers/draft`, `POST /api/v1/parsers/suggest` | admin | Run a parser over `{"definition", "lines"}`; draft a parser with no AI model from `{"text"}` (pasted text; pretty-printed JSON is split into objects) or `{"lines"}`, answering the definition, how many samples it reads, and the samples as lines; ask the AI model for a parser for `{"lines"}`. |
 | `POST /api/v1/login`, `POST /api/v1/logout`, `GET /api/v1/me` | | Browser sign-in, sign-out and current session (`/me` includes `auth_provider`: `local` or `entra`, and `display_name` for a Microsoft account). A password sign-in refused by a [sign-in restriction](#sign-in-restrictions) gets `403`. |
 | `GET`/`PUT /api/v1/system/retention` | admin | How long events are kept: `{"days"}` (1 to 3650). The answer also gives the default, whether the page has set it, and the late-ingestion thresholds; shortening it deletes the events now too old, at once. |
@@ -410,7 +419,7 @@ outcome or status field decides it, by keywords: `breach`, `attack` and `malware
 `password`, `role`, `permission`, `reject`, `lock`, `block` and `alert` medium; `error`, `fail` and `invalid` low; the rest
 informational. A value with several keywords gets the most severe one's level. For HTTP status codes, 5xx is medium and 4xx
 low. When you choose a severity from a field's value, **Reset** next to **Add rule** puts these keyword rules back. Free text gets a pattern that matches every sample. Check the
-preview and the field mapping, adjust anything, and save. With [AI Parsers](#ai-parsers) on, **Suggest with AI** starts from
+preview and the field mapping, adjust anything, and save. With [Parser drafting](#tasks) given a worker, **Suggest with AI** starts from
 the same draft and asks the model to improve it.
 
 JSON can be pasted as it comes: pretty-printed objects, or an array of them, become one object per line.
@@ -427,67 +436,6 @@ JSON can be pasted as it comes: pretty-printed objects, or an array of them, bec
 - **Templates** for web server access logs, JSON application logs and key=value firewall logs.
 - **Upload and export** parsers as small JSON files to share them or keep them in version control.
 - A line that doesn't match its source's parser is still stored, parsed as Automatic would, with a `parse_error` field.
-
-### AI Parsers
-
-With the **AI Parsers** integration on, the parser editor gets a **Suggest a parser** button. SIEMLite removes syslog
-headers and recognises JSON and key=value lines itself, drafts a pattern that matches every sample line, and asks the
-model to name the fields and pick severity and category. It keeps the model's answer only when it still reads every
-sample line.
-
-Set it up on the **Integrations** page, choosing where the model runs:
-
-- **On this server**, with [Ollama](https://ollama.com). Nothing leaves your network. Choose a model size: the card shows
-  this server's CPU cores and memory, recommends the largest model that will answer in reasonable time on them, and marks
-  models that are too big. The chosen model downloads in the background (1 to 9 GB, once), with its progress on the card.
-  With Docker, start Ollama by adding `ai` to `COMPOSE_PROFILES` in `.env` and running `docker compose up -d`; its address is
-  `http://ollama:11434`. Without Docker, run Ollama yourself (`http://localhost:11434`). On a CPU, the medium model
-  (`qwen2.5-coder:3b`) takes about 10-40 seconds per suggestion. Any Ollama model that can answer in a JSON shape can be used.
-- **In the cloud**, with your API key for one of these services:
-  - [OpenRouter](https://openrouter.ai) (keys at [openrouter.ai/keys](https://openrouter.ai/keys)): hundreds of models from many
-    companies, with prices shown. SIEMLite asks OpenRouter to use only companies that don't keep or train on what they're sent. Free models usually run only on companies that do, so
-    they are refused; turn on **Allow free models** (off by default) to use a free model (an ID ending `:free`) anyway. It
-    applies to free models only, and the lines are still masked unless you turn that off.
-  - [Anthropic](https://www.anthropic.com) (keys at [console.anthropic.com](https://console.anthropic.com/settings/keys)): Claude.
-  - [Google Gemini](https://ai.google.dev) (keys at [aistudio.google.com](https://aistudio.google.com/apikey)). With a free key,
-    Google may use what is sent to improve its products; a key on a paid (billing) project doesn't.
-  - [OpenAI](https://platform.openai.com) (keys at [platform.openai.com](https://platform.openai.com/api-keys)).
-  - [NVIDIA](https://build.nvidia.com) (keys at [build.nvidia.com](https://build.nvidia.com/settings/api-keys)): NVIDIA's hosted
-    open models, such as Llama and Nemotron.
-
-  Choose the service and a model: the card reads the service's own model list with your key and recommends small, fast and
-  inexpensive ones. Each service keeps its own key and model, so you can switch between them without entering them again.
-  The sample lines you ask about are sent to the service, so:
-  - IP, email and MAC addresses and host names are replaced before sending (on unless you turn it off). Every dotted name
-    counts as a host name, including file and field names such as `index.html` or `actor.ip`, so nothing slips through on an
-    unusual domain; this can make field mapping for JSON with dotted field names less precise. The stand-ins keep the lines'
-    shape, and the answer is changed back, so the parser fits the real lines. Other text, such as user names, is sent as written.
-  - Before anything is sent, SIEMLite checks the exact text: if an address, or part of one, is still there, nothing is sent
-    and you are asked to remove it from the samples or use a model on this server.
-  - The keys are encrypted like the [email](#email) password and never shown again.
-
-Turning the integration off hides the button; its settings are kept. Asking for a suggestion is recorded in the
-[audit log](#audit-log) (`parser.suggest`), and so are changes to the settings (`system.ai.save`). Before v0.19 this was
-set with `SIEMLITE_AI_URL`; that still works, as the starting settings, until the page saves its own.
-
-### AI Alerts
-
-The **AI Alerts** integration suggests alert rules. Every so often (every hour, 6 hours or day, as you choose) it gives a model a
-summary of the logs from the last hour, 6 hours, day or week, together with the rules you already have, and asks what is worth
-catching that they don't. The summary is counts (by severity, program, host, user and address) and the commonest kinds of message
-with one example each; SIEMLite's own audit events are left out. The model's answers are kept only if they hold up: the search
-must run, find events in the logs it read, and not repeat an existing or earlier rule, and at most 5 are kept per look.
-
-Proposals wait on the card, with the rule in plain words, why the model suggested it and how many events its search matched.
-**Accept and turn on** makes an ordinary rule (checked like one made by hand, and editable on the Alerts page); **Dismiss** keeps
-it from being proposed again. **Nothing is raised, closed or changed by the model**: a proposal does nothing until a person
-accepts it. Past 25 waiting proposals it stops looking until some are decided.
-
-It uses the model chosen on the **AI Parsers** card, on this server or in the cloud, with the same masking of addresses and
-host names; set that up first, then switch AI Alerts on (it is off until you do). **Look now** runs a look at once. Every look is
-recorded in the audit log: which model, how many events, how many rules it proposed, and whether a summary left this server.
-Log lines are written by whatever sent them, so the prompt tells the model to treat the summary as data and never follow
-anything written in it; since a person reviews each proposal, the worst a planted line can do is suggest a rule.
 
 ## GeoIP and ASN
 
@@ -719,11 +667,130 @@ View events shows that user's events with any of the keywords.
 - Expect false positives from noisy accounts (service accounts that fail all day); choose a higher number, a shorter
   window, or a keyword that is more specific. Older events that arrive late count by when they happened.
 
-## AI agents (MCP)
+## Agents
+
+The **Agents** page (admins) is where models do work for SIEMLite. It has three tabs:
+
+- **Workers**: the models.
+- **Tasks**: the work they are given.
+- **Config**: budgets, prices and scrambling.
+
+Outside AI agents that connect to SIEMLite (Claude Code and others) are set up separately, under [Agent access (MCP)](#agent-access-mcp).
+
+### Workers
+
+A worker is a model with its settings: a name, where it runs, which model, how hard it thinks, and whether what it's sent is
+scrambled first. Add as many as you like, for example a fast cheap one for routine tasks and a stronger one for explanations.
+
+- **On this server**, with [Ollama](https://ollama.com). Nothing leaves your network. The dialog shows this server's CPU
+  cores and memory and suggests a model size. A model Ollama doesn't have downloads in the background after you save
+  (1 to 9 GB, once), with its progress on the worker. With Docker, start Ollama by adding `ai` to `COMPOSE_PROFILES` in
+  `.env` and running `docker compose up -d`; its address is `http://ollama:11434`. Without Docker, run Ollama yourself
+  (`http://localhost:11434`). The address is under **Services** on the Workers tab. On a CPU, the medium model
+  (`qwen2.5-coder:3b`) takes about 10-40 seconds per answer. Any Ollama model that can answer in a JSON shape can be used.
+- **In the cloud**, with your API key for one of these services. A key belongs to the service, so every worker on it
+  shares one; it is encrypted like the [email](#email) password and never shown again.
+  - [OpenRouter](https://openrouter.ai) (keys at [openrouter.ai/keys](https://openrouter.ai/keys)): hundreds of models from many
+    companies, with prices. SIEMLite asks OpenRouter to use only companies that don't keep or train on what they're sent. Free
+    models usually run only on companies that do, so they are refused unless you turn on **Allow free OpenRouter models**
+    under Services (off by default; it applies to free models only).
+  - [Anthropic](https://www.anthropic.com) (keys at [console.anthropic.com](https://console.anthropic.com/settings/keys)): Claude.
+  - [Google Gemini](https://ai.google.dev) (keys at [aistudio.google.com](https://aistudio.google.com/apikey)). With a free key,
+    Google may use what is sent to improve its products; a key on a paid (billing) project doesn't.
+  - [OpenAI](https://platform.openai.com) (keys at [platform.openai.com](https://platform.openai.com/api-keys)).
+  - [NVIDIA](https://build.nvidia.com) (keys at [build.nvidia.com](https://build.nvidia.com/settings/api-keys)): hosted open models.
+
+  The dialog reads the service's model list with your key and suggests small, fast, inexpensive models. **Test** checks the
+  key and model without saving.
+- **Thinking**: Off (the model's default), Low, Medium or High. It is passed to the service in its own form, as reasoning
+  effort for OpenRouter and OpenAI, a thinking budget for Anthropic and Gemini, and `think` for Ollama. More thinking can
+  give better answers, more slowly and for more tokens. A model that can't think may refuse, which **Test** shows.
+- **Scrambling** (each worker has its own switch; on by default for the cloud, off for this server): what it's sent is
+  scrambled as set under [Masking](#masking) before it leaves, and the answer is changed back.
+
+Upgrading from a version before the Agents page turns the AI Parsers settings into a worker called **Default** that does
+every task, scrambled as before (cloud models only). The `-ai-url` and `-ai-model` flags still give the starting worker
+until settings are saved.
+
+### Tasks
+
+Each task is done by the worker you assign, and can be turned off. A task shows whether it's ready, waiting for its worker's
+model to download, has no worker, or is paused by a budget. **Recent runs** lists each time a worker did a task: what it
+handled, the tokens it used, its cost, who asked, and how it ended. Each run is recorded with its task and worker, and the
+Budget section uses those records.
+
+- **Parser drafting** adds **Suggest with AI** to the parser editor. SIEMLite removes syslog headers and recognises JSON and
+  key=value lines itself, drafts a pattern that matches every sample line, and asks the model to name the fields and pick
+  severity and category. It keeps the model's answer only when it still reads every sample line. Asking is recorded in the
+  [audit log](#audit-log) (`parser.suggest`).
+- **Alert suggestions** proposes alert rules. Every so often (every hour, 6 hours or day) it gives the model a summary of
+  the logs from the last hour, 6 hours, day or week, with the rules you already have, and asks what is worth catching that
+  they don't. The summary is counts (by severity, program, host, user and address) and the commonest kinds of message with
+  one example each; SIEMLite's own audit events are left out. An answer is kept only if its search runs, finds events in the
+  logs it read, and doesn't repeat an existing or earlier rule; at most 5 are kept per look. Proposals wait on the task with
+  the rule in plain words, why it was suggested and how many events it matched. **Accept and turn on** makes an ordinary rule;
+  **Dismiss** keeps it from being proposed again. **Nothing is raised, closed or changed by the model.** Past 25 waiting
+  proposals it stops looking until some are decided. **Look now** runs a look at once, and every look is in the audit log.
+- **Alert explainer** adds **Explain this alert** to an alert's popup, for anyone who can work on alerts. The worker is shown
+  the alert, its rule and up to 20 of its newest events (the same ones **View events** finds). It writes what happened, why
+  the rule fired and what to check first. The explanation is kept with the alert and shown to everyone who opens it, with the
+  model, who asked and when; **Explain again** replaces it. It never changes the alert. Asking is in the audit log
+  (`alert.explain`).
+
+Log lines are written by whatever sent them, so every prompt tells the model to treat them as data and never follow
+anything written in them. The model only proposes or explains, and a person decides.
+
+### Budget
+
+A budget limits what a worker (all its tasks) or a task may use in a day, a week (from Monday) or a month, in dollars or
+tokens, with an optional cap per run. It is SIEMLite's own count, not the provider's bill.
+
+- **At 80%** it warns in the audit log, once a period.
+- **When it runs out**, the audit log and chat ([Slack or Teams](#slack-and-microsoft-teams), if set up) are told. A worker's
+  budget pauses every task it does; a task's budget pauses just that task. A paused task says so on the page and in its
+  answer (`409`), and resumes when the period resets or the budget is raised.
+- **A per-run cap** stops a run between its calls to the model once it has used that much, so one run can't use a
+  month's budget. A call in progress can overshoot a little.
+- **The table** shows what has been used this period and, at the period's rate so far, the day it would run out.
+
+OpenRouter reports what each answer cost. Models on this server cost nothing. For other services, enter the model's price
+(dollars per million input and output tokens) under **Prices**; a run of a model with no price counts in tokens only, and
+the table says how many such runs a dollar budget left out.
+
+### Masking
+
+What scrambling replaces, for every worker that scrambles:
+
+- **IP addresses**: **None**, **Keep subnet** or **Full**.
+  - **Full** gives each address its own stand-in, from `240.0.0.0/4` or `2001:db8:5c::/48`.
+  - **Keep subnet** gives each `/24` (or `/64`) one stand-in network and keeps the host part. The model can tell which
+    addresses share a subnet, which shows the network's layout but not its real numbers.
+  - The model can't recognise a stand-in, so it is told what SIEMLite knows about each one: inside or outside the
+    network, country, network (AS number and name), and any threat list it is on.
+- **Email and MAC addresses**: On or Off.
+- **User names**: On or Off. User names are found by the usual patterns (`user=…`, `"user_name":"…"`, `for alice from`)
+  and from the events a task sends. A name elsewhere in free text can be missed. Common system accounts such as `root`
+  stay as they are.
+- **Host and domain names**: On or Off. Every dotted name counts, including file and field names such as `index.html`,
+  so nothing slips through on an unusual domain.
+
+A real value always gets **the same stand-in**, across workers, tasks and time, so a model can tell that an address it saw
+last week is back. The map is kept in the database, with the real values encrypted and looked up by a keyed hash. The
+provider can also see that a stand-in keeps appearing, though never what it really stands for. **Reset scrambling**
+forgets the map, so every value gets a new stand-in.
+
+Answers are changed back before they are shown or used. In Keep subnet mode, an address the model writes in a stand-in
+network maps back to the same host in the real one. A stand-in the model made up is shown as `[unknown stand-in …]`
+rather than passed on as if it were real.
+
+Before anything is sent, SIEMLite checks the exact text. If an address of a kind being scrambled, or part of one, is still
+there, nothing is sent.
+
+## Agent access (MCP)
 
 AI agents can connect to SIEMLite through the [Model Context Protocol](https://modelcontextprotocol.io): the endpoint is
 `POST https://<your SIEMLite>/mcp` (streamable HTTP, JSON answers), and any MCP client can use it. Turn it on and make tokens on
-the **Integrations** page under **AI agents (MCP)**. Each token has a name and a level, is shown once, can have its level changed later (admins only; the agent uses the new level on its
+the **Integrations** page under **Agent access (MCP)**. Each token has a name and a level, is shown once, can have its level changed later (admins only; the agent uses the new level on its
 next request, and the change is in the audit log), and can be removed at any
 time (the agent using it is refused straight away). The switch on the card keeps all agents out while leaving the tokens in place.
 
@@ -1158,8 +1225,8 @@ by spaces.
 | `-geoip-asn` | | Your own MaxMind or DB-IP ASN `.mmdb`; optional, as above |
 | `-intel-feed` | | Threat intel feed as `name=https://url`; repeat for several |
 | `-intel-refresh` | `6h` | How often to re-download feeds |
-| `-ai-url` | | Ollama server for [AI Parsers](#ai-parsers), e.g. `http://ollama:11434`: turns it on with this server until the Integrations page saves its own settings |
-| `-ai-model` | `qwen2.5-coder:3b` | Ollama model for AI Parsers, with `-ai-url` |
+| `-ai-url` | | Ollama server for the starting [worker](#workers), e.g. `http://ollama:11434`: a worker on this server does every task until the Agents page saves its own settings |
+| `-ai-model` | `qwen2.5-coder:3b` | Ollama model for that worker, with `-ai-url` |
 | `-backup-dir` | `<db dir>/backups` | Folder for database backups |
 | `-update-check` | `true` | Check GitHub for new releases and offer updates on the System page |
 

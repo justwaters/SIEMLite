@@ -187,6 +187,20 @@ func sendWithTemperature(ctx context.Context, client *http.Client, service, mode
 type openAICompat struct {
 	service, base, key, model string
 	http                      *http.Client
+	thinking                  string
+}
+
+// openAIUsage is the usage an OpenAI-style answer reports (OpenRouter adds the cost).
+type openAIUsage struct {
+	PromptTokens     int64    `json:"prompt_tokens"`
+	CompletionTokens int64    `json:"completion_tokens"`
+	Cost             *float64 `json:"cost"`
+}
+
+func (u *openAIUsage) report(ctx context.Context) {
+	if u != nil {
+		reportUsage(ctx, u.PromptTokens, u.CompletionTokens, u.Cost)
+	}
 }
 
 // chat asks for the JSON shape; a model that won't take a schema is asked
@@ -204,6 +218,9 @@ func (o *openAICompat) chat(ctx context.Context, msgs []map[string]string, schem
 			if withTemp {
 				body["temperature"] = requestTemperature
 			}
+			if o.thinking != "" && o.thinking != "off" {
+				body["reasoning_effort"] = o.thinking
+			}
 			if f != nil {
 				body["response_format"] = f
 			}
@@ -215,6 +232,7 @@ func (o *openAICompat) chat(ctx context.Context, msgs []map[string]string, schem
 					Content string `json:"content"`
 				} `json:"message"`
 			} `json:"choices"`
+			Usage *openAIUsage `json:"usage"`
 		}
 		err := sendWithTemperature(ctx, o.http, o.service, o.model, http.MethodPost, o.base+"/chat/completions", map[string]string{"Authorization": "Bearer " + o.key}, build, &out)
 		var se *serviceError
@@ -225,6 +243,7 @@ func (o *openAICompat) chat(ctx context.Context, msgs []map[string]string, schem
 		if err != nil {
 			return "", err
 		}
+		out.Usage.report(ctx)
 		if len(out.Choices) == 0 {
 			return "", fmt.Errorf("%s returned no answer", o.service)
 		}
@@ -238,6 +257,7 @@ func (o *openAICompat) chat(ctx context.Context, msgs []map[string]string, schem
 type anthropic struct {
 	base, key, model string
 	http             *http.Client
+	thinking         string
 }
 
 func (a *anthropic) headers() map[string]string {
@@ -256,12 +276,21 @@ func (a *anthropic) chat(ctx context.Context, msgs []map[string]string, schema a
 		}
 		conv = append(conv, map[string]string{"role": m["role"], "content": m["content"]})
 	}
+	budget := thinkingBudget(a.thinking)
 	build := func(withTemp bool) any {
 		body := map[string]any{
 			"model": a.model, "max_tokens": 4096, "messages": conv,
 			"system":      strings.Join(system, "\n\n"),
 			"tools":       []map[string]any{{"name": "parser", "description": "The answer, as a parser definition.", "input_schema": schema}},
 			"tool_choice": map[string]any{"type": "tool", "name": "parser"},
+		}
+		if budget > 0 {
+			// Thinking can't be combined with a required tool or a set temperature: the
+			// tool is offered and the prompt asks for it.
+			body["thinking"] = map[string]any{"type": "enabled", "budget_tokens": budget}
+			body["max_tokens"] = budget + 4096
+			body["tool_choice"] = map[string]any{"type": "auto"}
+			return body
 		}
 		if withTemp {
 			body["temperature"] = requestTemperature
@@ -274,10 +303,15 @@ func (a *anthropic) chat(ctx context.Context, msgs []map[string]string, schema a
 			Text  string          `json:"text"`
 			Input json.RawMessage `json:"input"`
 		} `json:"content"`
+		Usage struct {
+			InputTokens  int64 `json:"input_tokens"`
+			OutputTokens int64 `json:"output_tokens"`
+		} `json:"usage"`
 	}
 	if err := sendWithTemperature(ctx, a.http, "Anthropic", a.model, http.MethodPost, a.base+"/messages", a.headers(), build, &out); err != nil {
 		return "", err
 	}
+	reportUsage(ctx, out.Usage.InputTokens, out.Usage.OutputTokens, nil)
 	for _, c := range out.Content {
 		if c.Type == "tool_use" && len(c.Input) > 0 {
 			return string(c.Input), nil
@@ -296,6 +330,7 @@ func (a *anthropic) chat(ctx context.Context, msgs []map[string]string, schema a
 type gemini struct {
 	base, key, model string
 	http             *http.Client
+	thinking         string
 }
 
 func (g *gemini) chat(ctx context.Context, msgs []map[string]string, schema any) (string, error) {
@@ -320,6 +355,9 @@ func (g *gemini) chat(ctx context.Context, msgs []map[string]string, schema any)
 			if withSchema {
 				config["responseJsonSchema"] = schema
 			}
+			if b := thinkingBudget(g.thinking); b > 0 {
+				config["thinkingConfig"] = map[string]any{"thinkingBudget": b}
+			}
 			body := map[string]any{"contents": contents, "generationConfig": config}
 			if len(system) > 0 {
 				body["systemInstruction"] = map[string]any{"parts": []map[string]string{{"text": strings.Join(system, "\n\n")}}}
@@ -334,6 +372,11 @@ func (g *gemini) chat(ctx context.Context, msgs []map[string]string, schema any)
 					} `json:"parts"`
 				} `json:"content"`
 			} `json:"candidates"`
+			UsageMetadata struct {
+				Prompt     int64 `json:"promptTokenCount"`
+				Candidates int64 `json:"candidatesTokenCount"`
+				Thoughts   int64 `json:"thoughtsTokenCount"`
+			} `json:"usageMetadata"`
 		}
 		err := sendWithTemperature(ctx, g.http, "Google Gemini", g.model, http.MethodPost, g.base+"/models/"+url.PathEscape(g.model)+":generateContent",
 			map[string]string{"x-goog-api-key": g.key}, build, &out)
@@ -344,6 +387,7 @@ func (g *gemini) chat(ctx context.Context, msgs []map[string]string, schema any)
 		if err != nil {
 			return "", err
 		}
+		reportUsage(ctx, out.UsageMetadata.Prompt, out.UsageMetadata.Candidates+out.UsageMetadata.Thoughts, nil)
 		var b strings.Builder
 		for _, c := range out.Candidates {
 			for _, p := range c.Content.Parts {

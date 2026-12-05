@@ -4,7 +4,7 @@
 // reads why it was made and accepts it (it becomes an ordinary rule) or
 // dismisses it. The model never raises, closes or edits an alert itself.
 //
-// It uses the model chosen on the AI Parsers card, local or in the cloud, and
+// It uses the worker assigned to Alert suggestions on the Agents page, and
 // the cloud masking that goes with it.
 package aialerts
 
@@ -64,11 +64,16 @@ func (st *stored) defaults() {
 	}
 }
 
-// Model is the model AI Alerts asks: *ai.Service.
+// Model is the model AI Alerts asks: the worker doing Alert suggestions (ai.Service.ForTask).
 type Model interface {
 	Ask(ctx context.Context, system, user string, schema any) (string, error)
 	Info(ctx context.Context) (integrations.Info, error)
 	Using(ctx context.Context) (string, bool)
+}
+
+// runner is a Model that records each look as a run (what it used, for the Agents page and budgets).
+type runner interface {
+	Begin(ctx context.Context, by string) (context.Context, func(items int, msg string, err error), error)
 }
 
 // Service is the integration.
@@ -146,7 +151,7 @@ func (s *Service) Info(ctx context.Context) (integrations.Info, error) {
 	}
 	info := integrations.Info{Configured: m.Configured, Enabled: m.Configured && st.Enabled}
 	if !m.Configured {
-		info.Summary = "Needs a model: set one up under AI Parsers first."
+		info.Summary = "Needs a worker: assign one to Alert suggestions on the Agents page."
 		return info, nil
 	}
 	info.Summary = fmt.Sprintf("Looks at the last %s every %s with %s.", hoursText(st.LookbackHours), hoursText(st.IntervalHours), m.Summary)
@@ -164,7 +169,7 @@ func (s *Service) SetEnabled(ctx context.Context, on bool) error {
 			return err
 		}
 		if !m.Configured {
-			return integrations.InputError("Set up a model under AI Parsers first; AI Alerts uses it.")
+			return integrations.InputError("Assign a worker to Alert suggestions on the Agents page first.")
 		}
 	}
 	_, err := s.update(ctx, func(st *stored) { st.Enabled = on })
@@ -270,7 +275,7 @@ func (s *Service) RunNow(ctx context.Context) error {
 		return err
 	}
 	if !m.Configured {
-		return integrations.InputError("Set up a model under AI Parsers first; AI Alerts uses it.")
+		return integrations.InputError("Assign a worker to Alert suggestions on the Agents page first.")
 	}
 	return s.start(true)
 }
@@ -303,7 +308,23 @@ func (s *Service) look(ctx context.Context, manual bool) {
 		return
 	}
 	began := time.Now()
-	out, err := s.propose(ctx, st.Settings)
+	var out outcome
+	finish := func(int, string, error) {}
+	rctx := ctx
+	if r, ok := s.model.(runner); ok {
+		by := "the schedule"
+		if manual {
+			by = "Look now"
+		}
+		rctx, finish, err = r.Begin(ctx, by)
+		if err != nil {
+			rctx, finish = ctx, func(int, string, error) {}
+		}
+	}
+	if err == nil {
+		out, err = s.propose(rctx, st.Settings)
+		finish(out.Proposed, out.Message, err)
+	}
 	n, events, msg := out.Proposed, out.Events, out.Message
 	notReady := errors.Is(err, ai.ErrNotReady)
 	_, _ = s.update(ctx, func(c *stored) {
@@ -346,7 +367,7 @@ func errorText(err error) string {
 	case errors.Is(err, ai.ErrNotReady):
 		return "The model isn't ready yet; it will be asked again shortly."
 	case errors.Is(err, ai.ErrOff):
-		return "No model is set up under AI Parsers."
+		return "No worker is assigned to Alert suggestions."
 	case errors.Is(err, context.DeadlineExceeded):
 		return "The model took too long to answer."
 	}

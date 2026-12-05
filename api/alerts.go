@@ -63,7 +63,12 @@ func (s *Server) handleGetAlert(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "get alert", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"alert": a, "actions": acts})
+	ex, err := s.deps.Repo.GetAlertExplanation(r.Context(), id)
+	if err != nil {
+		s.internal(w, "get the alert's explanation", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"alert": a, "actions": acts, "explanation": explanationOut(ex)})
 }
 
 // closeNoteProblem is the message for a close that has no usable note.

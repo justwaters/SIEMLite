@@ -148,6 +148,16 @@ func NewServer(addr string, deps Deps) *Server {
 		deps.Logger = slog.Default()
 	}
 	s := &Server{deps: deps}
+	if deps.AI != nil {
+		// A model that sees addresses only as stand-ins is told what is known about them,
+		// and budget warnings go to the audit log and chat.
+		if deps.AI.Facts == nil {
+			deps.AI.Facts = s.ipFacts
+		}
+		if deps.AI.OnBudget == nil {
+			deps.AI.OnBudget = s.budgetNotice
+		}
+	}
 	s.mcp = s.mcpServer()
 	s.http = &http.Server{
 		Addr:              addr,
@@ -217,6 +227,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/v1/alerts", a.Require(auth.PermSearch, http.HandlerFunc(s.handleCreateAlert)))
 	mux.Handle("GET /api/v1/alerts/{id}", a.Require(auth.PermSearch, http.HandlerFunc(s.handleGetAlert)))
 	mux.Handle("PATCH /api/v1/alerts/{id}", a.Require(auth.PermSearch, http.HandlerFunc(s.handleSetAlertStatus)))
+	mux.Handle("POST /api/v1/alerts/{id}/explain", a.Require(auth.PermSearch, http.HandlerFunc(s.handleExplainAlert)))
 	mux.Handle("GET /api/v1/rules", a.Require(auth.PermSearch, http.HandlerFunc(s.handleListRules)))
 	admin("POST /api/v1/rules", s.handleSaveRule)
 	admin("PUT /api/v1/rules/{id}", s.handleSaveRule)
@@ -291,6 +302,19 @@ func (s *Server) Handler() http.Handler {
 	admin("GET /api/v1/integrations/aialerts/proposals", s.handleListProposals)
 	admin("POST /api/v1/integrations/aialerts/proposals/{id}/accept", s.handleAcceptProposal)
 	admin("POST /api/v1/integrations/aialerts/proposals/{id}/dismiss", s.handleDismissProposal)
+	admin("GET /api/v1/agents", s.handleGetAgents)
+	admin("POST /api/v1/agents/workers", s.handleSaveWorker)
+	admin("POST /api/v1/agents/workers/test", s.handleTestWorker)
+	admin("PUT /api/v1/agents/workers/{id}", s.handleSaveWorker)
+	admin("DELETE /api/v1/agents/workers/{id}", s.handleDeleteWorker)
+	admin("PUT /api/v1/agents/providers", s.handleSaveProviders)
+	admin("PUT /api/v1/agents/keys/{provider}", s.handleSaveKey)
+	admin("PUT /api/v1/agents/tasks/{task}", s.handleSaveTask)
+	admin("GET /api/v1/agents/runs", s.handleListRuns)
+	admin("PUT /api/v1/agents/masking", s.handleSaveMasking)
+	admin("POST /api/v1/agents/masking/reset", s.handleResetScramble)
+	admin("PUT /api/v1/agents/budgets", s.handleSaveBudgets)
+	admin("PUT /api/v1/agents/prices", s.handleSavePrices)
 	admin("GET /api/v1/integrations/ai/cloud-models", s.handleCloudModels)
 	admin("POST /api/v1/integrations/ai/cloud-models", s.handleCloudModels)
 	// Where email's settings were before the Integrations page (v0.10).

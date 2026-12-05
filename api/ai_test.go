@@ -51,7 +51,7 @@ func TestAIParsersIntegration(t *testing.T) {
 		t.Fatalf("empty = %d %v", got, v)
 	}
 	var er map[string]string
-	if got := e.call(root, "POST", "/api/v1/parsers/suggest", lines, &er, nil); got != 404 || !strings.Contains(er["error"], "Integrations page") {
+	if got := e.call(root, "POST", "/api/v1/parsers/suggest", lines, &er, nil); got != 404 || !strings.Contains(er["error"], "Agents page") {
 		t.Errorf("suggest before set up = %d %v", got, er)
 	}
 	cloud := map[string]any{"provider": "openrouter", "cloud_model": "~anthropic/claude-haiku-latest"}
@@ -91,9 +91,9 @@ func TestAIParsersIntegration(t *testing.T) {
 	if got := e.call(root, "POST", "/api/v1/parsers/suggest", lines, &sug, nil); got != 200 || sug["matched"] != float64(2) {
 		t.Errorf("suggest = %d %+v", got, sug)
 	}
-	// The switch on the Integrations page turns suggestions off and on.
-	if got := e.call(root, "POST", "/api/v1/integrations/ai/enabled", map[string]bool{"enabled": false}, nil, nil); got != 200 {
-		t.Fatal("switch off")
+	// Parser drafting's switch on the Agents page turns suggestions off and on.
+	if got := e.call(root, "PUT", "/api/v1/agents/tasks/parser", map[string]any{"worker": 1, "enabled": false}, nil, nil); got != 204 {
+		t.Fatalf("switch off = %d", got)
 	}
 	if got := e.call(root, "POST", "/api/v1/parsers/suggest", lines, nil, nil); got != 404 {
 		t.Errorf("suggest when off = %d", got)

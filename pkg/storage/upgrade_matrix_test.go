@@ -21,6 +21,7 @@ import (
 // So v = 0, 1, 2 and 3 all start from the same base schema, which is the
 // oldest shape this code can reproduce.
 var downgrades = map[int][]string{
+	26: {`DROP TABLE alert_explanations`, `DROP TABLE ai_scramble`, `DROP TABLE ai_runs`},
 	25: {`DROP TABLE alert_actions`},
 	24: {`ALTER TABLE alerts DROP COLUMN close_note`},
 	23: {

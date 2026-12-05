@@ -830,11 +830,14 @@ func (s *Server) handleSuggestParser(w http.ResponseWriter, r *http.Request) {
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(suggestParserTimeout))
 	ctx, cancel := context.WithTimeout(r.Context(), suggestParserTimeout)
 	defer cancel()
-	sug, err := s.deps.AI.Suggest(ctx, req.Lines)
+	sug, err := s.deps.AI.SuggestBy(ctx, auth.FromContext(r.Context()).Name, req.Lines)
 	var bad ai.InputError
 	switch {
 	case errors.Is(err, ai.ErrOff):
-		writeError(w, http.StatusNotFound, "AI Parsers is off. An admin can set it up and turn it on on the Integrations page.")
+		writeError(w, http.StatusNotFound, "Parser drafting is off. An admin can give it a worker and turn it on on the Agents page.")
+		return
+	case ai.IsPaused(err):
+		writeError(w, http.StatusConflict, err.Error())
 		return
 	case errors.As(err, &bad):
 		writeError(w, http.StatusBadRequest, err.Error())

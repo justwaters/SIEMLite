@@ -1,6 +1,6 @@
 // Package agents manages AI agent access: the tokens agents use on SIEMLite's
 // MCP endpoint, each with a level that says what it may do, and the switch that
-// turns the endpoint on or off. It is the "AI agents (MCP)" integration.
+// turns the endpoint on or off. It is the "Agent access (MCP)" integration.
 package agents
 
 import (
@@ -65,7 +65,7 @@ func LevelLabel(level string) string {
 }
 
 func (s *Service) ID() string   { return "mcp" }
-func (s *Service) Name() string { return "AI agents (MCP)" }
+func (s *Service) Name() string { return "Agent access (MCP)" }
 func (s *Service) Description() string {
 	return "Let AI agents search logs, read alerts and make changes through the Model Context Protocol, with a token for each."
 }

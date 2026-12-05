@@ -1,0 +1,511 @@
+package ai
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"fmt"
+	"net/netip"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"siemlite/pkg/parser"
+)
+
+// Scrambling with a memory: every worker that scrambles replaces a real value with the same
+// stand-in, today and next month, so a model can tell that an address it saw last week is back.
+// The map is kept in the database with the real values sealed and looked up by a keyed hash.
+// What is replaced is set once for the install (Masking):
+//
+//   - IP addresses, fully (each its own stand-in in 240.0.0.0/4 or 2001:db8:5c::/48) or keeping
+//     subnets (each /24 or /64 gets one stand-in network, and the host part stays), or not at all;
+//   - email and MAC addresses;
+//   - user names, found by the usual patterns (user=..., "for alice from") and given by the task;
+//   - host and domain names.
+//
+// The model's answer is changed back. A stand-in the model made up (one it was never sent) is
+// marked rather than passed on as if it were real.
+
+// ScrambleStore keeps the map (storage.Repository).
+type ScrambleStore interface {
+	ScrambleSeq(ctx context.Context, kind, key string) (int64, bool, error)
+	ScrambleAdd(ctx context.Context, kind, key, sealed string, nowMs int64) (int64, error)
+	ScrambleReal(ctx context.Context, kind string, seq int64) (string, bool, error)
+	ScrambleReset(ctx context.Context) error
+	ScrambleCounts(ctx context.Context) (map[string]int64, error)
+}
+
+// Users the task knows are in what it sends (the events' user names), so they are found
+// wherever they appear, not only where a pattern spots them.
+type usersKey struct{}
+
+// WithUsers tells scrambling about user names in what is about to be sent.
+func WithUsers(ctx context.Context, users []string) context.Context {
+	return context.WithValue(ctx, usersKey{}, users)
+}
+
+var (
+	// user=alice, "user_name":"alice", account: alice
+	userKVRe = regexp.MustCompile(`(?i)\b(user|username|user_name|user\.name|account|login|acct|src_user|dst_user|target_user)(["']?\s*[=:]\s*["']?)([A-Za-z0-9][A-Za-z0-9._\\-]{0,63})`)
+	// Failed password for alice from ..., Accepted publickey for invalid user bob from ...
+	userForRe   = regexp.MustCompile(`(?i)\bfor (invalid user )?([A-Za-z0-9][A-Za-z0-9._\\-]{0,63}) from\b`)
+	fakeUserRe  = regexp.MustCompile(`\buser[0-9]+\b`)
+	fakeHostRe  = regexp.MustCompile(`(?i)^host[0-9]+\.example\.net$`)
+	fakeEmailRe = regexp.MustCompile(`(?i)^mail[0-9]+@example\.com$`)
+)
+
+// commonUsers are system accounts every install has; they say nothing about this one and help
+// the model, so they stay.
+var commonUsers = map[string]bool{"root": true, "admin": true, "administrator": true, "system": true, "nobody": true,
+	"guest": true, "daemon": true, "www-data": true, "anonymous": true, "unknown": true, "-": true, "true": true, "false": true, "null": true}
+
+type stableMasker struct {
+	next   chatter
+	s      *Service
+	cfg    Masking
+	toFake map[string]string
+	toReal map[string]string
+	kinds  map[string]string // stand-in -> its kind
+	ips    []string          // real IP addresses replaced, for the facts about them
+	err    error
+}
+
+func (s *Service) newStableMasker(next chatter, cfg Masking) *stableMasker {
+	return &stableMasker{next: next, s: s, cfg: cfg, toFake: map[string]string{}, toReal: map[string]string{}, kinds: map[string]string{}}
+}
+
+func (m *stableMasker) chat(ctx context.Context, msgs []map[string]string, schema any) (string, error) {
+	users, _ := ctx.Value(usersKey{}).([]string)
+	masked := make([]map[string]string, len(msgs))
+	for i, msg := range msgs {
+		c := map[string]string{}
+		for k, v := range msg {
+			c[k] = v
+		}
+		c["content"] = m.mask(ctx, c["content"], users)
+		masked[i] = c
+	}
+	if m.err != nil {
+		return "", fmt.Errorf("couldn't scramble what was to be sent: %w", m.err)
+	}
+	for _, c := range masked {
+		if m.leaks(c["content"]) {
+			return "", errCouldntMask
+		}
+	}
+	m.addFacts(ctx, masked)
+	out, err := m.next.chat(ctx, masked, schema)
+	if err != nil {
+		return "", err
+	}
+	return m.unmask(ctx, out), nil
+}
+
+// seq is a real value's number in the map, given the first time it's seen.
+func (m *stableMasker) seq(ctx context.Context, kind, real string) (int64, bool) {
+	if m.err != nil {
+		return 0, false
+	}
+	salt, err := m.s.scrambleSalt(ctx)
+	if err != nil {
+		m.err = err
+		return 0, false
+	}
+	mac := hmac.New(sha256.New, salt)
+	mac.Write([]byte(kind + "\x00" + real))
+	key := hex.EncodeToString(mac.Sum(nil))
+	if n, ok, err := m.s.Scrambles.ScrambleSeq(ctx, kind, key); err != nil {
+		m.err = err
+		return 0, false
+	} else if ok {
+		return n, true
+	}
+	sealed, err := m.s.box.Seal(real)
+	if err != nil {
+		m.err = err
+		return 0, false
+	}
+	n, err := m.s.Scrambles.ScrambleAdd(ctx, kind, key, sealed, time.Now().UnixMilli())
+	if err != nil {
+		m.err = err
+		return 0, false
+	}
+	return n, true
+}
+
+// realOf is the real value behind a kind's number, for stand-ins the model wrote that this
+// request didn't send (an address in a subnet it was shown).
+func (m *stableMasker) realOf(ctx context.Context, kind string, n int64) (string, bool) {
+	sealed, ok, err := m.s.Scrambles.ScrambleReal(ctx, kind, n)
+	if err != nil || !ok {
+		return "", false
+	}
+	real, err := m.s.box.Open(sealed)
+	return real, err == nil
+}
+
+func (m *stableMasker) keep(real, fake, kind string) string {
+	m.toFake[real], m.toReal[fake], m.kinds[fake] = fake, real, kind
+	return fake
+}
+
+func ip4(n uint32) string {
+	var b [4]byte
+	binary.BigEndian.PutUint32(b[:], n)
+	return netip.AddrFrom4(b).String()
+}
+
+func (m *stableMasker) fakeIP4(ctx context.Context, real string) string {
+	if f, ok := m.toFake[real]; ok {
+		return f
+	}
+	a, err := netip.ParseAddr(real)
+	if err != nil || !a.Is4() {
+		return real
+	}
+	b := a.As4()
+	if m.cfg.IP == "subnet" {
+		n, ok := m.seq(ctx, "net4", fmt.Sprintf("%d.%d.%d", b[0], b[1], b[2]))
+		if !ok {
+			return real
+		}
+		m.ips = append(m.ips, real)
+		return m.keep(real, ip4(0xF0000000|uint32(n%(1<<20))<<8|uint32(b[3])), "ip")
+	}
+	n, ok := m.seq(ctx, "ip4", real)
+	if !ok {
+		return real
+	}
+	m.ips = append(m.ips, real)
+	return m.keep(real, ip4(0xF0000000|uint32(n%(1<<28))), "ip")
+}
+
+func (m *stableMasker) fakeIP6(ctx context.Context, real string) string {
+	if f, ok := m.toFake[real]; ok {
+		return f
+	}
+	a, err := netip.ParseAddr(real)
+	if err != nil || !a.Is6() {
+		return real
+	}
+	b := a.As16()
+	var f [16]byte
+	copy(f[:], []byte{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x5c})
+	if m.cfg.IP == "subnet" {
+		n, ok := m.seq(ctx, "net6", hex.EncodeToString(b[:8]))
+		if !ok {
+			return real
+		}
+		f[5] = 0x5d
+		binary.BigEndian.PutUint16(f[6:8], uint16(n))
+		copy(f[8:], b[8:])
+	} else {
+		n, ok := m.seq(ctx, "ip6", a.String())
+		if !ok {
+			return real
+		}
+		binary.BigEndian.PutUint64(f[8:], uint64(n))
+	}
+	m.ips = append(m.ips, real)
+	return m.keep(real, netip.AddrFrom16(f).String(), "ip")
+}
+
+func (m *stableMasker) simple(ctx context.Context, kind, real, format string) string {
+	if f, ok := m.toFake[real]; ok {
+		return f
+	}
+	if _, isFake := m.toReal[real]; isFake {
+		return real
+	}
+	n, ok := m.seq(ctx, kind, strings.ToLower(real))
+	if !ok {
+		return real
+	}
+	if kind == "mac" {
+		return m.keep(real, fmt.Sprintf("02:5c:%02x:%02x:%02x:%02x", byte(n>>24), byte(n>>16), byte(n>>8), byte(n)), kind)
+	}
+	return m.keep(real, fmt.Sprintf(format, n), kind)
+}
+
+func isExample(host string) bool {
+	l := strings.ToLower(host)
+	return l == "example.com" || l == "example.net" || strings.HasSuffix(l, ".example.com") || strings.HasSuffix(l, ".example.net")
+}
+
+// preserve notes real values that look like stand-ins (a user really called user1), so they are
+// neither replaced nor, when the model repeats them, marked as made up.
+func (m *stableMasker) preserve(s string) {
+	for _, re := range []*regexp.Regexp{fakeUserRe, emailRe, hostRe, ipv4Re, ipv6Re} {
+		for _, v := range re.FindAllString(s, -1) {
+			if _, ok := m.toReal[v]; ok {
+				continue
+			}
+			fake := fakeUserRe.MatchString(v) && re == fakeUserRe || fakeEmailRe.MatchString(v) || fakeHostRe.MatchString(v)
+			if a, err := netip.ParseAddr(v); err == nil && fakeIP(a) {
+				fake = true
+			}
+			if fake {
+				m.toReal[v], m.toFake[v] = v, v
+			}
+		}
+	}
+}
+
+func (m *stableMasker) mask(ctx context.Context, s string, users []string) string {
+	m.preserve(s)
+	if m.cfg.Users {
+		// Users first, so a user name that looks like a host isn't taken for one.
+		s = userKVRe.ReplaceAllStringFunc(s, func(v string) string {
+			sm := userKVRe.FindStringSubmatch(v)
+			name := sm[3]
+			if commonUsers[strings.ToLower(name)] || strings.Contains(name, "@") || isNumber(name) || fakeUserRe.MatchString(name) {
+				return v
+			}
+			return sm[1] + sm[2] + m.simple(ctx, "user", name, "user%d")
+		})
+		s = userForRe.ReplaceAllStringFunc(s, func(v string) string {
+			sm := userForRe.FindStringSubmatch(v)
+			if commonUsers[strings.ToLower(sm[2])] || fakeUserRe.MatchString(sm[2]) {
+				return v
+			}
+			return "for " + sm[1] + m.simple(ctx, "user", sm[2], "user%d") + " from"
+		})
+		known := append([]string(nil), users...)
+		sort.Slice(known, func(i, j int) bool { return len(known[i]) > len(known[j]) })
+		for _, u := range known {
+			if len(u) < 3 || commonUsers[strings.ToLower(u)] || strings.Contains(u, "@") {
+				continue
+			}
+			re, err := regexp.Compile(`(?i)(^|[^A-Za-z0-9._@-])(` + regexp.QuoteMeta(u) + `)($|[^A-Za-z0-9_@-])`)
+			if err != nil {
+				continue
+			}
+			s = re.ReplaceAllStringFunc(s, func(v string) string {
+				sm := re.FindStringSubmatch(v)
+				return sm[1] + m.simple(ctx, "user", sm[2], "user%d") + sm[3]
+			})
+		}
+	}
+	if m.cfg.Address {
+		s = emailRe.ReplaceAllStringFunc(s, func(v string) string {
+			if fakeEmailRe.MatchString(v) {
+				return v
+			}
+			return m.simple(ctx, "email", v, "mail%d@example.com")
+		})
+	}
+	if m.cfg.IP != "none" {
+		s = ipv4Re.ReplaceAllStringFunc(s, func(v string) string {
+			if !parser.IPv4Address(v) {
+				return v
+			}
+			return m.fakeIP4(ctx, v)
+		})
+	}
+	if m.cfg.Address {
+		s = macRe.ReplaceAllStringFunc(s, func(v string) string { return m.simple(ctx, "mac", v, "") })
+	}
+	if m.cfg.IP != "none" {
+		s = ipv6Re.ReplaceAllStringFunc(s, func(v string) string {
+			if !parser.IPv6Address(v) {
+				return v
+			}
+			return m.fakeIP6(ctx, v)
+		})
+	}
+	if m.cfg.Domains {
+		s = hostRe.ReplaceAllStringFunc(s, func(v string) string {
+			if _, isFake := m.toReal[v]; isFake || isExample(v) {
+				return v
+			}
+			return m.simple(ctx, "host", v, "host%d.example.net")
+		})
+	}
+	return s
+}
+
+func isNumber(s string) bool {
+	_, err := strconv.ParseUint(s, 10, 64)
+	return err == nil
+}
+
+// leaks reports whether text about to go still holds a value of a kind being scrambled
+// that isn't a stand-in, or a telling piece of one that was replaced.
+func (m *stableMasker) leaks(text string) bool {
+	check := func(re interface{ FindAllString(string, int) []string }, ok func(string) bool) bool {
+		for _, v := range re.FindAllString(text, -1) {
+			if (ok == nil || ok(v)) && !m.standIn(v) {
+				return true
+			}
+		}
+		return false
+	}
+	if m.cfg.Address && (check(emailRe, nil) || check(macRe, nil)) {
+		return true
+	}
+	if m.cfg.IP != "none" && (check(ipv4Re, parser.IPv4Address) || check(ipv6Re, parser.IPv6Address)) {
+		return true
+	}
+	if m.cfg.Domains && check(hostRe, nil) {
+		return true
+	}
+	low := strings.ToLower(text)
+	for real, fake := range m.toFake {
+		if real == fake {
+			continue // a real value that only looks like a stand-in
+		}
+		kind := m.kinds[fake]
+		if kind == "user" || (kind == "ip" && m.cfg.IP == "subnet") {
+			continue // a user name has no pieces; a subnet stand-in keeps the host part on purpose
+		}
+		for _, f := range fragments(real) {
+			if strings.Contains(low, f) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (m *stableMasker) standIn(v string) bool {
+	if _, ok := m.toReal[v]; ok {
+		return true
+	}
+	if isExample(v) {
+		return true
+	}
+	if a, err := netip.ParseAddr(v); err == nil {
+		return fakeIP(a)
+	}
+	for f := range m.toReal {
+		if strings.Contains(f, v) {
+			return true
+		}
+	}
+	return false
+}
+
+// fakeIP reports whether an address is in the stand-in ranges.
+func fakeIP(a netip.Addr) bool {
+	if a.Is4() {
+		return a.As4()[0]&0xF0 == 0xF0
+	}
+	b := a.As16()
+	return b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8 && b[4] == 0x00 && (b[5] == 0x5c || b[5] == 0x5d)
+}
+
+// addFacts tells the model what is known about the addresses it can no longer recognise
+// (inside or outside the network, country, network, threat lists), after the last message.
+func (m *stableMasker) addFacts(ctx context.Context, msgs []map[string]string) {
+	if m.s.Facts == nil || len(m.ips) == 0 || len(msgs) == 0 {
+		return
+	}
+	var lines []string
+	seen := map[string]bool{}
+	for _, real := range m.ips {
+		if seen[real] || len(lines) >= 60 {
+			continue
+		}
+		seen[real] = true
+		if f := strings.TrimSpace(m.s.Facts(ctx, real)); f != "" {
+			lines = append(lines, "- "+m.toFake[real]+": "+f)
+		}
+	}
+	if len(lines) == 0 {
+		return
+	}
+	last := msgs[len(msgs)-1]
+	last["content"] += "\n\nThe addresses above are stand-ins for real ones, which are hidden. What is known about them:\n" + strings.Join(lines, "\n")
+}
+
+// unmask puts real values back into the answer, whole values only. A stand-in the model made up
+// is marked, so it isn't taken for a real value.
+func (m *stableMasker) unmask(ctx context.Context, s string) string {
+	mark := func(v string) string { return "[unknown stand-in " + v + "]" }
+	back := func(v string) string {
+		if r, ok := m.toReal[v]; ok {
+			return r
+		}
+		return v
+	}
+	if m.cfg.Domains {
+		s = hostRe.ReplaceAllStringFunc(s, func(v string) string {
+			if r, ok := m.toReal[v]; ok {
+				return r
+			}
+			if fakeHostRe.MatchString(v) {
+				return mark(v)
+			}
+			return v
+		})
+	}
+	if m.cfg.IP != "none" {
+		ipBack := func(v string) string {
+			if r, ok := m.toReal[v]; ok {
+				return r
+			}
+			a, err := netip.ParseAddr(v)
+			if err != nil || !fakeIP(a) {
+				return v
+			}
+			// In subnet mode an address the model wrote in a stand-in network maps back to
+			// the same host in the real one.
+			if m.cfg.IP == "subnet" {
+				if a.Is4() {
+					b := a.As4()
+					n := int64(binary.BigEndian.Uint32(b[:])&0x0FFFFFFF) >> 8
+					if prefix, ok := m.realOf(ctx, "net4", n); ok {
+						return prefix + "." + strconv.Itoa(int(b[3]))
+					}
+				} else if b := a.As16(); b[5] == 0x5d {
+					n := int64(binary.BigEndian.Uint16(b[6:8]))
+					if p, ok := m.realOf(ctx, "net6", n); ok {
+						if raw, err := hex.DecodeString(p); err == nil && len(raw) == 8 {
+							var r [16]byte
+							copy(r[:8], raw)
+							copy(r[8:], b[8:])
+							return netip.AddrFrom16(r).String()
+						}
+					}
+				}
+			}
+			return mark(v)
+		}
+		s = ipv6Re.ReplaceAllStringFunc(s, ipBack)
+		s = ipv4Re.ReplaceAllStringFunc(s, ipBack)
+	}
+	if m.cfg.Address {
+		s = macRe.ReplaceAllStringFunc(s, back)
+		s = emailRe.ReplaceAllStringFunc(s, func(v string) string {
+			if r, ok := m.toReal[v]; ok {
+				return r
+			}
+			if fakeEmailRe.MatchString(v) {
+				return mark(v)
+			}
+			return v
+		})
+	}
+	if m.cfg.Users {
+		s = fakeUserRe.ReplaceAllStringFunc(s, func(v string) string {
+			if r, ok := m.toReal[v]; ok {
+				return r
+			}
+			return mark(v)
+		})
+	}
+	return s
+}
+
+// ScrambleCounts says how many values of each kind have stand-ins.
+func (s *Service) ScrambleCounts(ctx context.Context) (map[string]int64, error) {
+	if s.Scrambles == nil {
+		return map[string]int64{}, nil
+	}
+	return s.Scrambles.ScrambleCounts(ctx)
+}

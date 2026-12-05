@@ -8,7 +8,7 @@ import (
 )
 
 // schemaVersion is stored in PRAGMA user_version.
-const schemaVersion = 26
+const schemaVersion = 27
 
 // schemaStatements is the idempotent DDL applied on startup.
 //
@@ -447,6 +447,47 @@ var upgrades = map[int][]string{
 		`INSERT INTO alert_actions (alert_id, status, actor, note, at)
 			SELECT id, status, updated_by, close_note, updated_at FROM alerts
 			WHERE status IN ('acknowledged', 'closed') AND updated_by != ''`,
+	},
+	// The Agents page: every model run with what it used (the ledger budgets read), the
+	// install-wide scramble map (real values sealed, looked up by a keyed hash), and alert
+	// explanations.
+	26: {
+		`CREATE TABLE IF NOT EXISTS ai_runs (
+			id            INTEGER PRIMARY KEY AUTOINCREMENT,
+			task          TEXT NOT NULL,
+			worker_id     INTEGER NOT NULL DEFAULT 0,
+			worker_name   TEXT NOT NULL DEFAULT '',
+			model         TEXT NOT NULL DEFAULT '',
+			started_at    INTEGER NOT NULL,
+			ended_at      INTEGER NOT NULL,
+			status        TEXT NOT NULL,
+			items         INTEGER NOT NULL DEFAULT 0,
+			input_tokens  INTEGER NOT NULL DEFAULT 0,
+			output_tokens INTEGER NOT NULL DEFAULT 0,
+			cost_usd      REAL NOT NULL DEFAULT 0,
+			cost_known    INTEGER NOT NULL DEFAULT 0,
+			message       TEXT NOT NULL DEFAULT '',
+			by            TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_ai_runs_started ON ai_runs(started_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_ai_runs_task ON ai_runs(task, started_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_ai_runs_worker ON ai_runs(worker_id, started_at)`,
+		`CREATE TABLE IF NOT EXISTS ai_scramble (
+			kind        TEXT NOT NULL,
+			real_key    TEXT NOT NULL,
+			real_sealed TEXT NOT NULL,
+			seq         INTEGER NOT NULL,
+			created_at  INTEGER NOT NULL,
+			PRIMARY KEY (kind, real_key),
+			UNIQUE (kind, seq)
+		)`,
+		`CREATE TABLE IF NOT EXISTS alert_explanations (
+			alert_id INTEGER PRIMARY KEY REFERENCES alerts(id) ON DELETE CASCADE,
+			body     TEXT NOT NULL,
+			model    TEXT NOT NULL DEFAULT '',
+			by       TEXT NOT NULL DEFAULT '',
+			at       INTEGER NOT NULL
+		)`,
 	},
 }
 

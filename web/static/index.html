@@ -741,6 +741,44 @@
   .tf-item .tf-name { font-weight: 600; }
   .tf-item p { margin: 0; grid-column: 2; font-size: 13.5px; }
   .tf-item .tf-err { color: var(--sev-5); }
+  .ag-pane { display: grid; gap: 16px; }
+  .ag-tasks { display: grid; gap: 16px; }
+  .ag-task-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .ag-task-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; align-items: end; margin-top: 12px; }
+  .ag-task .hint { margin-top: 4px; }
+  .ag-reason { margin: 8px 0 0; font-size: 13.5px; color: var(--sev-4); }
+  .ag-svc { display: grid; gap: 12px; margin-top: 12px; max-width: 560px; }
+  .ag-keys { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+  .ag-keys li { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+  .ag-row-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 12px; }
+  .ag-row-form .input, .ag-row-form .select { width: auto; min-width: 110px; }
+  .ag-row-form #ag-b-for, .ag-row-form #ag-p-model { min-width: 220px; }
+  .ag-sub { font-size: 14px; margin: 22px 0 4px; }
+  .ag-mask { display: grid; grid-template-columns: max-content auto; gap: 10px 16px; align-items: center; margin: 14px 0; justify-content: start; }
+  .ag-mask-label { font-size: 14px; }
+  .ag-w-local, .ag-w-cloud { display: grid; gap: 10px; }
+  .ag-state { font-size: 12.5px; }
+  .ag-state.paused, .ag-state.not_set_up, .ag-state.no_worker { color: var(--sev-4); box-shadow: inset 0 0 0 1px var(--sev-4); }
+  .ag-state.waiting { color: var(--sev-3); box-shadow: inset 0 0 0 1px var(--sev-3); }
+  .ag-used-out { color: var(--sev-5); font-weight: 600; }
+  .ag-used-warn { color: var(--sev-4); font-weight: 600; }
+  .btn .spinner { display: inline-block; vertical-align: -2px; margin-right: 6px; }
+  .ag-left { justify-content: flex-start; }
+  @media (max-width: 640px) {
+    table.ag-cards thead { display: none; }
+    table.ag-cards, table.ag-cards tbody, table.ag-cards tr, table.ag-cards td { display: block; width: auto !important; }
+    table.ag-cards tr { padding: 10px 12px; border-bottom: 1px solid var(--rule); }
+    table.ag-cards tr:last-child { border-bottom: 0; }
+    table.ag-cards td { padding: 2px 0; border: 0; overflow-wrap: anywhere; }
+    table.ag-cards td[data-label]::before { content: attr(data-label) ": "; color: var(--ink-2); }
+    table.ag-cards td .row-actions { justify-content: flex-start; margin-top: 6px; }
+  }
+  .ag-onoff { display: inline-flex; align-items: center; justify-content: flex-start; padding: 0; gap: 10px; height: 36px; color: var(--ink); font-size: 14px; }
+  .pop-explain { display: grid; gap: 8px; }
+  .pop-explain p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .pop-explain ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+  .pop-explain .meta { font-size: 12.5px; color: var(--ink-2); }
+  @media (max-width: 640px) { .ag-mask { grid-template-columns: 1fr; } }
   .aia-title { font-size: 14px; margin: 22px 0 6px; }
   .aia-list { display: grid; gap: 10px; }
   .aia-item { border: 1px solid var(--rule); border-radius: 10px; padding: 12px 14px; display: grid; gap: 6px; }
@@ -926,6 +964,7 @@
   <symbol id="i-db" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><ellipse cx="12" cy="6" rx="7.5" ry="2.8"/><path d="M4.5 6v6c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V6M4.5 12v6c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-6"/></symbol>
   <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c1.7.7 2.7 2.4 3 5.2"/></symbol>
   <symbol id="i-sources" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h7m-7 5h7m-7 5h7"/><path d="M13.5 12h6.5m-3-3 3 3-3 3"/></symbol>
+  <symbol id="i-agents" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="7" width="14" height="12" rx="3"/><path d="M12 7V4M9 12h.01M15 12h.01M9.5 15.5h5M3 12v2M21 12v2"/></symbol>
   <symbol id="i-parsers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m8 7-4.5 5L8 17m8-10 4.5 5L16 17M13.5 5l-3 14"/></symbol>
   <symbol id="i-alerts" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></symbol>
   <symbol id="i-intel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 2.5v3m0 13v3M2.5 12h3m13 0h3"/></symbol>
@@ -979,6 +1018,7 @@
       <a class="nav-item admin-only" href="#/sources" data-nav="sources"><svg class="icon"><use href="#i-sources"/></svg>Sources</a>
       <a class="nav-item admin-only" href="#/intel" data-nav="intel"><svg class="icon"><use href="#i-intel"/></svg>Intel</a>
       <a class="nav-item admin-only" href="#/parsers" data-nav="parsers"><svg class="icon"><use href="#i-parsers"/></svg>Parsers</a>
+      <a class="nav-item admin-only" href="#/agents" data-nav="agents"><svg class="icon"><use href="#i-agents"/></svg>Agents</a>
       <div class="admin-only nav-sep" role="separator"></div>
       <a class="nav-item admin-only" href="#/users" data-nav="users"><svg class="icon"><use href="#i-users"/></svg>Users</a>
       <a class="nav-item admin-only" href="#/reports" data-nav="reports"><svg class="icon"><use href="#i-report"/></svg>Reports</a>
@@ -1392,7 +1432,7 @@
     <!-- Integrations -->
     <section id="view-integrations" class="page" aria-labelledby="integrations-title" hidden>
       <div class="page-head intel-head">
-        <div><h1 id="integrations-title">Integrations</h1><p>Connect SIEMLite to other services. Install one, then turn it on.</p></div>
+        <div><h1 id="integrations-title">Integrations</h1><p>Connect SIEMLite to other services. Install one, then turn it on. AI models and the work they do for SIEMLite are on the <a href="#/agents">Agents</a> page.</p></div>
         <div class="seg int-tabs" role="tablist" aria-label="Integrations">
           <button type="button" role="tab" id="gtab-active" data-tab="active">Active</button>
           <button type="button" role="tab" id="gtab-deactivated" data-tab="deactivated">Deactivated</button>
@@ -1584,102 +1624,9 @@
           <p class="notice" id="entra-only-msg" role="status" hidden></p>
         </div>
       </section>
-      <section class="panel integ" id="int-ai" data-integration="ai" aria-labelledby="int-ai-title">
-        <div class="integ-head">
-          <div class="integ-title"><h2 id="int-ai-title">AI Parsers</h2><span class="pill integ-state">…</span></div>
-          <p class="hint integ-summary">Suggest a parser from sample log lines, with a model on this server or in the cloud.</p>
-          <div class="integ-controls">
-            <label class="switch integ-switch"><span>Off</span><input type="checkbox" disabled><span class="track"></span></label>
-            <button class="btn integ-toggle" type="button" aria-expanded="false" aria-controls="int-ai-body">Set up</button>
-          </div>
-        </div>
-        <div class="integ-body" id="int-ai-body" hidden>
-          <form class="mail" id="ai-form" autocomplete="off">
-            <p class="hint" id="ai-status">Checking…</p>
-            <div class="seg" role="group" aria-label="Where the model runs">
-              <button type="button" data-ai-provider="local" aria-pressed="true">On this server</button>
-              <button type="button" data-ai-provider="cloud" aria-pressed="false">In the cloud</button>
-            </div>
-            <div class="ai-pane" id="ai-local">
-              <p class="hint">The model runs with <a href="https://ollama.com" target="_blank" rel="noopener">Ollama</a>, so log lines never leave your network. With Docker, start it by adding <code>ai</code> to <code>COMPOSE_PROFILES</code> in <code>.env</code>.</p>
-              <p class="hint" id="ai-hw"></p>
-              <div class="ai-models" id="ai-models" role="radiogroup" aria-label="Model"></div>
-              <div class="mail-grid">
-                <label class="field-label wide-2">Ollama address
-                  <input class="input" id="ai-ollama" placeholder="http://ollama:11434" spellcheck="false" autocapitalize="off">
-                </label>
-              </div>
-              <p class="hint" id="ai-ollama-state"></p>
-              <div class="ai-pull" id="ai-pull" hidden>
-                <div class="ai-bar"><span id="ai-pull-bar"></span></div>
-                <p class="hint" id="ai-pull-text"></p>
-              </div>
-            </div>
-            <div class="ai-pane" id="ai-cloud" hidden>
-              <div class="mail-grid">
-                <label class="field-label wide-2">Service
-                  <select class="select" id="ai-service"></select>
-                </label>
-              </div>
-              <p class="mail-warn" id="ai-privacy"></p>
-              <div class="mail-grid">
-                <label class="field-label wide-2"><span id="ai-key-name">API key</span> <span class="muted">(create one at <a id="ai-key-link" href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a>)</span>
-                  <input class="input" id="ai-key" type="password" autocomplete="new-password" spellcheck="false">
-                </label>
-                <label class="field-label wide-2">Model
-                  <select class="select" id="ai-cloud-model"></select>
-                </label>
-                <label class="field-label wide-2" id="ai-cloud-other-wrap" hidden>Model ID
-                  <input class="input" id="ai-cloud-other" placeholder="The model's ID, as the service names it" spellcheck="false" autocapitalize="off">
-                </label>
-              </div>
-              <label class="check" id="ai-free-wrap"><input type="checkbox" id="ai-free"> Allow free models <span class="muted">(the companies that run them may keep and train on the lines you send; paid models are not affected)</span></label>
-              <label class="check"><input type="checkbox" id="ai-mask" checked> Replace IP, email and MAC addresses and host names before sending <span class="muted">(recommended: the lines keep their shape, and the answer is changed back)</span></label>
-            </div>
-            <div class="mail-actions">
-              <button class="btn btn-primary" type="submit" id="ai-save">Save</button>
-              <button class="btn" type="button" id="ai-test">Test connection</button>
-              <button class="link-btn" type="button" id="ai-remove-key" hidden>Remove the key</button>
-            </div>
-            <p class="notice" id="ai-msg" role="status" hidden></p>
-          </form>
-        </div>
-      </section>
-      <section class="panel integ" id="int-aialerts" data-integration="aialerts" aria-labelledby="int-aialerts-title">
-        <div class="integ-head">
-          <div class="integ-title"><h2 id="int-aialerts-title">AI Alerts</h2><span class="pill integ-state">…</span></div>
-          <p class="hint integ-summary">A model reads a summary of your recent logs now and then and proposes alert rules to add.</p>
-          <div class="integ-controls">
-            <label class="switch integ-switch"><span>Off</span><input type="checkbox" disabled><span class="track"></span></label>
-            <button class="btn integ-toggle" type="button" aria-expanded="false" aria-controls="int-aialerts-body">Set up</button>
-          </div>
-        </div>
-        <div class="integ-body" id="int-aialerts-body" hidden>
-          <div class="mail">
-            <p class="hint" id="aia-model">Checking…</p>
-            <p class="hint">Each look gives the model counts and examples from your logs, plus the rules you already have, and asks what is worth catching. It only proposes: a rule changes nothing until you accept it, and it never raises, closes or edits an alert itself. SIEMLite&rsquo;s own audit events are left out, and every look is recorded in the audit log.</p>
-            <div class="mail-grid">
-              <label class="field-label">Look every
-                <select class="select" id="aia-interval"></select>
-              </label>
-              <label class="field-label">Covering the last
-                <select class="select" id="aia-lookback"></select>
-              </label>
-            </div>
-            <div class="row-actions">
-              <button class="btn btn-primary" type="button" id="aia-save">Save</button>
-              <button class="btn" type="button" id="aia-run">Look now</button>
-            </div>
-            <p class="hint" id="aia-last" role="status"></p>
-            <p class="notice" id="aia-msg" role="status" hidden></p>
-            <h3 class="aia-title">Proposed rules</h3>
-            <div id="aia-list" class="aia-list"></div>
-          </div>
-        </div>
-      </section>
       <section class="panel integ" id="int-mcp" data-integration="mcp" aria-labelledby="int-mcp-title">
         <div class="integ-head">
-          <div class="integ-title"><h2 id="int-mcp-title">AI agents (MCP)</h2><span class="pill integ-state">…</span></div>
+          <div class="integ-title"><h2 id="int-mcp-title">Agent access (MCP)</h2><span class="pill integ-state">…</span></div>
           <p class="hint integ-summary">Let AI agents search logs, read alerts and make changes through the Model Context Protocol.</p>
           <div class="integ-controls">
             <label class="switch integ-switch"><span>Off</span><input type="checkbox" disabled><span class="track"></span></label>
@@ -1705,6 +1652,96 @@
           </div>
         </div>
       </section>
+    </section>
+
+    <!-- Agents: models (workers), the work they do (tasks), and scrambling and budgets (config) -->
+    <section id="view-agents" class="page" aria-labelledby="agents-title" hidden>
+      <div class="page-head intel-head">
+        <div><h1 id="agents-title">Agents</h1><p>Models that do work for SIEMLite, and the work they do. Outside agents connect through <a href="#/integrations">Agent access (MCP)</a> on the Integrations page.</p></div>
+        <div class="seg intel-tabs agents-tabs" role="tablist" aria-label="Agents">
+          <button type="button" role="tab" id="atab-workers" data-tab="workers" aria-controls="apane-workers">Workers</button>
+          <button type="button" role="tab" id="atab-tasks" data-tab="tasks" aria-controls="apane-tasks">Tasks</button>
+          <button type="button" role="tab" id="atab-config" data-tab="config" aria-controls="apane-config">Config</button>
+        </div>
+      </div>
+      <p class="notice" id="agents-msg" role="status" hidden></p>
+
+      <div id="apane-workers" role="tabpanel" aria-labelledby="atab-workers" class="ag-pane">
+        <section class="panel" aria-labelledby="ag-workers-title">
+          <div class="panel-head"><h2 id="ag-workers-title">Workers</h2><button class="btn btn-primary" type="button" id="ag-add">Add worker</button></div>
+          <p class="hint">A worker is a model with its settings: where it runs, which model, how hard it thinks, and whether what it&rsquo;s sent is scrambled first. Tasks are given to workers on the Tasks tab.</p>
+          <div class="table-wrap ag-table"><table class="data ag-cards"><thead><tr><th>Name</th><th>Model</th><th>Thinking</th><th>Scrambling</th><th>Does</th><th>This month</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody id="ag-workers-body"></tbody></table></div>
+        </section>
+        <section class="panel" aria-labelledby="ag-svc-title">
+          <h2 id="ag-svc-title">Services</h2>
+          <p class="hint">API keys belong to the service, so every worker on it shares one. A key is entered when you add a worker that needs it.</p>
+          <form id="ag-svc-form" class="ag-svc">
+            <label class="field-label">Ollama address, for workers on this server
+              <input class="input" id="ag-ollama" placeholder="http://ollama:11434" spellcheck="false" autocapitalize="off"></label>
+            <div><label class="check"><input type="checkbox" id="ag-free"> Allow free OpenRouter models</label>
+              <p class="hint">The companies that run free models may keep what they&rsquo;re sent and train on it. Paid models aren&rsquo;t affected.</p></div>
+            <div class="mail-actions"><button class="btn" type="submit">Save</button></div>
+          </form>
+          <p class="hint" id="ag-ollama-state"></p>
+          <ul class="ag-keys" id="ag-keys"></ul>
+        </section>
+      </div>
+
+      <div id="apane-tasks" role="tabpanel" aria-labelledby="atab-tasks" class="ag-pane" hidden>
+        <div id="ag-tasks" class="ag-tasks"></div>
+        <section class="panel" aria-labelledby="ag-runs-title">
+          <h2 id="ag-runs-title">Recent runs</h2>
+          <p class="hint">Each time a worker did a task: what it handled, what it used and how it went. Tokens and costs are SIEMLite&rsquo;s own count, not the provider&rsquo;s bill.</p>
+          <div class="table-wrap"><table class="data ag-cards"><thead><tr><th>When</th><th>Task</th><th>Worker</th><th>Result</th><th>Tokens</th><th>Cost</th><th>By</th></tr></thead><tbody id="ag-runs-body"></tbody></table></div>
+        </section>
+      </div>
+
+      <div id="apane-config" role="tabpanel" aria-labelledby="atab-config" class="ag-pane" hidden>
+        <section class="panel" aria-labelledby="ag-budget-title">
+          <h2 id="ag-budget-title">Budget</h2>
+          <p class="hint">Limit what a worker or a task may use in a day, week or month, in dollars or tokens. At 80% SIEMLite warns in the audit log; when a budget runs out it also tells chat, and it pauses every task of that worker, or just that task, until the period resets or you raise the budget. This is SIEMLite&rsquo;s own count, not the provider&rsquo;s bill.</p>
+          <div class="table-wrap"><table class="data ag-cards"><thead><tr><th>For</th><th>Limit</th><th>Per run</th><th>Used</th><th>Status</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody id="ag-budgets-body"></tbody></table></div>
+          <form id="ag-budget-form" class="ag-row-form">
+            <label class="field-label">For <select class="select" id="ag-b-for"></select></label>
+            <label class="field-label">In <select class="select" id="ag-b-unit"><option value="usd">Dollars</option><option value="tokens">Tokens</option></select></label>
+            <label class="field-label">Amount <input class="input" id="ag-b-amount" inputmode="decimal" placeholder="5"></label>
+            <label class="field-label">Each <select class="select" id="ag-b-period"><option value="day">Day</option><option value="week">Week</option><option value="month" selected>Month</option></select></label>
+            <label class="field-label">Per run <span class="muted">(optional)</span><input class="input" id="ag-b-perrun" inputmode="decimal"></label>
+            <button class="btn" type="submit">Add budget</button>
+          </form>
+          <h3 class="ag-sub">Prices</h3>
+          <p class="hint">OpenRouter says what each answer cost, and models on this server cost nothing. For other services, enter the model&rsquo;s price so dollar budgets can count it; runs of a model with no price are counted in tokens only.</p>
+          <div class="table-wrap"><table class="data ag-cards"><thead><tr><th>Model</th><th>Input, $ per million tokens</th><th>Output, $ per million tokens</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody id="ag-prices-body"></tbody></table></div>
+          <form id="ag-price-form" class="ag-row-form">
+            <label class="field-label">Model ID <input class="input" id="ag-p-model" placeholder="claude-haiku-4-5" spellcheck="false" autocapitalize="off"></label>
+            <label class="field-label">Input <input class="input" id="ag-p-in" inputmode="decimal" placeholder="1.00"></label>
+            <label class="field-label">Output <input class="input" id="ag-p-out" inputmode="decimal" placeholder="5.00"></label>
+            <button class="btn" type="submit">Add price</button>
+          </form>
+        </section>
+        <section class="panel" aria-labelledby="ag-mask-title">
+          <h2 id="ag-mask-title">Masking</h2>
+          <p class="hint">What scrambling replaces before text goes to a worker that scrambles (each worker has its own switch). A real value always gets the same stand-in, across workers, tasks and time, so a model can tell that an address is back. That also lets the provider see that something keeps appearing, though never what it really is. Answers are changed back before they are shown or used.</p>
+          <div class="ag-mask">
+            <span class="ag-mask-label" id="ag-m-ip-l">IP addresses</span>
+            <div class="seg" role="group" aria-labelledby="ag-m-ip-l" id="ag-m-ip">
+              <button type="button" data-v="none">None</button><button type="button" data-v="subnet">Keep subnet</button><button type="button" data-v="full">Full</button>
+            </div>
+            <span class="ag-mask-label" id="ag-m-address-l">Email and MAC addresses</span>
+            <div class="seg" role="group" aria-labelledby="ag-m-address-l" id="ag-m-address"><button type="button" data-v="on">On</button><button type="button" data-v="off">Off</button></div>
+            <span class="ag-mask-label" id="ag-m-users-l">User names</span>
+            <div class="seg" role="group" aria-labelledby="ag-m-users-l" id="ag-m-users"><button type="button" data-v="on">On</button><button type="button" data-v="off">Off</button></div>
+            <span class="ag-mask-label" id="ag-m-domains-l">Host and domain names</span>
+            <div class="seg" role="group" aria-labelledby="ag-m-domains-l" id="ag-m-domains"><button type="button" data-v="on">On</button><button type="button" data-v="off">Off</button></div>
+          </div>
+          <p class="hint" id="ag-m-explain"></p>
+          <div class="mail-actions">
+            <button class="btn btn-primary" type="button" id="ag-m-save">Save</button>
+            <button class="btn btn-danger" type="button" id="ag-m-reset">Reset scrambling</button>
+          </div>
+          <p class="hint" id="ag-m-count"></p>
+        </section>
+      </div>
     </section>
 
     <!-- IP Report: opened from the right-click menu on an address; it has no place in the sidebar -->
@@ -2192,6 +2229,33 @@
   </form>
 </dialog>
 
+<dialog id="dlg-worker" class="wide" aria-labelledby="w-title">
+  <form id="w-form" class="pop" autocomplete="off">
+    <h2 id="w-title">Add a worker</h2>
+    <label class="field-label">Name <input class="input" id="w-name" maxlength="60" placeholder="Fast and cheap"></label>
+    <label class="field-label">Runs <select class="select" id="w-provider"></select></label>
+    <div class="ag-w-local" id="w-local">
+      <label class="field-label">Model <select class="select" id="w-local-model"></select></label>
+      <p class="hint" id="w-local-hint"></p>
+    </div>
+    <div class="ag-w-cloud" id="w-cloud" hidden>
+      <p class="mail-warn" id="w-privacy"></p>
+      <label class="field-label"><span id="w-key-label">API key</span> <input class="input" id="w-key" type="password" autocomplete="new-password" spellcheck="false"></label>
+      <p class="hint" id="w-key-hint"></p>
+      <label class="field-label">Model <select class="select" id="w-cloud-model"></select></label>
+    </div>
+    <label class="field-label" id="w-other-wrap" hidden>Model ID <input class="input" id="w-other" spellcheck="false" autocapitalize="off" placeholder="The model's name, as the service gives it"></label>
+    <label class="field-label">Thinking <select class="select" id="w-thinking"><option value="off">Off (the model's default)</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+    <p class="hint">More thinking can give better answers, more slowly and for more tokens. A model that can&rsquo;t think may refuse a level; Test shows whether it answers.</p>
+    <label class="check"><input type="checkbox" id="w-scramble"> Scramble what it&rsquo;s sent <span class="muted">(what is replaced is set under Masking on the Config tab)</span></label>
+    <p class="notice" id="w-msg" role="status" hidden></p>
+    <div class="dialog-actions">
+      <button class="btn" type="button" id="w-test">Test</button>
+      <button class="btn" type="button" value="cancel">Cancel</button>
+      <button class="btn btn-primary" type="submit" id="w-save">Save</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="dlg-alert" class="wide" aria-labelledby="alert-pop-title">
   <div class="pop" id="alert-pop"></div>
 </dialog>
@@ -2599,16 +2663,16 @@ async function withBusy(form, fn) {
   finally { delete form.dataset.busy; for (const b of btns) b.disabled = false; }
 }
 let routeSeq = 0;
-const VIEWS = ["dashboard", "database", "alerts", "users", "sources", "intel", "parsers", "parser", "reports", "integrations", "system", "security", "account", "ip-report"];
+const VIEWS = ["dashboard", "database", "alerts", "users", "sources", "intel", "parsers", "parser", "reports", "integrations", "system", "security", "account", "ip-report", "agents"];
 function route() {
   ++routeSeq;
   // Page-scoped timers stop when the page changes (the health and alert-count timers in start() keep going).
-  clearTimeout(backupPoll); clearTimeout(tlsPoll); clearTimeout(aiPoll); clearTimeout(previewTimer); clearTimeout(feedTimer);
+  clearTimeout(backupPoll); clearTimeout(tlsPoll); clearTimeout(agentsPoll); clearTimeout(previewTimer); clearTimeout(feedTimer);
   const [path, query] = location.hash.replace(/^#\/?/, "").split("?");
   let [view, arg] = path.split("/");
   if (!VIEWS.includes(view) || view === "parser") view = "dashboard";
   if (view === "parsers" && arg) view = "parser";
-  if (!isAdmin && ["users", "sources", "intel", "parsers", "parser", "reports", "integrations", "system", "security"].includes(view)) view = "dashboard";
+  if (!isAdmin && ["users", "sources", "intel", "parsers", "parser", "reports", "integrations", "system", "security", "agents"].includes(view)) view = "dashboard";
   if (view === "alerts" && me.limited) view = "dashboard";
   for (const v of VIEWS) $("view-" + v).hidden = v !== view;
   const navKey = view === "parser" ? "parsers" : view;
@@ -2618,8 +2682,8 @@ function route() {
   setMenu(false);
   const params = new URLSearchParams(query || "");
   ({ dashboard: openDashboard, database: () => openDatabase(params), users: openUsers, sources: openSources, intel: () => openIntel(arg),
-     parsers: openParsers, parser: () => openParserEditor(arg), reports: openReports, integrations: () => openIntegrations(arg), system: openSystem, security: openAudit, account: openAccount, alerts: () => openAlerts(params), "ip-report": () => openIPReport(params) })[view]();
-  document.title = `${({ dashboard: "Dashboard", database: "Database", users: "Users", sources: "Sources", intel: "Intel", parsers: "Parsers", parser: "Parser", reports: "Reports", integrations: "Integrations", system: "System", security: "Security audit", account: "Account", alerts: "Alerts", "ip-report": "IP Report" })[view]} · SIEMLite`;
+     parsers: openParsers, parser: () => openParserEditor(arg), reports: openReports, integrations: () => openIntegrations(arg), system: openSystem, security: openAudit, account: openAccount, alerts: () => openAlerts(params), "ip-report": () => openIPReport(params), agents: () => openAgents(arg) })[view]();
+  document.title = `${({ dashboard: "Dashboard", database: "Database", users: "Users", sources: "Sources", intel: "Intel", parsers: "Parsers", parser: "Parser", reports: "Reports", integrations: "Integrations", system: "System", security: "Security audit", account: "Account", alerts: "Alerts", "ip-report": "IP Report", agents: "Agents" })[view]} · SIEMLite`;
 }
 window.addEventListener("hashchange", () => { if (me) route(); });
 function setMenu(open) {
@@ -5114,12 +5178,12 @@ function alertRow(a) {
 async function openAlertPopup(id) {
   let data;
   try { data = await apiJSON("/api/v1/alerts/" + id); } catch (err) { notice($("alerts-msg"), err.message); return; }
-  renderAlertPopup(data.alert, data.actions);
+  renderAlertPopup(data.alert, data.actions, data.explanation);
   const d = $("dlg-alert");
   if (!d.open) d.showModal();
 }
 const ACTION_LABEL = { acknowledged: "Acknowledged", closed: "Closed", open: "Reopened" };
-function renderAlertPopup(a, actions) {
+function renderAlertPopup(a, actions, explanation) {
   const d = $("dlg-alert"), rule = rulesCache.find((x) => x.id === a.rule_id);
   const sev = el("span", { className: "sev" }, el("i"), SEV[a.severity]); sev.style.setProperty("--c", `var(--sev-${a.severity})`);
   const description = (rule && rule.description) || a.note || "";
@@ -5147,7 +5211,7 @@ function renderAlertPopup(a, actions) {
     try {
       await apiJSON("/api/v1/alerts/" + a.id, { method: "PATCH", json: { status, note } });
       const data = await apiJSON("/api/v1/alerts/" + a.id);
-      renderAlertPopup(data.alert, data.actions);
+      renderAlertPopup(data.alert, data.actions, data.explanation);
       loadAlertsView();
     } catch (err) { notice($("alert-pop-msg"), err.message); }
   };
@@ -5160,9 +5224,40 @@ function renderAlertPopup(a, actions) {
   $("alert-pop").replaceChildren(
     el("h2", { id: "alert-pop-title" }, ...alertTitle(a)),
     description ? el("p", { className: "pop-desc", textContent: description }) : "",
-    facts, history,
+    facts, explainSection(a, actions, explanation), history,
     el("div", { className: "notice", id: "alert-pop-msg", role: "status", hidden: true }),
     el("div", { className: "dialog-actions" }, ...acts));
+}
+// explainSection is the alert explainer's answer, with a button to ask (or ask again) when the
+// explainer has a worker. Nothing at all when it has neither.
+function explainSection(a, actions, ex) {
+  const can = me.ai && me.ai.explain;
+  if (!can && !ex) return "";
+  const sec = el("section", { className: "pop-section pop-explain", "aria-label": "Explanation" }, el("h3", { textContent: "Explanation" }));
+  if (ex) {
+    if (ex.summary) sec.append(el("p", { textContent: ex.summary }));
+    if (ex.why) sec.append(el("p", {}, el("b", { textContent: "Why it fired: " }), ex.why));
+    if (ex.check_first && ex.check_first.length) sec.append(el("b", { textContent: "Check first" }), el("ol", {}, ...ex.check_first.map((c) => el("li", { textContent: c }))));
+    sec.append(el("p", { className: "meta", textContent: `Written by ${ex.model}, asked by ${ex.by}, ${alertWhen(ex.at)}. A model can be wrong: check what it says against the events.` }));
+  } else {
+    sec.append(el("p", { className: "hint", textContent: "A model can read this alert, its rule and its newest events, and explain what happened, why the rule fired and what to check first." }));
+  }
+  if (can) {
+    const btn = el("button", { className: "btn", type: "button", textContent: ex ? "Explain again" : "Explain this alert" });
+    btn.onclick = async () => {
+      btn.disabled = true;
+      btn.replaceChildren(el("span", { className: "spinner" }), " Explaining…");
+      try {
+        const got = await apiJSON(`/api/v1/alerts/${a.id}/explain`, { method: "POST" });
+        renderAlertPopup(a, actions, got);
+      } catch (err) {
+        btn.disabled = false; btn.textContent = ex ? "Explain again" : "Explain this alert";
+        notice($("alert-pop-msg"), err.message);
+      }
+    };
+    sec.append(el("div", {}, btn));
+  }
+  return sec;
 }
 // alertLink opens the Database on the events behind an alert.
 function alertLink(a) {
@@ -5691,7 +5786,7 @@ async function openIntegrations(tab) {
   }
   integrationTab = tab;
   showIntegrationTab();
-  await Promise.all([loadMail(), loadEntra(), loadAI(), loadAIAlerts(), loadMCP(), loadChat("slack"), loadChat("teams")]);
+  await Promise.all([loadMail(), loadEntra(), loadMCP(), loadChat("slack"), loadChat("teams")]);
 }
 for (const b of document.querySelectorAll(".int-tabs button")) b.onclick = () => { location.hash = "#/integrations/" + b.dataset.tab; };
 $("int-search").oninput = showIntegrationTab;
@@ -6024,33 +6119,309 @@ $("fr-new").onsubmit = async (ev) => {
   } catch (err) { notice($("fr-msg"), err.message); }
 };
 
-// --- AI Alerts ---
-let aiaView = null, aiaTimer = 0;
-const AIA_HOURS = { 1: "hour", 6: "6 hours", 24: "day", 168: "week" };
-function aiaOptions(sel, list, cur) {
-  sel.replaceChildren(...list.map((h) => el("option", { value: String(h), textContent: AIA_HOURS[h] || h + " hours", selected: h === cur })));
+// --- Agents ---
+// Workers (models with their settings), the tasks they do, and the install-wide scrambling and budgets.
+const AGENT_TABS = ["workers", "tasks", "config"];
+const TASK_STATE = { ready: "Ready", off: "Off", no_worker: "No worker", not_set_up: "Not set up", waiting: "Waiting", paused: "Paused" };
+const THINK_WORD = { off: "Off", low: "Low", medium: "Medium", high: "High" };
+const LOOK_HOURS = { 1: "hour", 6: "6 hours", 24: "day", 168: "week" };
+let agView = null, agentsPoll = 0, agTab = "workers", agEdit = null, agModelsSeq = 0;
+
+async function openAgents(tab) {
+  if (!AGENT_TABS.includes(tab)) tab = "workers";
+  agTab = tab;
+  notice($("agents-msg"), "");
+  for (const t of AGENT_TABS) {
+    $("apane-" + t).hidden = t !== tab;
+    const b = $("atab-" + t);
+    b.setAttribute("aria-selected", String(t === tab)); b.tabIndex = t === tab ? 0 : -1;
+  }
+  await loadAgents();
 }
-async function loadAIAlerts() {
-  clearTimeout(aiaTimer);
-  try { aiaView = await apiJSON("/api/v1/integrations/aialerts"); } catch (err) { notice($("aia-msg"), err.message); return; }
-  const v = aiaView;
-  $("aia-model").textContent = !v.configured ? "No model yet. AI Alerts uses the model chosen under AI Parsers, on this server or in the cloud; set one up there first."
-    : v.cloud ? `Uses ${v.model}, in the cloud. A summary of your logs is sent there, with IP addresses, email addresses, MAC addresses and host names replaced first unless you chose on the AI Parsers card to send them.`
-    : `Uses ${v.model}, on this server, so nothing leaves your network.`;
-  aiaOptions($("aia-interval"), v.intervals, v.interval_hours);
-  aiaOptions($("aia-lookback"), v.lookbacks, v.lookback_hours);
-  $("aia-run").disabled = !v.configured || v.running;
-  $("aia-run").textContent = v.running ? "Looking…" : "Look now";
-  $("aia-last").textContent = v.running ? "Reading the logs and asking the model. This can take a few minutes."
-    : v.last_error ? `The last look (${ago(v.last_run)}) failed: ${v.last_error}`
-    : v.last_run ? `Last look ${ago(v.last_run)}. ${v.last_message}` : v.enabled ? "It will look soon." : "Switch it on to look on a schedule, or use Look now.";
-  await loadProposals();
-  if (v.running) aiaTimer = setTimeout(loadAIAlerts, 2500);
+for (const b of document.querySelectorAll(".agents-tabs button")) b.onclick = () => { location.hash = "#/agents/" + b.dataset.tab; };
+
+async function loadAgents() {
+  clearTimeout(agentsPoll);
+  const seq = routeSeq;
+  let v;
+  try { v = await apiJSON("/api/v1/agents"); } catch (err) { notice($("agents-msg"), err.message); return; }
+  if (seq !== routeSeq) return;
+  agView = v;
+  // A poll doesn't redraw what someone is typing in or choosing.
+  const busyHere = document.activeElement && document.activeElement.closest("#view-agents") && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
+  if (!busyHere) { renderWorkers(); renderServices(); renderTasks(); renderConfig(); }
+  if (agTab === "tasks") loadRuns();
+  const p = v.providers.pull;
+  const waiting = (p && p.running) || (v.alerts && v.alerts.running) || v.workers.some((w) => w.configured && !w.ready && !w.cloud);
+  if (waiting) agentsPoll = setTimeout(() => { if (!$("view-agents").hidden) loadAgents(); }, 3000);
 }
-async function loadProposals() {
+// The rest of the app reads what tasks can do (Suggest with AI, Explain this alert) from the session.
+async function refreshMeAI() {
+  try { const m = await apiJSON("/api/v1/me"); me.ai = m.ai; } catch {}
+}
+// labelCells gives each cell its column's heading, which narrow screens show beside it.
+function labelCells(tbody) {
+  const heads = [...tbody.closest("table").tHead.rows[0].cells].map((th) => th.querySelector(".visually-hidden") ? "" : th.textContent.trim());
+  for (const tr of tbody.rows) {
+    if (tr.classList.contains("empty")) continue;
+    [...tr.cells].forEach((td, i) => { if (heads[i]) td.dataset.label = heads[i]; });
+  }
+}
+function providerName(id) {
+  if (id === "local") return "This server (Ollama)";
+  const svc = agView && agView.providers.services.find((x) => x.id === id);
+  return svc ? svc.name : id;
+}
+function agMoney(v) {
+  if (!v) return "$0";
+  if (v < 0.01) return "under $0.01";
+  return "$" + v.toFixed(2);
+}
+function usageText(u) {
+  if (!u || !u.runs) return "Nothing yet";
+  const tokens = u.input_tokens + u.output_tokens;
+  const parts = [`${nf.format(u.runs)} ${u.runs === 1 ? "run" : "runs"}`, `${compact(tokens)} tokens`];
+  parts.push(u.unpriced ? agMoney(u.cost_usd) + " and some not priced" : agMoney(u.cost_usd));
+  return parts.join(", ");
+}
+function taskName(id) { const t = agView && agView.tasks.find((x) => x.id === id); return t ? t.name : id; }
+
+// --- Workers tab ---
+function renderWorkers() {
+  const v = agView;
+  $("ag-workers-body").replaceChildren(...(v.workers.length ? v.workers.map((w) => {
+    const edit = el("button", { className: "btn btn-small", type: "button", textContent: "Edit", onclick: () => openWorker(w) });
+    const del = el("button", { className: "btn btn-small btn-danger", type: "button", textContent: "Remove" });
+    del.onclick = async () => {
+      const does = w.tasks.length ? ` It does ${w.tasks.map(taskName).join(", ")}; those tasks are left without a worker.` : "";
+      if (!await confirmAction(`Remove ${w.name}?`, `The worker goes, with its budget if it has one.${does}`, "Remove")) return;
+      try { await apiJSON("/api/v1/agents/workers/" + w.id, { method: "DELETE" }); notice($("agents-msg"), `Removed ${w.name}.`, true); await Promise.all([loadAgents(), refreshMeAI()]); }
+      catch (err) { notice($("agents-msg"), err.message); }
+    };
+    const scramble = w.scramble ? "On" : (w.cloud ? "Off: sent as it is" : "Off");
+    return el("tr", {},
+      el("td", {}, el("b", { textContent: w.name })),
+      el("td", {}, el("div", { textContent: `${providerName(w.provider)}: ${w.model}` }), el("div", { className: "muted", textContent: w.status })),
+      el("td", { textContent: THINK_WORD[w.thinking] || w.thinking }),
+      el("td", { textContent: scramble }),
+      el("td", { textContent: w.tasks.length ? w.tasks.map(taskName).join(", ") : "Nothing yet" }),
+      el("td", { textContent: usageText(w.usage) }),
+      el("td", {}, el("div", { className: "row-actions" }, edit, del)));
+  }) : [el("tr", { className: "empty" }, el("td", { colSpan: 7, textContent: "No workers yet. Add one to start: a model on this server with Ollama, or one in the cloud." }))]));
+  labelCells($("ag-workers-body"));
+}
+
+function renderServices() {
+  const p = agView.providers;
+  if (document.activeElement !== $("ag-ollama")) $("ag-ollama").value = p.ollama_url || "";
+  $("ag-free").checked = !!p.allow_free_models;
+  const o = p.ollama;
+  $("ag-ollama-state").textContent = !o ? "" : o.reachable
+    ? `Ollama is reachable. It has ${o.installed.length ? o.installed.map((m) => m.name).join(", ") : "no models yet"}.`
+    : `Ollama can't be reached: ${o.error}`;
+  const saved = p.services.filter((svc) => p.has_keys[svc.id]);
+  $("ag-keys").replaceChildren(...(saved.length ? saved.map((svc) => {
+    const rm = el("button", { className: "link-btn", type: "button", textContent: "Remove the key" });
+    rm.onclick = async () => {
+      if (!await confirmAction(`Remove the ${svc.name} key?`, "Workers on this service stop until a new key is saved. A key a worker still uses can't be removed; change or remove the worker first.", "Remove")) return;
+      try { await apiJSON("/api/v1/agents/keys/" + svc.id, { method: "PUT", json: { api_key: "" } }); notice($("agents-msg"), `Removed the ${svc.name} key.`, true); await loadAgents(); }
+      catch (err) { notice($("agents-msg"), err.message); }
+    };
+    return el("li", {}, el("span", { textContent: `${svc.name}: a key is saved` }), rm);
+  }) : [el("li", { className: "muted", textContent: "No API keys are saved." })]));
+}
+$("ag-svc-form").onsubmit = (e) => {
+  e.preventDefault();
+  withBusy($("ag-svc-form"), async () => {
+    if ($("ag-free").checked && !agView.providers.allow_free_models &&
+      !await confirmAction("Allow free OpenRouter models?", "The companies that run free models may keep what they're sent and train on it. Paid models aren't affected.", "Allow")) { $("ag-free").checked = false; return; }
+    try {
+      await apiJSON("/api/v1/agents/providers", { method: "PUT", json: { ollama_url: $("ag-ollama").value, allow_free_models: $("ag-free").checked } });
+      notice($("agents-msg"), "Saved.", true);
+      await loadAgents();
+    } catch (err) { notice($("agents-msg"), err.message); }
+  });
+};
+
+// The worker dialog.
+$("ag-add").onclick = () => openWorker(null);
+function openWorker(w) {
+  agEdit = w;
+  const p = agView.providers;
+  $("w-title").textContent = w ? `Edit ${w.name}` : "Add a worker";
+  $("w-name").value = w ? w.name : "";
+  $("w-provider").replaceChildren(el("option", { value: "local", textContent: "On this server, with Ollama" }),
+    ...p.services.map((svc) => el("option", { value: svc.id, textContent: "In the cloud, with " + svc.name })));
+  $("w-provider").value = w ? w.provider : (p.has_keys.openrouter ? "openrouter" : "local");
+  $("w-thinking").value = w ? w.thinking : "off";
+  $("w-key").value = "";
+  $("w-other").value = "";
+  notice($("w-msg"), "");
+  workerProvider(true);
+  $("dlg-worker").showModal();
+  $("w-name").focus();
+}
+function workerProvider(first) {
+  const p = agView.providers, prov = $("w-provider").value, local = prov === "local";
+  $("w-local").hidden = !local; $("w-cloud").hidden = local;
+  if (!agEdit || !first) $("w-scramble").checked = !local; else $("w-scramble").checked = agEdit.scramble;
+  const current = agEdit && agEdit.provider === prov ? agEdit.model : "";
+  if (local) {
+    const installed = (p.ollama && p.ollama.installed || []).map((m) => m.name);
+    const opts = [];
+    const seen = new Set();
+    for (const c of p.catalog) { opts.push(el("option", { value: c.name, textContent: `${c.label} (${c.name}, ${bytes(c.download)} download)${installed.includes(c.name) ? ", downloaded" : ""}` })); seen.add(c.name); }
+    for (const n of installed) if (!seen.has(n)) { opts.push(el("option", { value: n, textContent: n + ", downloaded" })); seen.add(n); }
+    opts.push(el("option", { value: "__other", textContent: "Another Ollama model…" }));
+    $("w-local-model").replaceChildren(...opts);
+    const want = current || p.recommended;
+    if (seen.has(want)) $("w-local-model").value = want; else if (want) { $("w-local-model").value = "__other"; $("w-other").value = want; }
+    const hw = [`${p.hardware.cpus} CPUs`];
+    if (p.hardware.memory > 0) hw.push(`${bytes(p.hardware.memory)} of memory`);
+    if (p.hardware.gpu) hw.push("a GPU");
+    $("w-local-hint").textContent = `This server has ${hw.join(", ")}; the suggested model is ${p.recommended}. A model Ollama doesn't have downloads once, after you save, and can be several gigabytes.`;
+    $("w-other-wrap").hidden = $("w-local-model").value !== "__other";
+  } else {
+    const svc = p.services.find((x) => x.id === prov);
+    $("w-privacy").textContent = svc.privacy || "";
+    $("w-key-label").textContent = svc.name + " API key";
+    $("w-key-hint").replaceChildren(p.has_keys[prov] ? "A key is saved; leave this empty to keep it." : "Create one at ",
+      p.has_keys[prov] ? "" : el("a", { href: svc.key_url, target: "_blank", rel: "noopener", textContent: svc.key_url.replace(/^https:\/\//, "") }),
+      p.has_keys[prov] ? "" : ".");
+    loadWorkerModels(current);
+  }
+}
+async function loadWorkerModels(current) {
+  const prov = $("w-provider").value, my = ++agModelsSeq, sel = $("w-cloud-model");
+  const keep = current || (sel.value && sel.value !== "__other" ? sel.value : "");
+  const typed = $("w-key").value.trim();
+  sel.replaceChildren(el("option", { value: "", textContent: "Loading the models…" }));
+  let list = [], rec = [];
+  if (prov === "openrouter" || typed || agView.providers.has_keys[prov]) {
+    try {
+      const r = await apiJSON("/api/v1/integrations/ai/cloud-models", { method: "POST", json: typed ? { provider: prov, api_key: typed } : { provider: prov } });
+      list = r.models || []; rec = r.recommended || [];
+    } catch (err) { if (my === agModelsSeq) notice($("w-msg"), err.message); }
+  }
+  if (my !== agModelsSeq) return;
+  const byId = new Map(list.map((m) => [m.id, m]));
+  const label = (m) => m.name && m.name !== m.id ? `${m.name} (${m.id})` : m.id;
+  const opts = [];
+  if (rec.length) opts.push(el("optgroup", { label: "Suggested" }, ...rec.map((id) => el("option", { value: id, textContent: byId.has(id) ? label(byId.get(id)) : id }))));
+  const rest = list.filter((m) => !rec.includes(m.id));
+  if (rest.length) opts.push(el("optgroup", { label: "All models" }, ...rest.map((m) => el("option", { value: m.id, textContent: label(m) + (m.free ? ", free" : "") }))));
+  if (!list.length && !rec.length) opts.push(el("option", { value: "", textContent: "Enter the API key to see the models" }));
+  opts.push(el("option", { value: "__other", textContent: "Another model ID…" }));
+  sel.replaceChildren(...opts);
+  const ids = new Set([...rec, ...list.map((m) => m.id)]);
+  if (keep && ids.has(keep)) sel.value = keep;
+  else if (keep) { sel.value = "__other"; $("w-other").value = keep; }
+  $("w-other-wrap").hidden = sel.value !== "__other";
+}
+$("w-provider").onchange = () => { $("w-other").value = ""; notice($("w-msg"), ""); workerProvider(false); };
+$("w-local-model").onchange = () => { $("w-other-wrap").hidden = $("w-local-model").value !== "__other"; };
+$("w-cloud-model").onchange = () => { $("w-other-wrap").hidden = $("w-cloud-model").value !== "__other"; };
+$("w-key").onchange = () => { if ($("w-key").value.trim()) loadWorkerModels(""); };
+function workerForm() {
+  const prov = $("w-provider").value, local = prov === "local";
+  const pick = local ? $("w-local-model").value : $("w-cloud-model").value;
+  const model = pick === "__other" ? $("w-other").value.trim() : pick;
+  return { name: $("w-name").value, provider: prov, model, thinking: $("w-thinking").value, scramble: $("w-scramble").checked };
+}
+$("w-test").onclick = async () => {
+  const f = workerForm(), key = $("w-key").value.trim();
+  notice($("w-msg"), "Testing…", true);
+  try {
+    const r = await apiJSON("/api/v1/agents/workers/test", { method: "POST", json: key ? { provider: f.provider, model: f.model, api_key: key } : { provider: f.provider, model: f.model } });
+    let text;
+    if (f.provider === "local") text = r.has_model ? "Ollama is reachable and has this model." : "Ollama is reachable. It doesn't have this model yet; it downloads once after you save.";
+    else {
+      text = "The key works" + (r.key_label ? ` (${r.key_label})` : "") + ".";
+      if (r.credit_left != null) text += ` Credit left: $${r.credit_left.toFixed(2)}.`;
+      if (r.model_known === false) text += " The service doesn't list this model, so check its ID.";
+    }
+    notice($("w-msg"), text, true);
+  } catch (err) { notice($("w-msg"), err.message); }
+};
+$("w-form").onsubmit = (e) => {
+  e.preventDefault();
+  withBusy($("w-form"), async () => {
+    const f = workerForm(), key = $("w-key").value.trim();
+    if (f.provider !== "local" && !f.scramble && !await confirmAction("Send it as it is?",
+      "This worker is in the cloud and doesn't scramble, so the addresses, names and other details in what it's sent leave this server as they are.", "Send as it is")) return;
+    try {
+      if (key && f.provider !== "local") await apiJSON("/api/v1/agents/keys/" + f.provider, { method: "PUT", json: { api_key: key } });
+      const saved = agEdit
+        ? await apiJSON("/api/v1/agents/workers/" + agEdit.id, { method: "PUT", json: f })
+        : await apiJSON("/api/v1/agents/workers", { method: "POST", json: f });
+      $("dlg-worker").close();
+      notice($("agents-msg"), agEdit ? `Saved ${saved.name}.` : `Added ${saved.name}.` + (agView.workers.length ? "" : " It does every task for now; change that on the Tasks tab."), true);
+      await Promise.all([loadAgents(), refreshMeAI()]);
+    } catch (err) { notice($("w-msg"), err.message); }
+  });
+};
+
+// --- Tasks tab ---
+function renderTasks() {
+  const v = agView;
+  $("ag-tasks").replaceChildren(...v.tasks.map((t) => {
+    const pill = el("span", { className: "pill ag-state " + t.state, textContent: TASK_STATE[t.state] || t.state });
+    if (t.state === "ready") pill.classList.add("on");
+    const sel = el("select", { className: "select", id: "ag-t-worker-" + t.id },
+      el("option", { value: "0", textContent: "No worker" }), ...v.workers.map((w) => el("option", { value: String(w.id), textContent: `${w.name} (${w.model})` })));
+    sel.value = String(t.worker || 0);
+    const sw = el("input", { type: "checkbox", role: "switch", checked: t.enabled });
+    const swLabel = el("label", { className: "switch ag-onoff" }, el("span", { className: "visually-hidden", textContent: t.name + " is on" }), sw, el("span", { className: "track" }),
+      el("span", { textContent: t.enabled ? "On" : "Off", "aria-hidden": "true" }));
+    const grid = el("div", { className: "ag-task-grid" },
+      el("label", { className: "field-label" }, "Worker", sel),
+      el("div", { className: "field-label" }, el("span", { textContent: "Turned on" }), swLabel));
+    let interval, lookback;
+    const save = async () => {
+      const body = { worker: Number(sel.value), enabled: sw.checked };
+      if (interval) { body.interval_hours = Number(interval.value); body.lookback_hours = Number(lookback.value); }
+      try {
+        await apiJSON("/api/v1/agents/tasks/" + t.id, { method: "PUT", json: body });
+        notice($("agents-msg"), `Saved ${t.name}.`, true);
+      } catch (err) { notice($("agents-msg"), err.message); }
+      await Promise.all([loadAgents(), refreshMeAI()]);
+    };
+    sel.onchange = save; sw.onchange = save;
+    const sec = el("section", { className: "panel ag-task", "aria-labelledby": "ag-t-title-" + t.id },
+      el("div", { className: "ag-task-head" }, el("h2", { id: "ag-t-title-" + t.id, textContent: t.name }), pill),
+      el("p", { className: "hint", textContent: t.about }),
+      t.reason ? el("p", { className: "ag-reason", textContent: t.reason }) : "",
+      grid);
+    if (t.id === "alerts" && v.alerts) {
+      const a = v.alerts;
+      interval = el("select", { className: "select" }, ...a.intervals.map((h) => el("option", { value: String(h), textContent: LOOK_HOURS[h] || h + " hours" })));
+      lookback = el("select", { className: "select" }, ...a.lookbacks.map((h) => el("option", { value: String(h), textContent: LOOK_HOURS[h] || h + " hours" })));
+      interval.value = String(a.interval_hours); lookback.value = String(a.lookback_hours);
+      interval.onchange = save; lookback.onchange = save;
+      grid.append(el("label", { className: "field-label" }, "Look every", interval), el("label", { className: "field-label" }, "Covering the last", lookback));
+      const run = el("button", { className: "btn", type: "button", textContent: a.running ? "Looking…" : "Look now", disabled: a.running || !a.configured });
+      run.onclick = async () => {
+        try { await apiJSON("/api/v1/integrations/aialerts/run", { method: "POST" }); notice($("agents-msg"), "Looking at the logs. Proposals show up here.", true); }
+        catch (err) { notice($("agents-msg"), err.message); }
+        loadAgents();
+      };
+      const last = a.running ? "Looking at the logs now…"
+        : a.last_run ? `Last look ${ago(a.last_run).toLowerCase()}: ${a.last_error || a.last_message}` : "It hasn't looked yet.";
+      sec.append(el("p", { className: "hint", textContent: "Each look gives the model counts and examples from your logs, plus the rules you already have, and asks what is worth catching. It only proposes: a rule changes nothing until you accept it. SIEMLite's own audit events are left out." }),
+        el("div", { className: "row-actions ag-left" }, run), el("p", { className: "hint", role: "status", textContent: last }),
+        el("h3", { className: "aia-title", textContent: "Proposed rules" }), el("div", { className: "aia-list", id: "ag-proposals" }));
+      loadProposalList();
+    }
+    sec.append(el("p", { className: "hint", textContent: "This month: " + usageText(t.usage) }));
+    return sec;
+  }));
+}
+async function loadProposalList() {
   let list = [];
-  try { list = await apiJSON("/api/v1/integrations/aialerts/proposals?status=pending"); } catch (err) { notice($("aia-msg"), err.message); return; }
-  $("aia-list").replaceChildren(...(list.length ? list.map(proposalCard) : [el("p", { className: "hint", textContent: "Nothing waiting. Proposed rules appear here for you to accept or dismiss." })]));
+  try { list = await apiJSON("/api/v1/integrations/aialerts/proposals?status=pending"); } catch (err) { notice($("agents-msg"), err.message); return; }
+  const box = $("ag-proposals");
+  if (!box) return;
+  box.replaceChildren(...(list.length ? list.map(proposalCard) : [el("p", { className: "muted", textContent: "Nothing waiting. Proposals from the next look show up here." })]));
 }
 function proposalCard(p) {
   const sev = el("span", { className: "sev" }, el("i"), SEV[p.severity]); sev.style.setProperty("--c", `var(--sev-${p.severity})`);
@@ -6058,10 +6429,10 @@ function proposalCard(p) {
     const btn = ev.currentTarget; btn.disabled = true;
     try {
       await apiJSON(`/api/v1/integrations/aialerts/proposals/${p.id}/${verb}`, { method: "POST" });
-      notice($("aia-msg"), verb === "accept" ? `Added the rule ${p.name}. It is on now; you can edit it on the Alerts page.` : `Dismissed ${p.name}. It won't be proposed again.`, true);
+      notice($("agents-msg"), verb === "accept" ? `Added the rule ${p.name}. It is on now; you can edit it on the Alerts page.` : `Dismissed ${p.name}. It won't be proposed again.`, true);
       rulesCache = [];
-      await Promise.all([loadProposals(), refreshIntegrationCards()]);
-    } catch (err) { notice($("aia-msg"), err.message); btn.disabled = false; }
+      await loadProposalList();
+    } catch (err) { notice($("agents-msg"), err.message); btn.disabled = false; }
   };
   return el("div", { className: "aia-item" },
     el("div", { className: "aia-head" }, el("b", { textContent: p.name }), sev),
@@ -6073,20 +6444,122 @@ function proposalCard(p) {
       el("button", { className: "btn btn-small btn-primary", type: "button", textContent: "Accept and turn on", onclick: decide("accept") }),
       el("button", { className: "btn btn-small", type: "button", textContent: "Dismiss", onclick: decide("dismiss") })));
 }
-$("aia-save").onclick = async () => {
-  try {
-    aiaView = await apiJSON("/api/v1/integrations/aialerts", { method: "PUT", json: { enabled: aiaView.enabled, interval_hours: Number($("aia-interval").value), lookback_hours: Number($("aia-lookback").value) } });
-    notice($("aia-msg"), "Saved.", true);
-    await refreshIntegrationCards();
-  } catch (err) { notice($("aia-msg"), err.message); }
+async function loadRuns() {
+  let runs = [];
+  try { runs = (await apiJSON("/api/v1/agents/runs?limit=50")).runs; } catch (err) { notice($("agents-msg"), err.message); return; }
+  $("ag-runs-body").replaceChildren(...(runs.length ? runs.map((r) => {
+    const tokens = r.input_tokens + r.output_tokens;
+    const result = r.status === "ok" ? (r.message || "Done") : r.status === "refused" ? r.message : "Failed: " + r.message;
+    const resultCell = el("td", { textContent: result });
+    if (r.status !== "ok") resultCell.className = "ag-used-warn";
+    return el("tr", {},
+      el("td", { textContent: ago(r.started_at), title: new Date(r.started_at).toLocaleString() }),
+      el("td", { textContent: taskName(r.task) }),
+      el("td", { textContent: r.worker_name ? `${r.worker_name} (${r.model})` : r.model }),
+      resultCell,
+      el("td", { textContent: tokens ? nf.format(tokens) : "None", title: `${nf.format(r.input_tokens)} in, ${nf.format(r.output_tokens)} out` }),
+      el("td", { textContent: r.cost_known ? agMoney(r.cost_usd) : (tokens ? "Not priced" : "None") }),
+      el("td", { textContent: r.by || "SIEMLite" }));
+  }) : [el("tr", { className: "empty" }, el("td", { colSpan: 7, textContent: "No runs yet." }))]));
+  labelCells($("ag-runs-body"));
+}
+
+// --- Config tab ---
+function budgetAmount(b, v) { return b.unit === "tokens" ? `${nf.format(Math.round(v))} tokens` : agMoney(v); }
+const PERIOD_WORD = { day: "a day", week: "a week", month: "a month" };
+function renderConfig() {
+  const v = agView;
+  $("ag-budgets-body").replaceChildren(...(v.budgets.length ? v.budgets.map((b) => {
+    const pct = b.amount ? Math.min(100, Math.round(100 * b.used / b.amount)) : 0;
+    const used = el("td", { textContent: `${budgetAmount(b, b.used)} (${pct}%)` + (b.unit === "usd" && b.unpriced ? `, plus ${b.unpriced} not priced` : "") });
+    let status = "Within budget";
+    if (b.state === "warn") { status = "Over 80%"; used.className = "ag-used-warn"; }
+    if (b.state === "out") { status = `Used up: ${b.scope === "worker" ? "its tasks are" : "it is"} paused until ${new Date(b.resets).toLocaleDateString([], { month: "short", day: "numeric" })}`; used.className = "ag-used-out"; }
+    if (b.forecast) status += `. At this rate it runs out on ${new Date(b.forecast).toLocaleDateString([], { month: "short", day: "numeric" })}`;
+    const rm = el("button", { className: "btn btn-small", type: "button", textContent: "Remove" });
+    rm.onclick = () => saveBudgets(v.budgets.filter((x) => x.id !== b.id), `Removed the budget for ${b.label.replace(/^\w+: /, "")}.`);
+    return el("tr", {},
+      el("td", { textContent: b.label }),
+      el("td", { textContent: `${budgetAmount(b, b.amount)} ${PERIOD_WORD[b.period]}` }),
+      el("td", { textContent: b.per_run ? budgetAmount(b, b.per_run) : "No cap" }),
+      used, el("td", { textContent: status }),
+      el("td", {}, el("div", { className: "row-actions" }, rm)));
+  }) : [el("tr", { className: "empty" }, el("td", { colSpan: 6, textContent: "No budgets. Workers and tasks can use as much as they need." }))]));
+  labelCells($("ag-budgets-body"));
+  const taken = new Set(v.budgets.map((b) => b.scope + ":" + b.target));
+  const forOpts = [...v.workers.map((w) => ["worker:" + w.id, "Worker: " + w.name]), ...v.tasks.map((t) => ["task:" + t.id, "Task: " + t.name])]
+    .filter(([k]) => !taken.has(k)).map(([k, l]) => el("option", { value: k, textContent: l }));
+  $("ag-b-for").replaceChildren(...(forOpts.length ? forOpts : [el("option", { value: "", textContent: "Every worker and task has a budget" })]));
+  $("ag-prices-body").replaceChildren(...(v.prices.length ? v.prices.map((p) => {
+    const rm = el("button", { className: "btn btn-small", type: "button", textContent: "Remove" });
+    rm.onclick = () => savePrices(v.prices.filter((x) => x.model !== p.model), `Removed the price for ${p.model}.`);
+    return el("tr", {}, el("td", { textContent: p.model }), el("td", { textContent: "$" + p.input }), el("td", { textContent: "$" + p.output }), el("td", {}, el("div", { className: "row-actions" }, rm)));
+  }) : [el("tr", { className: "empty" }, el("td", { colSpan: 4, textContent: "No prices entered." }))]));
+  labelCells($("ag-prices-body"));
+  maskShow(v.masking);
+  const n = Object.values(v.scrambled || {}).reduce((a, b) => a + b, 0);
+  $("ag-m-count").textContent = `${nf.format(n)} ${n === 1 ? "value has a stand-in" : "values have stand-ins"} so far.`;
+}
+function plainBudgets(list) { return list.map((b) => ({ id: b.id, scope: b.scope, target: b.target, unit: b.unit, amount: b.amount, period: b.period, per_run: b.per_run })); }
+async function saveBudgets(list, done) {
+  try { await apiJSON("/api/v1/agents/budgets", { method: "PUT", json: { budgets: plainBudgets(list) } }); notice($("agents-msg"), done, true); await loadAgents(); return true; }
+  catch (err) { notice($("agents-msg"), err.message); return false; }
+}
+async function savePrices(list, done) {
+  try { await apiJSON("/api/v1/agents/prices", { method: "PUT", json: { prices: list.map((p) => ({ model: p.model, input: p.input, output: p.output })) } }); notice($("agents-msg"), done, true); await loadAgents(); return true; }
+  catch (err) { notice($("agents-msg"), err.message); return false; }
+}
+const decimal = (s) => { const t = String(s).trim().replace(/^\$/, "").replace(/,/g, ""); return t === "" ? NaN : Number(t); };
+$("ag-budget-form").onsubmit = (e) => {
+  e.preventDefault();
+  withBusy($("ag-budget-form"), async () => {
+    const [scope, target] = $("ag-b-for").value.split(":");
+    const amount = decimal($("ag-b-amount").value), perRunRaw = $("ag-b-perrun").value.trim(), perRun = perRunRaw ? decimal(perRunRaw) : 0;
+    if (!scope) { notice($("agents-msg"), "Every worker and task already has a budget."); return; }
+    if (!(amount > 0)) { notice($("agents-msg"), "Enter an amount above zero."); $("ag-b-amount").focus(); return; }
+    if (!(perRun >= 0)) { notice($("agents-msg"), "A per-run cap is a number, or leave it empty."); $("ag-b-perrun").focus(); return; }
+    const b = { scope, target, unit: $("ag-b-unit").value, amount, period: $("ag-b-period").value, per_run: perRun };
+    if (await saveBudgets([...agView.budgets, b], "Added the budget.")) { $("ag-b-amount").value = ""; $("ag-b-perrun").value = ""; }
+  });
 };
-$("aia-run").onclick = async () => {
-  notice($("aia-msg"), "");
-  try { await apiJSON("/api/v1/integrations/aialerts/run", { method: "POST" }); } catch (err) { notice($("aia-msg"), err.message); return; }
-  await loadAIAlerts();
+$("ag-price-form").onsubmit = (e) => {
+  e.preventDefault();
+  withBusy($("ag-price-form"), async () => {
+    const model = $("ag-p-model").value.trim(), input = decimal($("ag-p-in").value), output = decimal($("ag-p-out").value);
+    if (!model) { notice($("agents-msg"), "Enter the model's ID, as the service names it."); $("ag-p-model").focus(); return; }
+    if (!(input >= 0) || !(output >= 0)) { notice($("agents-msg"), "Enter both prices, in dollars per million tokens."); return; }
+    if (await savePrices([...agView.prices.filter((p) => p.model.toLowerCase() !== model.toLowerCase()), { model, input, output }], `Saved the price for ${model}.`)) {
+      $("ag-p-model").value = $("ag-p-in").value = $("ag-p-out").value = "";
+    }
+  });
+};
+// Masking: four segmented choices, saved together.
+const MASK_EXPLAIN = {
+  none: "IP addresses are sent as they are.",
+  subnet: "Each /24 network (/64 for IPv6) gets one stand-in network and keeps its host part, so the model can see which addresses share a subnet. That shows how the network is laid out, but not its real numbers.",
+  full: "Each IP address gets its own stand-in. The model is told whether an address is inside or outside your network, its country and network, and any threat list it's on.",
+};
+let maskDraft = null;
+function maskShow(m) {
+  maskDraft = { ...m };
+  const set = (id, val) => { for (const b of $(id).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.v === val)); };
+  set("ag-m-ip", m.ip); set("ag-m-address", m.address ? "on" : "off"); set("ag-m-users", m.users ? "on" : "off"); set("ag-m-domains", m.domains ? "on" : "off");
+  $("ag-m-explain").textContent = MASK_EXPLAIN[m.ip] + (m.users ? " User names are found by the usual patterns (user=…, \"for alice from\") and from the events a task sends; a name elsewhere in free text can be missed." : "");
+}
+for (const [id, key] of [["ag-m-ip", "ip"], ["ag-m-address", "address"], ["ag-m-users", "users"], ["ag-m-domains", "domains"]]) {
+  for (const b of $(id).querySelectorAll("button")) b.onclick = () => { maskDraft[key] = key === "ip" ? b.dataset.v : b.dataset.v === "on"; maskShow(maskDraft); };
+}
+$("ag-m-save").onclick = async () => {
+  try { await apiJSON("/api/v1/agents/masking", { method: "PUT", json: maskDraft }); notice($("agents-msg"), "Saved the masking settings.", true); await loadAgents(); }
+  catch (err) { notice($("agents-msg"), err.message); }
+};
+$("ag-m-reset").onclick = async () => {
+  if (!await confirmAction("Reset scrambling?", "Every value gets a new stand-in from now on, so a model can no longer connect what it sees with what it saw before. This can't be undone.", "Reset")) return;
+  try { await apiJSON("/api/v1/agents/masking/reset", { method: "POST" }); notice($("agents-msg"), "Scrambling was reset.", true); await loadAgents(); }
+  catch (err) { notice($("agents-msg"), err.message); }
 };
 
-// --- AI agents (MCP) ---
+// --- Agent access (MCP) ---
 let mcpView = null;
 async function loadMCP() {
   $("mcp-url").textContent = location.origin + "/mcp";
@@ -6168,206 +6641,6 @@ $("mcp-form").onsubmit = async (e) => {
     agentDialog(made);
   } catch (err) { notice($("mcp-msg"), err.message); }
   btn.disabled = false;
-};
-
-// --- AI Parsers ---
-let aiView = null, aiProvider = "local", aiService = "openrouter", aiPoll = 0;
-const aiCloud = {}; // service -> {models, recommended}, as last loaded
-const aiSvc = () => ((aiView && aiView.services) || []).find((c) => c.id === aiService) || { id: aiService, name: aiService, key_url: "", privacy: "" };
-const gbText = (b) => (b / 2 ** 30 >= 10 ? Math.round(b / 2 ** 30) : Math.round(b / 2 ** 30 * 10) / 10) + " GB";
-async function loadAI() {
-  try { aiFill(await apiJSON("/api/v1/integrations/ai")); }
-  catch (err) { $("ai-status").textContent = err.message; }
-}
-// aiProvider is "local" or "cloud"; aiService the cloud service shown.
-function aiPick(p) {
-  aiProvider = p;
-  for (const b of document.querySelectorAll("[data-ai-provider]")) b.setAttribute("aria-pressed", String(b.dataset.aiProvider === p));
-  $("ai-local").hidden = p !== "local";
-  $("ai-cloud").hidden = p !== "cloud";
-  if (p === "cloud") loadCloudModels();
-}
-function aiServiceUI() {
-  const svc = aiSvc(), has = !!(aiView && aiView.has_keys && aiView.has_keys[svc.id]);
-  $("ai-service").value = svc.id;
-  $("ai-key-name").textContent = `${svc.name} API key`;
-  $("ai-key-link").href = svc.key_url;
-  $("ai-key-link").textContent = svc.key_url.replace(/^https:\/\//, "");
-  $("ai-privacy").textContent = `The sample lines you ask about are sent to ${svc.name}. ${svc.privacy}`;
-  $("ai-key").placeholder = has ? (aiView.provider === svc.id && aiView.key_unreadable ? "Enter it again" : "Saved. Leave blank to keep it") : "Paste the key";
-  $("ai-free-wrap").hidden = svc.id !== "openrouter";
-  $("ai-remove-key").hidden = !has;
-  $("ai-remove-key").textContent = `Remove the ${svc.name} key`;
-}
-$("ai-service").onchange = () => {
-  aiService = $("ai-service").value;
-  $("ai-key").value = "";
-  aiServiceUI();
-  aiCloudSelect((aiView.models || {})[aiService] || "");
-  loadCloudModels();
-};
-$("ai-key").onchange = () => { delete aiCloud[aiService]; loadCloudModels(); };
-for (const b of document.querySelectorAll("[data-ai-provider]")) b.onclick = () => aiPick(b.dataset.aiProvider);
-function aiFill(v, keepForm) {
-  aiView = v;
-  const hw = v.hardware || {};
-  $("ai-service").replaceChildren(...(v.services || []).map((c) => el("option", { value: c.id, textContent: c.name })));
-  if (!keepForm) {
-    const cloud = (v.services || []).some((c) => c.id === v.provider);
-    if (cloud) aiService = v.provider;
-    aiPick(cloud ? "cloud" : "local");
-    $("ai-ollama").value = v.ollama_url || "";
-    $("ai-mask").checked = !v.send_addresses;
-    $("ai-free").checked = !!v.allow_free_models;
-    $("ai-key").value = "";
-    renderAIModels(v.local_model || v.recommended);
-    aiCloudSelect((v.models || {})[aiService] || v.cloud_model);
-  } else renderAIModels(aiChosenLocal());
-  aiServiceUI();
-  $("ai-hw").textContent = (hw.cpus ? `This server has ${hw.cpus} CPU ${hw.cpus === 1 ? "core" : "cores"}` : "This server") +
-    (hw.memory ? ` and ${gbText(hw.memory)} of memory` : "") + (hw.gpu ? ", and Ollama is using a GPU." : ". No GPU has been seen yet.") +
-    ` ${(v.catalog.find((c) => c.name === v.recommended) || {}).label || v.recommended} is recommended for it.` +
-    " This is the server SIEMLite runs on; if Ollama runs elsewhere, choose for that machine.";
-  const o = v.ollama;
-  $("ai-ollama-state").textContent = !o ? "" : o.reachable
-    ? `Ollama is reachable${o.installed && o.installed.length ? ", with " + o.installed.map((m) => m.name).join(", ") + " downloaded" : ", with no models downloaded yet"}.`
-    : `Ollama can't be reached at this address (${o.error}). With Docker, add ai to COMPOSE_PROFILES in .env and run docker compose up -d.`;
-  const p = v.pull, pulling = p && p.running && p.model === (v.local_model || "");
-  $("ai-pull").hidden = !(p && p.model === v.local_model && (p.running || p.error));
-  if (p) {
-    const pct = p.total ? Math.floor(p.completed * 100 / p.total) : 0;
-    $("ai-pull-bar").style.width = (p.running ? pct : p.error ? 0 : 100) + "%";
-    $("ai-pull-text").textContent = p.error ? `The download of ${p.model} failed: ${p.error}. It will be tried again.`
-      : p.running ? `Downloading ${p.model}: ${p.total ? `${gbText(p.completed)} of ${gbText(p.total)} (${pct}%)` : p.status}. This happens once.` : "";
-  }
-  const st = $("ai-status");
-  if (!v.configured) st.textContent = "Not set up. Choose where the model runs and save to turn it on.";
-  else if (!v.enabled) st.textContent = "Set up, but turned off, so the Parsers page doesn't offer suggestions.";
-  else if (v.provider !== "local") {
-    const name = ((v.services || []).find((c) => c.id === v.provider) || {}).name || v.provider;
-    st.textContent = v.key_unreadable ? `The saved ${name} key can't be read on this server (it may have come from a backup), so enter it again and save.` : `On: suggestions come from ${v.cloud_model} through ${name}.`;
-  }
-  else st.textContent = v.ready ? `On: suggestions come from ${v.local_model} on this server.` : pulling ? "On, and downloading the model. Suggestions start when it's done." : "On, but waiting for Ollama and the model.";
-  clearTimeout(aiPoll);
-  if (v.enabled && v.provider === "local" && !v.ready && !$("view-integrations").hidden)
-    aiPoll = setTimeout(async () => { try { const v = await apiJSON("/api/v1/integrations/ai"); if ($("view-integrations").hidden) return; aiFill(v, true); refreshIntegrationCards(); } catch {} }, pulling ? 2000 : 10000);
-}
-function aiChosenLocal() {
-  const r = document.querySelector('[name="ai-model"]:checked');
-  if (!r) return "";
-  return r.value === "other" ? $("ai-model-other").value.trim() : r.value;
-}
-function renderAIModels(chosen) {
-  const v = aiView, hw = v.hardware || {};
-  const installed = new Set(((v.ollama && v.ollama.installed) || []).flatMap((m) => [m.name, m.name.replace(/:latest$/, "")]));
-  const inCatalog = v.catalog.some((c) => c.name === chosen);
-  const card = (value, title, mono, note, tags, extra) => {
-    const input = el("input", { type: "radio", name: "ai-model", value, checked: value === "other" ? !inCatalog && !!chosen : value === chosen });
-    return el("label", { className: "ai-model" + (tags.includes("Too big") ? " too-big" : "") }, input,
-      el("b", { textContent: title }), el("span", { className: "mono", textContent: mono }),
-      note ? el("span", { className: "hint", textContent: note }) : "",
-      tags.length ? el("span", { className: "tags" }, ...tags.map((t) => el("span", { className: "pill" + (t === "Recommended" ? " strong" : ""), textContent: t }))) : "",
-      extra || "");
-  };
-  const cards = v.catalog.map((c) => {
-    const tags = [];
-    if (c.name === v.recommended) tags.push("Recommended");
-    if (installed.has(c.name)) tags.push("Downloaded");
-    if (hw.memory && c.memory > hw.memory) tags.push("Too big");
-    return card(c.name, c.label, c.name, `${gbText(c.download)} download, needs ${gbText(c.memory)} of memory. ${c.note}`, tags);
-  });
-  const other = el("input", { className: "input", id: "ai-model-other", placeholder: "e.g. llama3.2:3b", value: inCatalog ? "" : chosen || "", spellcheck: false });
-  other.oninput = () => { document.querySelector('[name="ai-model"][value="other"]').checked = true; };
-  cards.push(card("other", "Another model", "Any Ollama model name", "It must be able to answer in a JSON shape.", [], other));
-  $("ai-models").replaceChildren(...cards);
-}
-// The chosen service's models, with the key typed or the saved one.
-async function loadCloudModels() {
-  const svc = aiService, typed = $("ai-key").value.trim();
-  if (aiCloud[svc]) return aiCloudSelect(aiCurrentCloud() || (aiView.models || {})[svc]);
-  if (!typed && svc !== "openrouter" && !(aiView && aiView.has_keys && aiView.has_keys[svc])) {
-    aiCloudSelect(aiCurrentCloud() || (aiView.models || {})[svc]);
-    notice($("ai-msg"), `Paste your ${aiSvc().name} API key to see its models.`, true);
-    return;
-  }
-  try {
-    const body = { provider: svc };
-    if (typed) body.api_key = typed;
-    aiCloud[svc] = await apiJSON("/api/v1/integrations/ai/cloud-models", { method: "POST", json: body });
-    notice($("ai-msg"), "");
-  } catch (err) { notice($("ai-msg"), `Couldn't load ${aiSvc().name}'s models: ${err.message}. You can still enter a model ID.`); }
-  if (svc === aiService) aiCloudSelect(aiCurrentCloud() || (aiView.models || {})[svc]);
-}
-function aiCurrentCloud() {
-  const s = $("ai-cloud-model");
-  return s.value === "__other" ? $("ai-cloud-other").value.trim() : s.value;
-}
-function aiCloudSelect(chosen) {
-  const got = aiCloud[aiService] || {};
-  const rec = got.recommended || aiSvc().suggested || [];
-  const models = got.models || [];
-  const byId = new Map(models.map((m) => [m.id, m]));
-  const price = (m) => m ? (m.free ? " (free, often unavailable)" : m.prompt ? ` ($${m.prompt} / $${m.output} per million tokens)` : "") : "";
-  const opt = (id, label) => el("option", { value: id, textContent: label });
-  const groups = [];
-  if (rec.length) groups.push(el("optgroup", { label: "Recommended: small, fast and inexpensive" }, ...rec.map((id) => opt(id, (byId.get(id) || {}).name ? `${byId.get(id).name}${price(byId.get(id))}` : id))));
-  const rest = models.filter((m) => !rec.includes(m.id)).sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id));
-  if (rest.length) groups.push(el("optgroup", { label: "All models" }, ...rest.map((m) => opt(m.id, (m.name || m.id) + price(m)))));
-  groups.push(opt("__other", "Another model ID…"));
-  const s = $("ai-cloud-model");
-  s.replaceChildren(...groups);
-  const known = [...s.options].some((o) => o.value === chosen);
-  s.value = known ? chosen : chosen ? "__other" : rec[0] || "__other";
-  $("ai-cloud-other").value = known ? "" : chosen || "";
-  $("ai-cloud-other-wrap").hidden = s.value !== "__other";
-}
-$("ai-cloud-model").onchange = () => { $("ai-cloud-other-wrap").hidden = $("ai-cloud-model").value !== "__other"; if (!$("ai-cloud-other-wrap").hidden) $("ai-cloud-other").focus(); };
-function aiBody() {
-  const b = { provider: aiProvider === "cloud" ? aiService : "local", ollama_url: $("ai-ollama").value.trim(), local_model: aiChosenLocal(),
-    cloud_model: aiCurrentCloud(), send_addresses: !$("ai-mask").checked, allow_free_models: $("ai-free").checked, key_for: aiService };
-  if ($("ai-key").value.trim()) b.api_key = $("ai-key").value.trim();
-  return b;
-}
-function aiBusy(on) { for (const id of ["ai-save", "ai-test", "ai-remove-key"]) $(id).disabled = on; }
-$("ai-form").onsubmit = async (e) => {
-  e.preventDefault();
-  if (aiProvider === "cloud" && !$("ai-mask").checked &&
-      !(await confirmAction("Send addresses as they are?", `IP, email and MAC addresses and host names in the sample lines will be sent to ${aiSvc().name} unchanged.`, "Send them"))) return;
-  if (aiProvider === "cloud" && aiService === "openrouter" && $("ai-free").checked && !(aiView && aiView.allow_free_models) &&
-      !(await confirmAction("Allow free models?", "Free models on OpenRouter run on companies that may keep and train on the sample lines you send. Addresses are still replaced first unless you turn that off.", "Allow free models"))) return;
-  aiBusy(true);
-  try {
-    aiFill(await apiJSON("/api/v1/integrations/ai", { method: "PUT", json: aiBody() }));
-    notice($("ai-msg"), aiProvider === "local" && !aiView.ready ? "Saved. The model downloads in the background; its progress is shown here." : "Saved. Suggestions are available on the Parsers page.", true);
-    refreshIntegrationCards();
-  } catch (err) { notice($("ai-msg"), err.message); }
-  aiBusy(false);
-};
-$("ai-test").onclick = async () => {
-  aiBusy(true);
-  notice($("ai-msg"), aiProvider === "local" ? "Connecting to Ollama…" : `Checking the key with ${aiSvc().name}…`, true);
-  try {
-    const r = await apiJSON("/api/v1/integrations/ai/test", { method: "POST", json: aiBody() });
-    if (r.provider === "local") notice($("ai-msg"), `Connected to Ollama. ${r.has_model ? "The model is downloaded." : "The model isn't downloaded yet; it downloads when you save."}`, true);
-    else notice($("ai-msg"), `The key works${r.key_label ? ` (${r.key_label})` : ""}${r.credit_left != null ? `, with $${r.credit_left.toFixed(2)} of its limit left` : ""}.` +
-      (r.model_known === false ? ` ${aiSvc().name} doesn't list that model, so suggestions may fail.` : "") + " These settings are not saved until you choose Save.", r.model_known !== false);
-  } catch (err) { notice($("ai-msg"), err.message); }
-  aiBusy(false);
-};
-$("ai-remove-key").onclick = async () => {
-  const name = aiSvc().name, inUse = aiView.provider === aiService;
-  if (!(await confirmAction(`Remove the ${name} key?`, `SIEMLite forgets the key.${inUse ? " AI Parsers switches to the model on this server." : ""}`, "Remove"))) return;
-  aiBusy(true);
-  try {
-    const b = { ...aiBody(), api_key: "", key_for: aiService };
-    b.provider = inUse ? "local" : aiView.provider || "local";
-    if (!inUse && b.provider !== "local") b.cloud_model = (aiView.models || {})[b.provider] || "";
-    delete aiCloud[aiService];
-    aiFill(await apiJSON("/api/v1/integrations/ai", { method: "PUT", json: b }));
-    notice($("ai-msg"), `Removed the ${name} key.${inUse ? " AI Parsers now uses this server." : ""}`, true);
-    refreshIntegrationCards();
-  } catch (err) { notice($("ai-msg"), err.message); }
-  aiBusy(false);
 };
 
 // --- Sign-in restrictions (Users page and the Entra card) ---

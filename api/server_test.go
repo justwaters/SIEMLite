@@ -77,6 +77,7 @@ func newEnvTB(t testing.TB, ms *entratest.Microsoft, change func(*api.Deps)) *en
 	}
 	emailSvc := email.NewService(repo, filepath.Join(t.TempDir(), "k.key"))
 	aiSvc := ai.NewService(repo, secret.NewBox(filepath.Join(t.TempDir(), "ai.key")), ai.Defaults{}, nil)
+	aiSvc.Runs, aiSvc.Scrambles = repo, repo
 	agentSvc := agents.New(repo)
 	engine := alerts.New(repo, nil)
 	certDir := t.TempDir()
@@ -93,7 +94,7 @@ func newEnvTB(t testing.TB, ms *entratest.Microsoft, change func(*api.Deps)) *en
 	}
 	deps := api.Deps{
 		DB: db, Repo: repo, Ingest: worker, Search: search.NewEngine(repo), Auth: auth.New(repo, nil), Router: router,
-		Email: emailSvc, Integrations: integrations.New(emailSvc, entraSvc, aiSvc, agentSvc), Agents: agentSvc, Entra: entraSvc, AI: aiSvc, Certs: certMgr, Version: "v0.0-test", Audit: audit.New(worker, router, nil), Alerts: engine,
+		Email: emailSvc, Integrations: integrations.New(emailSvc, entraSvc, agentSvc), Agents: agentSvc, Entra: entraSvc, AI: aiSvc, Certs: certMgr, Version: "v0.0-test", Audit: audit.New(worker, router, nil), Alerts: engine,
 	}
 	if change != nil {
 		change(&deps)

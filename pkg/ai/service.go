@@ -145,16 +145,30 @@ type Service struct {
 	http  *http.Client
 	wake  chan struct{}
 
-	mu         sync.Mutex
-	cur        stored // as last loaded or saved
-	loaded     bool
-	hw         Hardware
-	readyAt    string // "url|model" known to be downloaded
-	pull       *PullStatus
-	pullKey    string
-	pullCancel context.CancelFunc
-	cloud      []CloudModel
-	cloudAt    time.Time
+	// Runs records what workers did (and budgets read it); Scrambles keeps the stand-in map.
+	// Without them nothing is recorded and scrambling forgets after each request.
+	Runs      RunStore
+	Scrambles ScrambleStore
+	// Facts describes a real IP address for a model that only sees its stand-in: inside or
+	// outside the network, country, network, threat lists. Never the address itself.
+	Facts func(ctx context.Context, ip string) string
+	// OnBudget is told when a budget passes 80% (out false) or runs out (out true), once a period.
+	OnBudget func(ctx context.Context, msg string, out bool)
+
+	mu           sync.Mutex
+	agMu         sync.Mutex // one change to the settings at a time
+	cur          stored     // as last loaded or saved
+	loaded       bool
+	ag           agentsCfg
+	agentsLoaded bool
+	salt         []byte
+	hw           Hardware
+	ready        map[string]bool // "url|model" known to be downloaded
+	pull         *PullStatus
+	pullKey      string
+	pullCancel   context.CancelFunc
+	cloud        []CloudModel
+	cloudAt      time.Time
 }
 
 // NewService returns the integration. box seals the OpenRouter key.
@@ -166,7 +180,7 @@ func NewService(store Store, box *secret.Box, def Defaults, log *slog.Logger) *S
 		def.Model = DefaultModel
 	}
 	return &Service{OpenRouterURL: DefaultOpenRouter, store: store, box: box, def: def, log: log,
-		http: &http.Client{Timeout: 3 * time.Minute}, wake: make(chan struct{}, 1), hw: DetectHardware()}
+		http: &http.Client{Timeout: 3 * time.Minute}, wake: make(chan struct{}, 1), hw: DetectHardware(), ready: map[string]bool{}}
 }
 
 func (s *Service) load(ctx context.Context) (stored, error) {
@@ -229,18 +243,18 @@ func (s *Service) baseURL(svc CloudService) string {
 	return svc.base
 }
 
-// chatter is the model a cloud service runs, with the given key and model.
-func (s *Service) cloudChatter(svc CloudService, key, model string) chatter {
+// cloudChatter is the model a cloud service runs, with the given key, model and thinking level.
+func (s *Service) cloudChatter(svc CloudService, key, model, thinking string, allowFree bool) chatter {
 	base := s.baseURL(svc)
 	switch svc.ID {
 	case ProviderCloud:
-		return &openRouter{base: base, key: key, model: model, http: s.http}
+		return &openRouter{base: base, key: key, model: model, http: s.http, thinking: thinking, allowFree: allowFree}
 	case ProviderAnthropic:
-		return &anthropic{base: base, key: key, model: model, http: s.http}
+		return &anthropic{base: base, key: key, model: model, http: s.http, thinking: thinking}
 	case ProviderGoogle:
-		return &gemini{base: base, key: key, model: model, http: s.http}
+		return &gemini{base: base, key: key, model: model, http: s.http, thinking: thinking}
 	default: // OpenAI and NVIDIA
-		return &openAICompat{service: svc.Name, base: base, key: key, model: model, http: s.http}
+		return &openAICompat{service: svc.Name, base: base, key: key, model: model, http: s.http, thinking: thinking}
 	}
 }
 
@@ -263,7 +277,9 @@ type OllamaState struct {
 	Installed []LocalModel `json:"installed"`
 }
 
-// View is the Integrations card. The key is never included.
+// View is the AI Parsers settings as they were before the Agents page: the parser-drafting
+// task's worker and the services' settings. It's kept for the old API, and the Agents page reads
+// the parts about services (Ollama, hardware, the catalog) from it. Keys are never included.
 type View struct {
 	Settings
 	Configured     bool      `json:"configured"`
@@ -283,22 +299,36 @@ type View struct {
 	Pull     *PullStatus       `json:"pull,omitempty"`
 }
 
-// Get returns the settings, with Ollama's state when it runs on this server.
+// Get returns the settings, with Ollama's state when a model runs on this server.
 func (s *Service) Get(ctx context.Context) (View, error) {
 	st, err := s.load(ctx)
 	if err != nil {
 		return View{}, err
 	}
-	v := View{Settings: st.Settings, Configured: configured(st), Catalog: LocalCatalog, CloudSuggested: RecommendedCloud,
+	c, err := s.agents(ctx)
+	if err != nil {
+		return View{}, err
+	}
+	w, hasWorker := c.taskWorker(TaskParser)
+	v := View{Settings: st.Settings, Catalog: LocalCatalog, CloudSuggested: RecommendedCloud,
 		Services: CloudServices, HasKeys: map[string]bool{}, Models: map[string]string{}}
-	v.Enabled = v.Configured && !st.Disabled
+	if hasWorker {
+		v.Provider, v.SendAddresses = w.Provider, !w.Scramble
+		if IsCloud(w.Provider) {
+			v.CloudModel = w.Model
+		} else {
+			v.LocalModel = w.Model
+		}
+	}
+	v.Configured = hasWorker && workerConfigured(st, w)
+	v.Enabled = v.Configured && c.Tasks[TaskParser].Enabled
 	for id, k := range st.Keys {
 		v.HasKeys[id] = k != ""
 	}
 	for id, m := range st.Models {
 		v.Models[id] = m
 	}
-	if k := st.Keys[st.Provider]; k != "" {
+	if k := st.Keys[v.Provider]; k != "" {
 		v.HasKey = true
 		if _, err := s.box.Open(k); err != nil {
 			v.KeyUnreadable = true
@@ -313,7 +343,11 @@ func (s *Service) Get(ctx context.Context) (View, error) {
 	if v.CloudModel == "" && v.Provider == "" {
 		v.CloudModel = RecommendedCloud[0]
 	}
-	if !IsCloud(v.Provider) && CheckOllamaURL(v.OllamaURL) == nil {
+	local := !IsCloud(v.Provider)
+	for _, x := range c.Workers {
+		local = local || x.Provider == ProviderLocal
+	}
+	if local && CheckOllamaURL(v.OllamaURL) == nil {
 		o := newOllama(v.OllamaURL, "")
 		qctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		models, err := o.models(qctx)
@@ -336,7 +370,7 @@ func (s *Service) Get(ctx context.Context) (View, error) {
 		p := *s.pull
 		v.Pull = &p
 	}
-	v.Ready = v.Enabled && s.readyLocked(st)
+	v.Ready = v.Enabled && s.readyLocked(st, w)
 	s.mu.Unlock()
 	v.Recommended = Recommend(v.Hardware)
 	if v.LocalModel == "" {
@@ -345,15 +379,27 @@ func (s *Service) Get(ctx context.Context) (View, error) {
 	return v, nil
 }
 
-func (s *Service) readyLocked(st stored) bool {
-	if IsCloud(st.Provider) {
-		return st.Keys[st.Provider] != ""
+// readyLocked reports whether a worker can be asked now: a cloud worker with a key, or a local
+// one whose model is downloaded. s.mu is held.
+func (s *Service) readyLocked(st stored, w Worker) bool {
+	if IsCloud(w.Provider) {
+		return st.Keys[w.Provider] != ""
 	}
-	switch st.Provider {
-	case ProviderLocal:
-		return s.readyAt == st.OllamaURL+"|"+st.LocalModel
+	if w.Provider == ProviderLocal {
+		return s.ready[st.OllamaURL+"|"+w.Model]
 	}
 	return false
+}
+
+// WorkerReady reports whether a worker can be asked now.
+func (s *Service) WorkerReady(ctx context.Context, w Worker) bool {
+	st, err := s.current(ctx)
+	if err != nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return workerConfigured(st, w) && s.readyLocked(st, w)
 }
 
 func shortErr(err error) string {
@@ -371,11 +417,15 @@ var (
 	cloudModelRe = regexp.MustCompile(`^~?[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$`)
 )
 
-// Save stores the settings. key is for the cloud service keyFor (the chosen
-// provider when empty): nil keeps the saved key, "" removes it.
+// Save stores the settings the way the AI Parsers card did: the services' settings, and the
+// model as the parser-drafting task's worker (made, as "Default", if there's none). key is for
+// the cloud service keyFor (the chosen provider when empty): nil keeps the saved key, "" removes it.
 func (s *Service) Save(ctx context.Context, in Settings, keyFor string, key *string) error {
 	in.OllamaURL = strings.TrimRight(strings.TrimSpace(in.OllamaURL), "/")
 	in.LocalModel, in.CloudModel = strings.TrimSpace(in.LocalModel), strings.TrimSpace(in.CloudModel)
+	if _, err := s.agents(ctx); err != nil { // made from the old settings first, if they're new
+		return err
+	}
 	old, err := s.load(ctx)
 	if err != nil {
 		return err
@@ -402,6 +452,7 @@ func (s *Service) Save(ctx context.Context, in Settings, keyFor string, key *str
 			}
 		}
 	}
+	model := in.LocalModel
 	switch {
 	case in.Provider == ProviderLocal:
 		if err := CheckOllamaURL(in.OllamaURL); err != nil {
@@ -419,6 +470,7 @@ func (s *Service) Save(ctx context.Context, in Settings, keyFor string, key *str
 			return InputError("Enter your " + svc.Name + " API key (from " + strings.TrimPrefix(svc.KeyURL, "https://") + ").")
 		}
 		next.Models[in.Provider] = in.CloudModel
+		model = in.CloudModel
 	default:
 		return InputError("Choose where the model runs: on this server, or with a cloud service.")
 	}
@@ -433,8 +485,48 @@ func (s *Service) Save(ctx context.Context, in Settings, keyFor string, key *str
 	s.mu.Lock()
 	s.cur, s.loaded = next, true
 	s.mu.Unlock()
-	s.nudge()
-	return nil
+	_, err = s.updateAgents(ctx, func(c *agentsCfg) error {
+		w, ok := c.taskWorker(TaskParser)
+		if !ok {
+			c.NextWorker++
+			w = Worker{ID: c.NextWorker, Name: freeName(*c, "Default"), Thinking: "off"}
+			c.Workers = append(c.Workers, w)
+		}
+		w.Provider, w.Model, w.Scramble = in.Provider, model, IsCloud(in.Provider) && !in.SendAddresses
+		for i := range c.Workers {
+			if c.Workers[i].ID == w.ID {
+				c.Workers[i] = w
+			}
+		}
+		for _, t := range TaskList {
+			if ts := c.Tasks[t.ID]; ts.Worker == 0 {
+				if _, had := c.Tasks[t.ID]; !had || t.ID == TaskParser {
+					ts.Enabled = true
+				}
+				ts.Worker = w.ID
+				c.Tasks[t.ID] = ts
+			}
+		}
+		return nil
+	})
+	return err
+}
+
+// freeName is name, or name 2, 3... if a worker has it.
+func freeName(c agentsCfg, name string) string {
+	for n := 1; ; n++ {
+		try := name
+		if n > 1 {
+			try = fmt.Sprintf("%s %d", name, n)
+		}
+		taken := false
+		for _, w := range c.Workers {
+			taken = taken || strings.EqualFold(w.Name, try)
+		}
+		if !taken {
+			return try
+		}
+	}
 }
 
 func (s *Service) nudge() {
@@ -444,7 +536,7 @@ func (s *Service) nudge() {
 	}
 }
 
-// --- The integration ---
+// --- The parser-drafting switch, as the AI Parsers card had it ---
 
 // ID is the integration's id.
 func (s *Service) ID() string { return "ai" }
@@ -457,29 +549,41 @@ func (s *Service) Description() string {
 	return "Suggest a parser from sample log lines, with a model on this server or in the cloud."
 }
 
-// Info reports the card's state.
+// Info reports parser drafting's state.
 func (s *Service) Info(ctx context.Context) (integrations.Info, error) {
+	return s.TaskInfo(ctx, TaskParser)
+}
+
+// TaskInfo reports a task's state: whether it has a worker that's set up, whether it's on,
+// and a summary of its worker.
+func (s *Service) TaskInfo(ctx context.Context, task string) (integrations.Info, error) {
 	st, err := s.load(ctx)
 	if err != nil {
 		return integrations.Info{}, err
 	}
-	info := integrations.Info{Configured: configured(st), Enabled: configured(st) && !st.Disabled}
+	c, err := s.agents(ctx)
+	if err != nil {
+		return integrations.Info{}, err
+	}
+	w, ok := c.taskWorker(task)
+	info := integrations.Info{Configured: ok && workerConfigured(st, w)}
+	info.Enabled = info.Configured && (c.Tasks[task].Enabled || task == TaskAlerts)
 	if !info.Configured {
 		return info, nil
 	}
 	s.mu.Lock()
-	ready, pull := s.readyLocked(st), s.pull
+	ready, pull := s.readyLocked(st, w), s.pull
 	s.mu.Unlock()
-	switch svc, cloud := cloudService(st.Provider); {
+	switch svc, cloud := cloudService(w.Provider); {
 	case cloud:
-		info.Summary = "In the cloud with " + svc.Name + ": " + st.CloudModel + "."
+		info.Summary = "In the cloud with " + svc.Name + ": " + w.Model + "."
 	default:
-		info.Summary = "On this server with Ollama: " + st.LocalModel + "."
+		info.Summary = "On this server with Ollama: " + w.Model + "."
 		if info.Enabled && !ready {
 			switch {
-			case pull != nil && pull.Model == st.LocalModel && pull.Running && pull.Total > 0:
+			case pull != nil && pull.Model == w.Model && pull.Running && pull.Total > 0:
 				info.Summary += fmt.Sprintf(" Downloading, %d%%.", pull.Completed*100/pull.Total)
-			case pull != nil && pull.Model == st.LocalModel && pull.Error != "":
+			case pull != nil && pull.Model == w.Model && pull.Error != "":
 				info.Summary += " The download failed: " + pull.Error
 			default:
 				info.Summary += " Waiting for Ollama."
@@ -489,28 +593,21 @@ func (s *Service) Info(ctx context.Context) (integrations.Info, error) {
 	return info, nil
 }
 
-// SetEnabled turns it on or off, keeping the settings.
+// SetEnabled turns parser drafting on or off, keeping its worker.
 func (s *Service) SetEnabled(ctx context.Context, on bool) error {
 	st, err := s.load(ctx)
 	if err != nil {
 		return err
 	}
-	if on && !configured(st) {
-		return InputError("Set up AI Parsers first.")
-	}
-	st.Disabled = !on
-	b, err := json.Marshal(st)
+	c, err := s.agents(ctx)
 	if err != nil {
 		return err
 	}
-	if err := s.store.SetSetting(ctx, settingKey, string(b)); err != nil {
-		return err
+	w, ok := c.taskWorker(TaskParser)
+	if on && (!ok || !workerConfigured(st, w)) {
+		return InputError("Set up AI Parsers first.")
 	}
-	s.mu.Lock()
-	s.cur, s.loaded = st, true
-	s.mu.Unlock()
-	s.nudge()
-	return nil
+	return s.SetTask(ctx, TaskParser, c.Tasks[TaskParser].Worker, on)
 }
 
 // Status is what the Parsers page needs: whether to offer suggestions.
@@ -519,6 +616,8 @@ type Status struct {
 	Ready    bool   `json:"ready"`
 	Model    string `json:"model,omitempty"`
 	Provider string `json:"provider,omitempty"`
+	// Explain is whether alerts can be explained (the explainer has a worker and is on).
+	Explain bool `json:"explain,omitempty"`
 }
 
 // Status reports from memory, so it is cheap enough for every page load. A nil Service is off.
@@ -528,17 +627,26 @@ func (s *Service) Status() Status {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := s.cur
-	if !configured(st) || st.Disabled {
-		return Status{}
+	st, c := s.cur, s.ag
+	if !s.agentsLoaded {
+		c = agentsFrom(st)
 	}
-	return Status{Enabled: true, Ready: s.readyLocked(st), Model: s.model(st), Provider: st.Provider}
+	var out Status
+	if w, ok := c.taskWorker(TaskExplain); ok && workerConfigured(st, w) && c.Tasks[TaskExplain].Enabled {
+		out.Explain = true
+	}
+	w, ok := c.taskWorker(TaskParser)
+	if !ok || !workerConfigured(st, w) || !c.Tasks[TaskParser].Enabled {
+		return out
+	}
+	out.Enabled, out.Ready, out.Model, out.Provider = true, s.readyLocked(st, w), w.Model, w.Provider
+	return out
 }
 
-// --- Keeping the local model ready ---
+// --- Keeping local models ready ---
 
-// Run keeps the chosen local model downloaded while AI Parsers is on, and
-// re-reads the settings now and then (a restore or another change).
+// Run keeps every local worker's model downloaded, and re-reads the settings now and then
+// (a restore or another change).
 func (s *Service) Run(ctx context.Context) {
 	t := time.NewTicker(30 * time.Second)
 	defer t.Stop()
@@ -561,26 +669,44 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) check(ctx context.Context) {
 	st, err := s.load(ctx)
 	if err != nil {
-		s.log.Warn("couldn't read the AI Parsers settings", "err", err)
+		s.log.Warn("couldn't read the AI settings", "err", err)
 		return
 	}
-	want := ""
-	if configured(st) && !st.Disabled && st.Provider == ProviderLocal && CheckOllamaURL(st.OllamaURL) == nil {
-		want = st.OllamaURL + "|" + st.LocalModel
+	s.reloadAgents()
+	c, err := s.agents(ctx)
+	if err != nil {
+		s.log.Warn("couldn't read the Agents settings", "err", err)
+		return
+	}
+	var models []string
+	want := map[string]bool{}
+	if CheckOllamaURL(st.OllamaURL) == nil {
+		for _, w := range c.Workers {
+			k := st.OllamaURL + "|" + w.Model
+			if w.Provider == ProviderLocal && w.Model != "" && !want[k] {
+				want[k] = true
+				models = append(models, w.Model)
+			}
+		}
 	}
 	s.mu.Lock()
-	if s.pullCancel != nil && s.pullKey != want { // the choice changed: stop the old download
+	if s.pullCancel != nil && !want[s.pullKey] { // no worker needs it now: stop the download
 		s.pullCancel()
 		s.pullCancel, s.pullKey = nil, ""
 	}
 	busy := s.pullCancel != nil
+	for k := range s.ready {
+		if !want[k] {
+			delete(s.ready, k)
+		}
+	}
 	s.mu.Unlock()
-	if want == "" || busy {
+	if len(models) == 0 {
 		return
 	}
-	o := newOllama(st.OllamaURL, st.LocalModel)
+	o := newOllama(st.OllamaURL, "")
 	qctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	models, err := o.models(qctx)
+	installed, err := o.models(qctx)
 	if err == nil && o.usingGPU(qctx) {
 		s.mu.Lock()
 		s.hw.GPU = true
@@ -589,35 +715,44 @@ func (s *Service) check(ctx context.Context) {
 	cancel()
 	if err != nil {
 		s.mu.Lock()
-		wasReady := s.readyAt == want
-		s.readyAt = ""
+		wasReady := len(s.ready) > 0
+		s.ready = map[string]bool{}
 		s.mu.Unlock()
 		if wasReady {
-			s.log.Warn("Ollama can't be reached; AI parser suggestions are paused", "url", st.OllamaURL, "err", err)
+			s.log.Warn("Ollama can't be reached; local AI workers are paused", "url", st.OllamaURL, "err", err)
 		}
 		return
 	}
-	if hasModel(models, st.LocalModel) {
+	missing := ""
+	for _, m := range models {
+		k := st.OllamaURL + "|" + m
+		have := hasModel(installed, m)
 		s.mu.Lock()
-		if s.readyAt != want {
-			s.log.Info("AI parser help is ready", "model", st.LocalModel, "url", st.OllamaURL)
+		if have && !s.ready[k] {
+			s.log.Info("a local AI model is ready", "model", m, "url", st.OllamaURL)
 		}
-		s.readyAt = want
+		s.ready[k] = have
 		s.mu.Unlock()
+		if !have && missing == "" {
+			missing = m
+		}
+	}
+	if busy || missing == "" {
 		return
 	}
-	// Download it, in the background, reporting progress to the page.
+	// Download it, in the background, reporting progress to the page; one at a time.
+	key := st.OllamaURL + "|" + missing
 	pctx, pcancel := context.WithCancel(ctx)
 	s.mu.Lock()
-	s.readyAt = ""
-	s.pullKey, s.pullCancel = want, pcancel
-	s.pull = &PullStatus{Model: st.LocalModel, Status: "starting", Running: true}
+	s.pullKey, s.pullCancel = key, pcancel
+	s.pull = &PullStatus{Model: missing, Status: "starting", Running: true}
 	s.mu.Unlock()
-	s.log.Info("downloading the AI model; this happens once", "model", st.LocalModel)
+	s.log.Info("downloading an AI model; this happens once", "model", missing)
+	po := newOllama(st.OllamaURL, missing)
 	go func() {
-		err := o.pull(pctx, func(status string, done, total int64) {
+		err := po.pull(pctx, func(status string, done, total int64) {
 			s.mu.Lock()
-			if s.pull != nil && s.pull.Model == st.LocalModel {
+			if s.pull != nil && s.pull.Model == missing {
 				s.pull.Status = status
 				// Ollama reports each file of the model in turn; follow the largest.
 				if total > 0 && total >= s.pull.Total {
@@ -627,101 +762,93 @@ func (s *Service) check(ctx context.Context) {
 			s.mu.Unlock()
 		})
 		s.mu.Lock()
-		if s.pull != nil && s.pull.Model == st.LocalModel {
+		if s.pull != nil && s.pull.Model == missing {
 			s.pull.Running = false
 			if err != nil && pctx.Err() == nil {
 				s.pull.Error = err.Error()
 			}
 		}
-		if s.pullKey == want {
+		if s.pullKey == key {
 			s.pullCancel, s.pullKey = nil, ""
 		}
 		s.mu.Unlock()
 		pcancel()
 		if err != nil && pctx.Err() == nil {
-			s.log.Warn("AI model download failed; it will be retried", "model", st.LocalModel, "err", err)
+			s.log.Warn("AI model download failed; it will be retried", "model", missing, "err", err)
 		}
 		s.nudge()
 	}()
 }
 
-// --- Suggesting ---
+// --- Asking ---
 
-// chatterFor opens the chosen model for a request, masked for the cloud
-// unless sending addresses is on. A nil Service is off, and so is one that
-// isn't set up; unless evenIfOff is true, so is one that's switched off.
-func (s *Service) chatterFor(ctx context.Context, evenIfOff bool) (chatter, error) {
-	if s == nil {
-		return nil, ErrOff
-	}
-	st, err := s.current(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !configured(st) || (st.Disabled && !evenIfOff) {
-		return nil, ErrOff
-	}
-	switch svc, cloud := cloudService(st.Provider); {
-	case cloud:
-		key, err := s.box.Open(st.Keys[svc.ID])
-		if err != nil {
-			return nil, InputError("The saved " + svc.Name + " key can't be read on this server; enter it again on the Integrations page.")
-		}
-		var ch chatter = s.cloudChatter(svc, key, st.Models[svc.ID])
-		if o, ok := ch.(*openRouter); ok {
-			o.allowFree = st.AllowFree
-		}
-		if !st.SendAddresses {
-			ch = newMasker(ch)
-		}
-		return ch, nil
-	default:
-		s.mu.Lock()
-		ready := s.readyLocked(st)
-		s.mu.Unlock()
-		if !ready {
-			return nil, ErrNotReady
-		}
-		return newOllama(st.OllamaURL, st.LocalModel), nil
-	}
-}
-
-// Using describes the chosen model for an audit entry, and whether asking it
-// sends data off this server.
+// Using describes parser drafting's model for an audit entry, and whether asking it sends data
+// off this server.
 func (s *Service) Using(ctx context.Context) (name string, cloud bool) {
+	return s.TaskUsing(ctx, TaskParser)
+}
+
+// TaskUsing describes a task's worker's model, and whether asking it sends data off this server.
+func (s *Service) TaskUsing(ctx context.Context, task string) (name string, cloud bool) {
 	if s == nil {
 		return "", false
 	}
-	st, err := s.current(ctx)
-	if err != nil || !configured(st) {
+	c, err := s.agents(ctx)
+	if err != nil {
 		return "", false
 	}
-	if svc, isCloud := cloudService(st.Provider); isCloud {
-		return svc.Name + " " + st.Models[svc.ID], true
+	st, err := s.current(ctx)
+	if err != nil {
+		return "", false
 	}
-	return "Ollama " + st.LocalModel, false
+	w, ok := c.taskWorker(task)
+	if !ok || !workerConfigured(st, w) {
+		return "", false
+	}
+	return describe(w)
 }
 
-// Suggest proposes a parser for sample lines with the chosen model.
+// Suggest proposes a parser for sample lines with parser drafting's worker.
 func (s *Service) Suggest(ctx context.Context, lines []string) (*Suggestion, error) {
-	ch, err := s.chatterFor(ctx, false)
-	if err != nil {
-		return nil, err
-	}
-	return suggest(ctx, ch, s.log, lines)
+	return s.SuggestBy(ctx, "", lines)
 }
 
-// Ask puts one question to the model chosen on the AI Parsers card and returns
-// its JSON answer, in the shape the schema describes. Other integrations that
-// need a model (AI Alerts) use it, so the choice of model, its key and the
-// masking of addresses are made once. It doesn't need AI Parsers to be switched
-// on, only set up.
+// SuggestBy is Suggest, recording who asked.
+func (s *Service) SuggestBy(ctx context.Context, by string, lines []string) (*Suggestion, error) {
+	var out *Suggestion
+	err := s.once(ctx, TaskParser, by, false, func(ctx context.Context) (int, string, error) {
+		ch, _, err := s.chatterFor(ctx, TaskParser, false)
+		if err != nil {
+			return len(lines), "", err
+		}
+		out, err = suggest(ctx, ch, s.log, lines)
+		if err != nil {
+			return len(lines), "", err
+		}
+		return len(lines), fmt.Sprintf("Drafted a parser that matches %d of %d lines.", out.Matched, out.Total), nil
+	})
+	return out, err
+}
+
+// Ask puts one question to the worker doing alert suggestions and returns its JSON answer, in
+// the shape the schema describes. It doesn't need the task switched on, only a worker.
 func (s *Service) Ask(ctx context.Context, system, user string, schema any) (string, error) {
-	ch, err := s.chatterFor(ctx, true)
-	if err != nil {
-		return "", err
-	}
-	return ch.chat(ctx, []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": user}}, schema)
+	return s.AskTask(ctx, TaskAlerts, "", system, user, schema)
+}
+
+// AskTask puts one question to a task's worker. Inside a run (Begin) it counts on that run;
+// otherwise it is a run of its own.
+func (s *Service) AskTask(ctx context.Context, task, by, system, user string, schema any) (string, error) {
+	var out string
+	err := s.once(ctx, task, by, true, func(ctx context.Context) (int, string, error) {
+		ch, _, err := s.chatterFor(ctx, task, true)
+		if err != nil {
+			return 0, "", err
+		}
+		out, err = ch.chat(ctx, []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": user}}, schema)
+		return 0, "", err
+	})
+	return out, err
 }
 
 // --- Testing ---
