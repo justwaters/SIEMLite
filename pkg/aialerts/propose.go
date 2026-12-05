@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"siemlite/pkg/ai"
 	"siemlite/pkg/search"
 	"siemlite/pkg/storage"
 )
@@ -89,14 +90,7 @@ func shape(msg string) string {
 	msg = ipShape.ReplaceAllString(msg, "<ip>")
 	msg = hexRun.ReplaceAllString(msg, "<hex>")
 	msg = digits.ReplaceAllString(msg, "#")
-	return clip(msg, 200)
-}
-
-func clip(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
-		return s
-	}
-	return string([]rune(s)[:n]) + "…"
+	return ai.Clip(msg, 200)
 }
 
 type tally map[string]int
@@ -118,7 +112,7 @@ func (t tally) top(n int) string {
 	}
 	parts := make([]string, len(all))
 	for i, e := range all {
-		parts[i] = fmt.Sprintf("%s (%d)", clip(e.k, 60), e.n)
+		parts[i] = fmt.Sprintf("%s (%d)", ai.Clip(e.k, 60), e.n)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -149,7 +143,7 @@ func digest(events []storage.Record) string {
 		}
 		si := shapes[k]
 		if si == nil {
-			si = &shapeInfo{example: clip(spaces.ReplaceAllString(e.Message, " "), 200), program: e.Source, ips: map[string]bool{}, users: map[string]bool{}}
+			si = &shapeInfo{example: ai.Clip(spaces.ReplaceAllString(e.Message, " "), 200), program: e.Source, ips: map[string]bool{}, users: map[string]bool{}}
 			shapes[k] = si
 		}
 		si.count++
@@ -321,7 +315,7 @@ func (s *Service) propose(ctx context.Context, set Settings) (outcome, error) {
 		prop, reason := s.check(ctx, p, rules, lookback)
 		if reason != "" {
 			dropped++
-			s.log.Info("AI Alerts dropped a proposed rule", "name", clip(p.Name, 80), "why", reason)
+			s.log.Info("AI Alerts dropped a proposed rule", "name", ai.Clip(p.Name, 80), "why", reason)
 			continue
 		}
 		prop.Model = model
@@ -393,8 +387,8 @@ func (s *Service) check(ctx context.Context, p proposal, rules []storage.Rule, l
 	if matched == 0 {
 		return storage.Proposal{}, "its search matches nothing in the logs"
 	}
-	out := storage.Proposal{Name: p.Name, Description: clip(p.Description, 300), Severity: p.Severity, Query: p.Query, GroupBy: p.GroupBy,
-		Threshold: p.Threshold, WindowMinutes: p.WindowMinutes, Reasoning: clip(p.Reasoning, 300), Matched: matched}
+	out := storage.Proposal{Name: p.Name, Description: ai.Clip(p.Description, 300), Severity: p.Severity, Query: p.Query, GroupBy: p.GroupBy,
+		Threshold: p.Threshold, WindowMinutes: p.WindowMinutes, Reasoning: ai.Clip(p.Reasoning, 300), Matched: matched}
 	if p.MinSeverity > 0 {
 		out.MinSeverity = &p.MinSeverity
 	}

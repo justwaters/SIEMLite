@@ -237,8 +237,23 @@ func (s *Server) handleSaveTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if task == ai.TaskAlerts && s.deps.AIAlerts != nil && req.IntervalHours != 0 {
-		if err := s.deps.AIAlerts.Save(ctx, aialerts.Settings{IntervalHours: req.IntervalHours, LookbackHours: req.LookbackHours}); err != nil {
+	// Everything is checked before anything is saved, so a refusal changes nothing.
+	alerts := task == ai.TaskAlerts && s.deps.AIAlerts != nil
+	sched := aialerts.Settings{IntervalHours: req.IntervalHours, LookbackHours: req.LookbackHours}
+	if alerts && req.IntervalHours != 0 {
+		if err := aialerts.CheckSettings(sched); err != nil {
+			s.agentsError(w, "check the Alert suggestions schedule", err)
+			return
+		}
+	}
+	if alerts && req.Enabled {
+		if err := s.deps.AI.CheckTaskWorker(ctx, req.Worker); err != nil {
+			s.agentsError(w, "check the worker", err)
+			return
+		}
+	}
+	if alerts && req.IntervalHours != 0 {
+		if err := s.deps.AIAlerts.Save(ctx, sched); err != nil {
 			s.agentsError(w, "save the Alert suggestions schedule", err)
 			return
 		}

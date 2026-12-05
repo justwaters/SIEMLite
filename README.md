@@ -704,12 +704,14 @@ scrambled first. Add as many as you like, for example a fast cheap one for routi
   key and model without saving.
 - **Thinking**: Off (the model's default), Low, Medium or High. It is passed to the service in its own form, as reasoning
   effort for OpenRouter and OpenAI, a thinking budget for Anthropic and Gemini, and `think` for Ollama. More thinking can
-  give better answers, more slowly and for more tokens. A model that can't think may refuse, which **Test** shows.
+  give better answers, more slowly and for more tokens. If a model refuses its level (one that can't think), SIEMLite asks
+  again without one, keeps doing so, and says so on the worker.
 - **Scrambling** (each worker has its own switch; on by default for the cloud, off for this server): what it's sent is
   scrambled as set under [Masking](#masking) before it leaves, and the answer is changed back.
 
 Upgrading from a version before the Agents page turns the AI Parsers settings into a worker called **Default** that does
-every task, scrambled as before (cloud models only). The `-ai-url` and `-ai-model` flags still give the starting worker
+parser drafting and alert suggestions, scrambled as before (cloud models only). The Alert explainer is new, so after an
+upgrade it starts off; turn it on on the Tasks tab. On a new install the first worker you add does every task. The `-ai-url` and `-ai-model` flags still give the starting worker
 until settings are saved.
 
 ### Tasks
@@ -754,8 +756,9 @@ tokens, with an optional cap per run. It is SIEMLite's own count, not the provid
 - **The table** shows what has been used this period and, at the period's rate so far, the day it would run out.
 
 OpenRouter reports what each answer cost. Models on this server cost nothing. For other services, enter the model's price
-(dollars per million input and output tokens) under **Prices**; a run of a model with no price counts in tokens only, and
-the table says how many such runs a dollar budget left out.
+(dollars per million input and output tokens) under **Prices**. A run of a model with no price counts in tokens only, and
+a dollar budget for such a model says plainly that it can't count it (so it can't stop it) until you add a price or use
+a token budget.
 
 ### Masking
 
@@ -764,7 +767,8 @@ What scrambling replaces, for every worker that scrambles:
 - **IP addresses**: **None**, **Keep subnet** or **Full**.
   - **Full** gives each address its own stand-in, from `240.0.0.0/4` or `2001:db8:5c::/48`.
   - **Keep subnet** gives each `/24` (or `/64`) one stand-in network and keeps the host part. The model can tell which
-    addresses share a subnet, which shows the network's layout but not its real numbers.
+    addresses share a subnet, which shows the network's layout but not its real numbers. There is room for about a million
+    IPv4 and 16 million IPv6 networks; past that, an address gets a stand-in of its own.
   - The model can't recognise a stand-in, so it is told what SIEMLite knows about each one: inside or outside the
     network, country, network (AS number and name), and any threat list it is on.
 - **Email and MAC addresses**: On or Off.

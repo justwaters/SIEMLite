@@ -9,6 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"siemlite/api"
+	"siemlite/pkg/ai"
+	"siemlite/pkg/aialerts"
 	"siemlite/pkg/auth"
 )
 
@@ -161,5 +164,49 @@ func TestAgentsPage(t *testing.T) {
 	}
 	if got := e.call(root, "DELETE", fmt.Sprintf("/api/v1/agents/workers/%d", v.Workers[0].ID), nil, nil, nil); got != 204 {
 		t.Errorf("remove worker = %d", got)
+	}
+}
+
+// Turning on Alert suggestions with a worker that can't do it, or a schedule that isn't
+// offered, is refused and changes nothing.
+func TestAlertSuggestionsRefusalChangesNothing(t *testing.T) {
+	e := newEnvWith(t, func(d *api.Deps) {
+		d.AIAlerts = aialerts.New(d.Repo, d.Search, d.AI.ForTask(ai.TaskAlerts), d.Audit, nil)
+	})
+	e.user("root", auth.RoleAdmin)
+	root := e.client()
+	e.login(root, "root", password)
+	if got := e.call(root, "PUT", "/api/v1/agents/keys/openrouter", map[string]string{"api_key": "sk-or-good"}, nil, nil); got != 204 {
+		t.Fatalf("save key = %d", got)
+	}
+	if got := e.call(root, "POST", "/api/v1/agents/workers", map[string]any{"name": "Cloud", "provider": "openrouter", "model": "~anthropic/claude-haiku-latest"}, nil, nil); got != 200 {
+		t.Fatalf("add worker = %d", got)
+	}
+	type view struct {
+		Tasks []struct {
+			ID     string `json:"id"`
+			Worker int64  `json:"worker"`
+		} `json:"tasks"`
+		Alerts struct {
+			Enabled       bool `json:"enabled"`
+			IntervalHours int  `json:"interval_hours"`
+		} `json:"alerts"`
+	}
+	for _, body := range []map[string]any{
+		{"worker": 99, "enabled": true, "interval_hours": 1, "lookback_hours": 24},
+		{"worker": 0, "enabled": true, "interval_hours": 1, "lookback_hours": 24},
+		{"worker": 1, "enabled": true, "interval_hours": 5, "lookback_hours": 24},
+	} {
+		if got := e.call(root, "PUT", "/api/v1/agents/tasks/alerts", body, nil, nil); got != 400 {
+			t.Errorf("%v = %d", body, got)
+		}
+		var v view
+		e.call(root, "GET", "/api/v1/agents", nil, &v, nil)
+		if v.Alerts.Enabled || v.Alerts.IntervalHours != 6 || v.Tasks[1].Worker != 1 {
+			t.Errorf("after refusing %v: %+v", body, v)
+		}
+	}
+	if got := e.call(root, "PUT", "/api/v1/agents/tasks/alerts", map[string]any{"worker": 1, "enabled": true, "interval_hours": 24, "lookback_hours": 24}, nil, nil); got != 204 {
+		t.Errorf("a good change = %d", got)
 	}
 }

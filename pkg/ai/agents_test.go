@@ -442,3 +442,134 @@ func TestExplainAnAlert(t *testing.T) {
 		t.Errorf("explain when off = %v", err)
 	}
 }
+
+// A warning already sent this period isn't sent again because the budgets were saved.
+func TestBudgetWarningsSurviveASave(t *testing.T) {
+	ctx := context.Background()
+	cost := 0.002
+	srv, _ := usageServer(t, `{"ok":true}`, &cost)
+	s, _, _ := cloudWorker(t, srv.URL, false)
+	var told int
+	s.OnBudget = func(context.Context, string, bool) { told++ }
+	// 1,500 tokens a run against 1,800: the first run passes 80%.
+	if err := s.SaveBudgets(ctx, []Budget{{Scope: "task", Target: TaskAlerts, Unit: "tokens", Amount: 1800, Period: "month"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AskTask(ctx, TaskAlerts, "", "s", "u", map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	if told != 1 {
+		t.Fatalf("warnings after passing 80%% = %d", told)
+	}
+	v, _ := s.Overview(ctx)
+	if err := s.SaveBudgets(ctx, []Budget{v.Budgets[0].Budget}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Begin(ctx, TaskAlerts, "", true); err != nil {
+		t.Fatal(err)
+	}
+	if told != 1 {
+		t.Errorf("saving the budgets sent the warning again: %d", told)
+	}
+}
+
+// A worker budget given as "01" is kept as "1" and applies.
+func TestWorkerBudgetTargetIsNormalized(t *testing.T) {
+	ctx := context.Background()
+	cost := 0.002
+	srv, _ := usageServer(t, `{"ok":true}`, &cost)
+	s, _, _ := cloudWorker(t, srv.URL, false)
+	if err := s.SaveBudgets(ctx, []Budget{{Scope: "worker", Target: " 01", Unit: "tokens", Amount: 1, Period: "day"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AskTask(ctx, TaskAlerts, "", "s", "u", map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AskTask(ctx, TaskAlerts, "", "s", "u", map[string]any{}); !IsPaused(err) {
+		t.Errorf("the budget didn't apply: %v", err)
+	}
+	if v, _ := s.Overview(ctx); v.Budgets[0].Target != "1" {
+		t.Errorf("target = %q", v.Budgets[0].Target)
+	}
+}
+
+// A model that refuses a thinking level is asked again without it, and from then on without it.
+func TestThinkingLevelARefusedModelDropsIt(t *testing.T) {
+	ctx := context.Background()
+	var mu sync.Mutex
+	var withReasoning, plain int
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /chat/completions", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		if strings.Contains(string(b), `"reasoning"`) {
+			withReasoning++
+			w.WriteHeader(400)
+			io.WriteString(w, `{"error":{"message":"reasoning is not supported for this model"}}`)
+			return
+		}
+		plain++
+		json.NewEncoder(w).Encode(map[string]any{"choices": []map[string]any{{"message": map[string]any{"content": `{"ok":true}`}}}})
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	s, _ := newTestService(t, Defaults{})
+	s.OpenRouterURL = srv.URL
+	if err := s.SaveKey(ctx, ProviderCloud, "sk-or-test"); err != nil {
+		t.Fatal(err)
+	}
+	w, err := s.SaveWorker(ctx, Worker{Name: "Thinker", Provider: ProviderCloud, Model: "x/no-think-" + t.Name(), Thinking: "low"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if _, err := s.AskTask(ctx, TaskAlerts, "", "s", "u", map[string]any{}); err != nil {
+			t.Fatalf("ask %d = %v", i, err)
+		}
+	}
+	if withReasoning != 1 || plain != 2 || !ThinkingRefused(w) {
+		t.Errorf("with reasoning %d, plain %d, refused %v", withReasoning, plain, ThinkingRefused(w))
+	}
+	if v, _ := s.Overview(ctx); !strings.Contains(v.Workers[0].Status, "refused its thinking level") {
+		t.Errorf("status = %q", v.Workers[0].Status)
+	}
+}
+
+// A real user name with a backslash, put back into a JSON answer, keeps the answer valid JSON.
+func TestUnmaskedJSONStaysValid(t *testing.T) {
+	ctx := context.Background()
+	s := scrambleService(t)
+	a := &answerer{reply: func(sent string) string {
+		u := regexp.MustCompile(`user\d+`).FindString(sent)
+		return `{"summary":"` + u + ` logged on to a host","why":"x","check_first":[]}`
+	}}
+	got, err := s.newStableMasker(a, Masking{IP: "full", Users: true}).chat(ctx, []map[string]string{{"role": "user", "content": `account: CORP\jdoe logged on`}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ex Explanation
+	if err := json.Unmarshal([]byte(got), &ex); err != nil || ex.Summary != `CORP\jdoe logged on to a host` {
+		t.Errorf("answer = %s (%v)", got, err)
+	}
+}
+
+// IPv6 networks keep their subnets too, and a host the model names in one maps back.
+func TestScramblingKeepsIPv6Subnets(t *testing.T) {
+	ctx := context.Background()
+	s := scrambleService(t)
+	a := &answerer{reply: func(sent string) string {
+		net := regexp.MustCompile(`2001:db8:5d[0-9a-f:]*?::`).FindString(sent)
+		if net == "" {
+			net = regexp.MustCompile(`(2001:db8:5d[0-9a-f]*:[0-9a-f]+):`).FindStringSubmatch(sent)[1] + "::"
+		}
+		return "look at " + net + "beef"
+	}}
+	got, err := s.newStableMasker(a, Masking{IP: "subnet"}).chat(ctx, []map[string]string{{"role": "user", "content": "from 2001:470:1:2::10 and 2001:470:1:2::11"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(a.sent[0], "2001:470") || got != "look at 2001:470:1:2::beef" {
+		t.Errorf("sent %s, got %s", a.sent[0], got)
+	}
+}

@@ -40,6 +40,8 @@ type BudgetView struct {
 	State    string  `json:"state"`              // ok, warn (80% or more), out
 	Unpriced int     `json:"unpriced"`           // runs in the period whose cost isn't known (dollar budgets undercount them)
 	Forecast int64   `json:"forecast,omitempty"` // when it runs out at this period's rate, if before it resets
+	// Uncounted says why a dollar budget can't count its runs (a model with no price), if it can't.
+	Uncounted string `json:"uncounted,omitempty"`
 }
 
 // AgentsView is everything the Agents page shows.
@@ -106,6 +108,9 @@ func (s *Service) Overview(ctx context.Context) (AgentsView, error) {
 		default:
 			wv.Status = "Waiting for Ollama to have the model."
 		}
+		if ThinkingRefused(w) {
+			wv.Status += " The model refused its thinking level, so it is asked without one."
+		}
 		for _, t := range TaskList {
 			if c.Tasks[t.ID].Worker == w.ID {
 				wv.Tasks = append(wv.Tasks, t.ID)
@@ -161,12 +166,18 @@ func (s *Service) Overview(ctx context.Context) (AgentsView, error) {
 			}
 			bv.Used, bv.Unpriced = budgetUsed(b, spent), spent.Unpriced
 		}
+		var w Worker
+		var hasWorker bool
 		if b.Scope == "worker" {
 			id, _ := strconv.ParseInt(b.Target, 10, 64)
-			w, _ := c.worker(id)
+			w, hasWorker = c.worker(id)
 			bv.Label = "Worker: " + w.Name
 		} else {
+			w, hasWorker = c.taskWorker(b.Target)
 			bv.Label = "Task: " + TaskName(b.Target)
+		}
+		if b.Unit == "usd" && hasWorker && !costKnown(c, w) {
+			bv.Uncounted = "The model " + w.Model + " has no price and its service doesn't report cost, so its runs count as $0 and this budget can't stop it. Add its price under Prices, or use a token budget."
 		}
 		switch {
 		case bv.Used >= b.Amount:
@@ -185,4 +196,10 @@ func (s *Service) Overview(ctx context.Context) (AgentsView, error) {
 		v.Budgets = append(v.Budgets, bv)
 	}
 	return v, nil
+}
+
+// costKnown reports whether a worker's runs have a cost: reported by the service (OpenRouter),
+// free (this server), or priced from the list.
+func costKnown(c agentsCfg, w Worker) bool {
+	return w.Provider == ProviderCloud || w.Provider == ProviderLocal || priceFor(c, w) != nil
 }

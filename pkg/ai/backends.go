@@ -98,7 +98,7 @@ func ollamaError(path string, code int) error {
 		}
 		return fmt.Errorf("ollama %s: not found (is the model name right?)", path)
 	}
-	return fmt.Errorf("ollama %s: %d %s", path, code, http.StatusText(code))
+	return &serviceError{service: "ollama " + path, status: code, msg: fmt.Sprintf("%d %s", code, http.StatusText(code))}
 }
 
 func (o *ollama) chat(ctx context.Context, msgs []map[string]string, schema any) (string, error) {
@@ -359,7 +359,7 @@ func (o *openRouter) call(ctx context.Context, method, path string, in, out any)
 		if strings.Contains(strings.ToLower(msg), "data policy") {
 			return errors.New("OpenRouter has no company that can run " + o.model + " under SIEMLite's rule of only using " +
 				"companies that don't keep or train on what they are sent. Free models usually run only on companies that do. " +
-				"Pick a model that isn't free, or allow free models under Integrations > AI Parsers. (OpenRouter said: " + msg + ")")
+				"Pick a model that isn't free, or allow free OpenRouter models under Services on the Agents page. (OpenRouter said: " + msg + ")")
 		}
 		switch resp.StatusCode {
 		case http.StatusUnauthorized:
@@ -367,7 +367,7 @@ func (o *openRouter) call(ctx context.Context, method, path string, in, out any)
 		case http.StatusPaymentRequired:
 			return errors.New("the OpenRouter account is out of credit: " + msg)
 		}
-		return errors.New("OpenRouter: " + msg)
+		return &serviceError{service: "OpenRouter", status: resp.StatusCode, msg: msg}
 	}
 	return json.Unmarshal(b, out)
 }

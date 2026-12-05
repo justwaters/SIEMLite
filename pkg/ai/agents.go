@@ -182,7 +182,9 @@ func agentsFrom(st stored) agentsCfg {
 	}
 	c.Tasks[TaskParser] = TaskSetting{Worker: c.NextWorker, Enabled: !st.Disabled}
 	c.Tasks[TaskAlerts] = TaskSetting{Worker: c.NextWorker, Enabled: true}
-	c.Tasks[TaskExplain] = TaskSetting{Worker: c.NextWorker, Enabled: true}
+	// The explainer is new. On an upgrade it starts off, so alerts don't go to a model until an
+	// admin turns it on; on a new install it comes on with the first worker an admin adds.
+	c.Tasks[TaskExplain] = TaskSetting{Worker: c.NextWorker, Enabled: len(c.Workers) == 0}
 	return c
 }
 
@@ -365,11 +367,16 @@ func (s *Service) SaveWorker(ctx context.Context, w Worker) (Worker, error) {
 			if len(c.Workers) >= 50 {
 				return InputError("There can be up to 50 workers.")
 			}
+			first := len(c.Workers) == 0
 			c.NextWorker++
 			w.ID = c.NextWorker
 			c.Workers = append(c.Workers, w)
 			// A first worker takes every task that has none, so setting one up is enough to start.
+			// Later ones take nothing: a task left without a worker stays that way.
 			for _, t := range TaskList {
+				if !first {
+					break
+				}
 				if ts := c.Tasks[t.ID]; ts.Worker == 0 {
 					if _, had := c.Tasks[t.ID]; !had {
 						ts.Enabled = true
@@ -425,6 +432,29 @@ func (s *Service) DeleteWorker(ctx context.Context, id int64) (Worker, error) {
 		return nil
 	})
 	return gone, err
+}
+
+// CheckTaskWorker says why a worker can't do a task, if it can't: it doesn't exist, or isn't set up.
+func (s *Service) CheckTaskWorker(ctx context.Context, worker int64) error {
+	if worker == 0 {
+		return InputError("Choose a worker for the task first.")
+	}
+	c, err := s.agents(ctx)
+	if err != nil {
+		return err
+	}
+	st, err := s.current(ctx)
+	if err != nil {
+		return err
+	}
+	w, ok := c.worker(worker)
+	if !ok {
+		return ErrNoWorker
+	}
+	if !workerConfigured(st, w) {
+		return InputError("The worker " + w.Name + " isn't set up (its service has no key or address); fix it on the Workers tab first.")
+	}
+	return nil
 }
 
 // SetTask assigns a worker (0 for none) to a task, and turns it on or off.
@@ -611,10 +641,11 @@ func (s *Service) SaveBudgets(ctx context.Context, list []Budget) error {
 			b := &list[i]
 			switch b.Scope {
 			case "worker":
-				id, _ := strconv.ParseInt(b.Target, 10, 64)
-				if _, ok := c.worker(id); !ok {
+				id, err := strconv.ParseInt(strings.TrimSpace(b.Target), 10, 64)
+				if _, ok := c.worker(id); err != nil || !ok {
 					return ErrNoWorker
 				}
+				b.Target = strconv.FormatInt(id, 10) // as budgetCheck compares it
 			case "task":
 				if !knownTask(b.Target) {
 					return InputError("There's no task called " + b.Target + ".")
@@ -647,10 +678,13 @@ func (s *Service) SaveBudgets(ctx context.Context, list []Budget) error {
 			}
 		}
 		c.Budgets = list
+		// Warnings already sent stay sent; only those of budgets that are gone are forgotten.
+		// The keys are "<budget id>:<level>".
 		for k := range c.Warned {
+			id, _, _ := strings.Cut(k, ":")
 			found := false
 			for _, b := range list {
-				found = found || strconv.FormatInt(b.ID, 10) == k
+				found = found || strconv.FormatInt(b.ID, 10) == id
 			}
 			if !found {
 				delete(c.Warned, k)

@@ -96,11 +96,11 @@ func (s *Service) Explain(ctx context.Context, by string, in ExplainInput) (*Exp
 	if err != nil {
 		return nil, "", err
 	}
-	out.Summary = clip(out.Summary, 1500)
-	out.Why = clip(out.Why, 1000)
+	out.Summary = Clip(out.Summary, 1500)
+	out.Why = Clip(out.Why, 1000)
 	var steps []string
 	for _, c := range out.CheckFirst {
-		if c = clip(c, 300); c != "" && len(steps) < 6 {
+		if c = Clip(c, 300); c != "" && len(steps) < 6 {
 			steps = append(steps, c)
 		}
 	}
@@ -108,12 +108,13 @@ func (s *Service) Explain(ctx context.Context, by string, in ExplainInput) (*Exp
 	return &out, model, nil
 }
 
-func clip(s string, n int) string {
+// Clip trims s and cuts it to at most n characters, marking a cut with "…".
+func Clip(s string, n int) string {
 	s = strings.TrimSpace(s)
-	if len(s) <= n {
+	if utf8.RuneCountInString(s) <= n {
 		return s
 	}
-	return trimUTF8(s, n) + "…"
+	return string([]rune(s)[:n]) + "…"
 }
 
 func trimUTF8(s string, n int) string {

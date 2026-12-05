@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"sync"
 	"time"
@@ -113,7 +114,7 @@ func (r *run) finish(items int, msg string, err error) {
 		x.Status, x.Message = "error", err.Error()
 	}
 	if len(x.Message) > 500 {
-		x.Message = x.Message[:500]
+		x.Message = trimUTF8(x.Message, 500)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -266,7 +267,8 @@ func (s *Service) open(ctx context.Context, st stored, w Worker) (chatter, error
 		if err != nil {
 			return nil, InputError("The saved " + svc.Name + " key can't be read on this server; enter it again on the Agents page.")
 		}
-		return s.cloudChatter(svc, key, w.Model, w.Thinking, st.AllowFree), nil
+		return s.withThinkingFallback(s.cloudChatter(svc, key, w.Model, w.Thinking, st.AllowFree),
+			func() chatter { return s.cloudChatter(svc, key, w.Model, "off", st.AllowFree) }, w), nil
 	}
 	s.mu.Lock()
 	ready := s.ready[st.OllamaURL+"|"+w.Model]
@@ -276,7 +278,54 @@ func (s *Service) open(ctx context.Context, st stored, w Worker) (chatter, error
 	}
 	o := newOllama(st.OllamaURL, w.Model)
 	o.thinking = w.Thinking
-	return o, nil
+	return s.withThinkingFallback(o, func() chatter { return newOllama(st.OllamaURL, w.Model) }, w), nil
+}
+
+// noThinking remembers models that refused a thinking level ("provider|model"), so they are
+// asked without one from then on.
+var noThinking sync.Map
+
+func thinkingKey(w Worker) string { return w.Provider + "|" + w.Model }
+
+// ThinkingRefused reports whether a worker's model has refused its thinking level, and so runs without one.
+func ThinkingRefused(w Worker) bool {
+	_, refused := noThinking.Load(thinkingKey(w))
+	return refused && w.Thinking != "" && w.Thinking != "off"
+}
+
+// withThinkingFallback asks with the worker's thinking level and, if the service refuses the
+// request (a 400, as when the model can't think), asks again without it and remembers that.
+func (s *Service) withThinkingFallback(with chatter, without func() chatter, w Worker) chatter {
+	if w.Thinking == "" || w.Thinking == "off" {
+		return with
+	}
+	if ThinkingRefused(w) {
+		return without()
+	}
+	return &thinkingFallback{s: s, with: with, without: without, w: w}
+}
+
+type thinkingFallback struct {
+	s       *Service
+	with    chatter
+	without func() chatter
+	w       Worker
+}
+
+func (t *thinkingFallback) chat(ctx context.Context, msgs []map[string]string, schema any) (string, error) {
+	out, err := t.with.chat(ctx, msgs, schema)
+	var se *serviceError
+	if err == nil || !errors.As(err, &se) || (se.status != http.StatusBadRequest && se.status != http.StatusUnprocessableEntity) {
+		return out, err
+	}
+	out2, err2 := t.without().chat(ctx, msgs, schema)
+	if err2 != nil {
+		return out, err // the thinking level wasn't the trouble
+	}
+	if _, had := noThinking.LoadOrStore(thinkingKey(t.w), true); !had {
+		t.s.log.Warn("a model refused its thinking level; it is asked without one", "worker", t.w.Name, "model", t.w.Model, "level", t.w.Thinking, "err", err)
+	}
+	return out2, nil
 }
 
 // once runs fn as a whole run of task when ctx isn't already part of one.

@@ -498,13 +498,15 @@ func (s *Service) Save(ctx context.Context, in Settings, keyFor string, key *str
 				c.Workers[i] = w
 			}
 		}
-		for _, t := range TaskList {
-			if ts := c.Tasks[t.ID]; ts.Worker == 0 {
-				if _, had := c.Tasks[t.ID]; !had || t.ID == TaskParser {
+		// The old card chose the model for parser drafting and alert suggestions (which used
+		// it); the explainer is left to the Agents page.
+		for _, id := range []string{TaskParser, TaskAlerts} {
+			if ts := c.Tasks[id]; ts.Worker == 0 {
+				if _, had := c.Tasks[id]; !had || id == TaskParser {
 					ts.Enabled = true
 				}
 				ts.Worker = w.ID
-				c.Tasks[t.ID] = ts
+				c.Tasks[id] = ts
 			}
 		}
 		return nil

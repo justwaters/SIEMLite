@@ -6476,13 +6476,15 @@ function renderConfig() {
     if (b.state === "warn") { status = "Over 80%"; used.className = "ag-used-warn"; }
     if (b.state === "out") { status = `Used up: ${b.scope === "worker" ? "its tasks are" : "it is"} paused until ${new Date(b.resets).toLocaleDateString([], { month: "short", day: "numeric" })}`; used.className = "ag-used-out"; }
     if (b.forecast) status += `. At this rate it runs out on ${new Date(b.forecast).toLocaleDateString([], { month: "short", day: "numeric" })}`;
+    const statusCell = el("td", { textContent: b.uncounted || status });
+    if (b.uncounted) statusCell.className = "ag-used-warn";
     const rm = el("button", { className: "btn btn-small", type: "button", textContent: "Remove" });
     rm.onclick = () => saveBudgets(v.budgets.filter((x) => x.id !== b.id), `Removed the budget for ${b.label.replace(/^\w+: /, "")}.`);
     return el("tr", {},
       el("td", { textContent: b.label }),
       el("td", { textContent: `${budgetAmount(b, b.amount)} ${PERIOD_WORD[b.period]}` }),
       el("td", { textContent: b.per_run ? budgetAmount(b, b.per_run) : "No cap" }),
-      used, el("td", { textContent: status }),
+      used, statusCell,
       el("td", {}, el("div", { className: "row-actions" }, rm)));
   }) : [el("tr", { className: "empty" }, el("td", { colSpan: 6, textContent: "No budgets. Workers and tasks can use as much as they need." }))]));
   labelCells($("ag-budgets-body"));

@@ -1,12 +1,15 @@
 package ai
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/netip"
 	"regexp"
 	"sort"
@@ -73,6 +76,9 @@ type stableMasker struct {
 	kinds  map[string]string // stand-in -> its kind
 	ips    []string          // real IP addresses replaced, for the facts about them
 	err    error
+
+	usersRe   *regexp.Regexp // the task's user names
+	usersDone bool
 }
 
 func (s *Service) newStableMasker(next chatter, cfg Masking) *stableMasker {
@@ -103,7 +109,47 @@ func (m *stableMasker) chat(ctx context.Context, msgs []map[string]string, schem
 	if err != nil {
 		return "", err
 	}
-	return m.unmask(ctx, out), nil
+	return m.unmaskAnswer(ctx, out), nil
+}
+
+// unmaskAnswer changes an answer back. A JSON answer is changed inside each string and written
+// out again, so a real value with a backslash or quote (CORP\jdoe) stays valid JSON.
+func (m *stableMasker) unmaskAnswer(ctx context.Context, out string) string {
+	dec := json.NewDecoder(strings.NewReader(stripFence(out)))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return m.unmask(ctx, out)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return m.unmask(ctx, out) // more than one JSON value: treat it as text
+	}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(m.unmaskValue(ctx, v)); err != nil {
+		return m.unmask(ctx, out)
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func (m *stableMasker) unmaskValue(ctx context.Context, v any) any {
+	switch x := v.(type) {
+	case string:
+		return m.unmask(ctx, x)
+	case []any:
+		for i := range x {
+			x[i] = m.unmaskValue(ctx, x[i])
+		}
+		return x
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, val := range x {
+			out[m.unmask(ctx, k)] = m.unmaskValue(ctx, val)
+		}
+		return out
+	}
+	return v
 }
 
 // seq is a real value's number in the map, given the first time it's seen.
@@ -174,8 +220,11 @@ func (m *stableMasker) fakeIP4(ctx context.Context, real string) string {
 		if !ok {
 			return real
 		}
-		m.ips = append(m.ips, real)
-		return m.keep(real, ip4(0xF0000000|uint32(n%(1<<20))<<8|uint32(b[3])), "ip")
+		// 240.0.0.0/4 holds 2^20 networks; past that, addresses get stand-ins of their own.
+		if n < 1<<20 {
+			m.ips = append(m.ips, real)
+			return m.keep(real, ip4(0xF0000000|uint32(n)<<8|uint32(b[3])), "ip")
+		}
 	}
 	n, ok := m.seq(ctx, "ip4", real)
 	if !ok {
@@ -196,15 +245,21 @@ func (m *stableMasker) fakeIP6(ctx context.Context, real string) string {
 	b := a.As16()
 	var f [16]byte
 	copy(f[:], []byte{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x5c})
+	subnet := false
 	if m.cfg.IP == "subnet" {
+		// Stand-in networks are 2001:db8:5dXX:XXXX::/64, room for 2^24; past that, addresses
+		// get stand-ins of their own.
 		n, ok := m.seq(ctx, "net6", hex.EncodeToString(b[:8]))
 		if !ok {
 			return real
 		}
-		f[5] = 0x5d
-		binary.BigEndian.PutUint16(f[6:8], uint16(n))
-		copy(f[8:], b[8:])
-	} else {
+		if n < 1<<24 {
+			subnet = true
+			f[4], f[5], f[6], f[7] = 0x5d, byte(n>>16), byte(n>>8), byte(n)
+			copy(f[8:], b[8:])
+		}
+	}
+	if !subnet {
 		n, ok := m.seq(ctx, "ip6", a.String())
 		if !ok {
 			return real
@@ -275,21 +330,7 @@ func (m *stableMasker) mask(ctx context.Context, s string, users []string) strin
 			}
 			return "for " + sm[1] + m.simple(ctx, "user", sm[2], "user%d") + " from"
 		})
-		known := append([]string(nil), users...)
-		sort.Slice(known, func(i, j int) bool { return len(known[i]) > len(known[j]) })
-		for _, u := range known {
-			if len(u) < 3 || commonUsers[strings.ToLower(u)] || strings.Contains(u, "@") {
-				continue
-			}
-			re, err := regexp.Compile(`(?i)(^|[^A-Za-z0-9._@-])(` + regexp.QuoteMeta(u) + `)($|[^A-Za-z0-9_@-])`)
-			if err != nil {
-				continue
-			}
-			s = re.ReplaceAllStringFunc(s, func(v string) string {
-				sm := re.FindStringSubmatch(v)
-				return sm[1] + m.simple(ctx, "user", sm[2], "user%d") + sm[3]
-			})
-		}
+		s = m.maskKnownUsers(ctx, s, users)
 	}
 	if m.cfg.Address {
 		s = emailRe.ReplaceAllStringFunc(s, func(v string) string {
@@ -327,6 +368,51 @@ func (m *stableMasker) mask(ctx context.Context, s string, users []string) strin
 		})
 	}
 	return s
+}
+
+// knownUsersRe matches any of the task's user names (longest first), compiled once per request.
+func (m *stableMasker) knownUsersRe(users []string) *regexp.Regexp {
+	if m.usersRe != nil || m.usersDone {
+		return m.usersRe
+	}
+	m.usersDone = true
+	var alts []string
+	for _, u := range users {
+		if len(u) >= 3 && !commonUsers[strings.ToLower(u)] && !strings.Contains(u, "@") {
+			alts = append(alts, regexp.QuoteMeta(u))
+		}
+	}
+	if len(alts) == 0 {
+		return nil
+	}
+	sort.Slice(alts, func(i, j int) bool { return len(alts[i]) > len(alts[j]) })
+	m.usersRe, _ = regexp.Compile(`(?i)(?:` + strings.Join(alts, "|") + `)`)
+	return m.usersRe
+}
+
+// maskKnownUsers replaces the task's user names wherever they stand as whole words.
+func (m *stableMasker) maskKnownUsers(ctx context.Context, s string, users []string) string {
+	re := m.knownUsersRe(users)
+	if re == nil {
+		return s
+	}
+	isWord := func(c byte) bool {
+		return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '@' || c == '-' || c == '.'
+	}
+	var b strings.Builder
+	last := 0
+	for _, loc := range re.FindAllStringIndex(s, -1) {
+		i, j := loc[0], loc[1]
+		// A whole word: not inside a longer name (a dot after the name ends a sentence).
+		if (i > 0 && isWord(s[i-1])) || (j < len(s) && isWord(s[j]) && s[j] != '.') {
+			continue
+		}
+		b.WriteString(s[last:i])
+		b.WriteString(m.simple(ctx, "user", s[i:j], "user%d"))
+		last = j
+	}
+	b.WriteString(s[last:])
+	return b.String()
 }
 
 func isNumber(s string) bool {
@@ -396,7 +482,7 @@ func fakeIP(a netip.Addr) bool {
 		return a.As4()[0]&0xF0 == 0xF0
 	}
 	b := a.As16()
-	return b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8 && b[4] == 0x00 && (b[5] == 0x5c || b[5] == 0x5d)
+	return b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8 && (b[4] == 0x00 && b[5] == 0x5c || b[4] == 0x5d)
 }
 
 // addFacts tells the model what is known about the addresses it can no longer recognise
@@ -462,8 +548,8 @@ func (m *stableMasker) unmask(ctx context.Context, s string) string {
 					if prefix, ok := m.realOf(ctx, "net4", n); ok {
 						return prefix + "." + strconv.Itoa(int(b[3]))
 					}
-				} else if b := a.As16(); b[5] == 0x5d {
-					n := int64(binary.BigEndian.Uint16(b[6:8]))
+				} else if b := a.As16(); b[4] == 0x5d {
+					n := int64(b[5])<<16 | int64(b[6])<<8 | int64(b[7])
 					if p, ok := m.realOf(ctx, "net6", n); ok {
 						if raw, err := hex.DecodeString(p); err == nil && len(raw) == 8 {
 							var r [16]byte

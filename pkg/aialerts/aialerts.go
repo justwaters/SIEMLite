@@ -225,13 +225,21 @@ func hasInt(list []int, n int) bool {
 	return false
 }
 
-// Save stores how often it looks and how far back. Whether it's on is the card's switch.
-func (s *Service) Save(ctx context.Context, in Settings) error {
+// CheckSettings says what is wrong with how often it looks and how far back, if anything.
+func CheckSettings(in Settings) error {
 	if !hasInt(Intervals, in.IntervalHours) {
-		return integrations.InputError("Choose how often AI Alerts looks: every hour, 6 hours or day.")
+		return integrations.InputError("Choose how often Alert suggestions look: every hour, 6 hours or day.")
 	}
 	if !hasInt(Lookbacks, in.LookbackHours) {
 		return integrations.InputError("Choose how far back each look goes: 1 hour, 6 hours, a day or a week.")
+	}
+	return nil
+}
+
+// Save stores how often it looks and how far back. Whether it's on is the card's switch.
+func (s *Service) Save(ctx context.Context, in Settings) error {
+	if err := CheckSettings(in); err != nil {
+		return err
 	}
 	_, err := s.update(ctx, func(st *stored) { st.IntervalHours, st.LookbackHours = in.IntervalHours, in.LookbackHours })
 	return err
