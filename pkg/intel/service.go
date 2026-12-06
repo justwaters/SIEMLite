@@ -68,7 +68,9 @@ type Service struct {
 	feedMu     sync.Mutex        // guards the saved feed choices (read, change, write)
 	statusMu   sync.Mutex        // guards errs
 	errs       map[string]string // the last error of each feed that failed, by id
-	refreshing atomic.Bool
+	roundMu    sync.Mutex        // guards refreshing and followUp
+	refreshing bool              // a round of downloads is running
+	followUp   refreshMode       // a round asked for while one ran, done when it ends (noRound if none)
 
 	triedMu sync.Mutex
 	tried   map[string]time.Time // when each feed was last downloaded or tried in this run, by name
@@ -107,7 +109,7 @@ func NewService(store Store, cfg Config) *Service {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	s := &Service{cfg: cfg, store: store, Matcher: NewMatcher(), errs: map[string]string{}, tried: map[string]time.Time{}}
+	s := &Service{cfg: cfg, store: store, Matcher: NewMatcher(), errs: map[string]string{}, tried: map[string]time.Time{}, followUp: noRound}
 	s.version.Store(-1)
 	return s
 }
@@ -169,17 +171,57 @@ const (
 	refreshAll refreshMode = iota // every chosen feed (the Refresh button)
 	refreshDue                    // the feeds last downloaded more than FeedInterval ago, which didn't fail to download in the last FeedInterval
 	refreshNew                    // the feeds with nothing downloaded yet, which didn't fail to download in the last FeedInterval (after a feed is chosen)
+	noRound                       // no follow-up round is waiting
 )
+
+// Each mode covers the ones after it, so two requests merge into the smaller value.
+func (m refreshMode) merge(o refreshMode) refreshMode { return min(m, o) }
+
+// startRound claims the right to run a round. If one is running, queue (when true) asks it to run
+// another in this mode when it ends, and startRound reports false.
+func (s *Service) startRound(mode refreshMode, queue bool) bool {
+	s.roundMu.Lock()
+	defer s.roundMu.Unlock()
+	if s.refreshing {
+		if queue {
+			s.followUp = s.followUp.merge(mode)
+		}
+		return false
+	}
+	s.refreshing = true
+	return true
+}
+
+// endRound gives back the round, unless a follow-up is waiting: then it returns that mode, and the
+// caller runs it while still holding the round.
+func (s *Service) endRound() (refreshMode, bool) {
+	s.roundMu.Lock()
+	defer s.roundMu.Unlock()
+	if m := s.followUp; m != noRound {
+		s.followUp = noRound
+		return m, true
+	}
+	s.refreshing = false
+	return noRound, false
+}
+
+// runRounds runs mode, then any rounds asked for while it ran. The caller holds the round.
+func (s *Service) runRounds(ctx context.Context, mode refreshMode) {
+	for more := true; more; mode, more = s.endRound() {
+		if ctx.Err() == nil {
+			s.refreshFeeds(ctx, mode)
+		}
+	}
+}
 
 // refreshRound is refreshFeeds, unless a round is already running (one started by the Refresh button
 // or by choosing a feed): rounds never overlap, so two don't download the same feed at once. The
 // next check picks up whatever this one skipped.
 func (s *Service) refreshRound(ctx context.Context, mode refreshMode) {
-	if !s.refreshing.CompareAndSwap(false, true) {
+	if !s.startRound(mode, false) {
 		return
 	}
-	defer s.refreshing.Store(false)
-	s.refreshFeeds(ctx, mode)
+	s.runRounds(ctx, mode)
 }
 
 // pending picks the feeds a round downloads.

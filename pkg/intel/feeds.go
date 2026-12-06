@@ -144,18 +144,18 @@ func (s *Service) SetFeeds(ctx context.Context, ids []string) error {
 }
 
 // RefreshAsync downloads every chosen feed now, in the background, whatever its age (the Refresh
-// button). Feeds are fetched one at a time and a second request while one runs is dropped.
+// button). Feeds are fetched one at a time: a request while a round runs is done when that round
+// ends (several such requests become one round), so a feed just chosen isn't left for the next check.
 func (s *Service) RefreshAsync() { s.refreshAsync(refreshAll) }
 
 func (s *Service) refreshAsync(mode refreshMode) {
-	if !s.refreshing.CompareAndSwap(false, true) {
+	if !s.startRound(mode, true) {
 		return
 	}
 	go func() {
-		defer s.refreshing.Store(false)
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
-		s.refreshFeeds(ctx, mode)
+		s.runRounds(ctx, mode)
 	}()
 }
 

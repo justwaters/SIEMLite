@@ -1048,6 +1048,9 @@ def main(binary, loggen):
             page.wait_for_selector("#ag-b-for option", state="attached")
             page.select_option("#ag-b-for", "task:parser")
             page.fill("#ag-b-amount", "5")
+            # The page reloads every few seconds while a worker isn't ready; a reload just before Add mustn't change the choice.
+            page.evaluate("() => { document.activeElement.blur(); return loadAgents(); }")
+            check(page.input_value("#ag-b-for") == "task:parser", "a reload keeps what the budget is for")
             page.click('#ag-budget-form button[type="submit"]')
             page.wait_for_selector('#ag-budgets-body td:text-is("Task: Parser drafting")')
             check("$5.00 a month" in page.inner_text("#ag-budgets-body"), "a budget is added")
@@ -1056,6 +1059,8 @@ def main(binary, loggen):
             page.wait_for_selector('#ag-prices-body td:text-is("claude-haiku-4-5")')
             page.click('#ag-m-ip button[data-v="subnet"]')
             page.click('#ag-m-users button[data-v="on"]')
+            page.evaluate("() => loadAgents()")
+            check(page.get_attribute('#ag-m-ip button[data-v="subnet"]', "aria-pressed") == "true", "a reload keeps masking choices that aren't saved yet")
             page.click("#ag-m-save")
             page.wait_for_selector("#agents-msg.ok")
             page.reload()

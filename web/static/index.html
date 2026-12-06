@@ -6168,6 +6168,8 @@ async function openAgents(tab) {
   if (!AGENT_TABS.includes(tab)) tab = "workers";
   agTab = tab;
   notice($("agents-msg"), "");
+  // Opening the page (or a tab of it) shows the saved settings: edits left unsaved are dropped, as before.
+  maskEdited = false; delete $("ag-ollama").dataset.shown; delete $("ag-free").dataset.shown;
   for (const t of AGENT_TABS) {
     $("apane-" + t).hidden = t !== tab;
     const b = $("atab-" + t);
@@ -6248,10 +6250,17 @@ function renderWorkers() {
   labelCells($("ag-workers-body"));
 }
 
+// showSaved puts a saved setting in a field unless someone has changed the field since it was last shown: the page reloads every few
+// seconds while a model is getting ready, and that mustn't undo an edit that isn't saved yet (focus is on Save by the time it's clicked).
+function showSaved(input, prop, value) {
+  const shown = input.dataset.shown;
+  if (shown === undefined || String(input[prop]) === shown) input[prop] = value;
+  input.dataset.shown = String(value);
+}
 function renderServices() {
   const p = agView.providers;
-  if (document.activeElement !== $("ag-ollama")) $("ag-ollama").value = p.ollama_url || "";
-  $("ag-free").checked = !!p.allow_free_models;
+  showSaved($("ag-ollama"), "value", p.ollama_url || "");
+  showSaved($("ag-free"), "checked", !!p.allow_free_models);
   const o = p.ollama;
   $("ag-ollama-state").textContent = !o ? "" : o.reachable
     ? `Ollama is reachable. It has ${o.installed.length ? o.installed.map((m) => m.name).join(", ") : "no models yet"}.`
@@ -6275,6 +6284,7 @@ $("ag-svc-form").onsubmit = (e) => {
     try {
       await apiJSON("/api/v1/agents/providers", { method: "PUT", json: { ollama_url: $("ag-ollama").value, allow_free_models: $("ag-free").checked } });
       notice($("agents-msg"), "Saved.", true);
+      delete $("ag-ollama").dataset.shown; delete $("ag-free").dataset.shown; // show what was saved, as the server tidied it
       await loadAgents();
     } catch (err) { notice($("agents-msg"), err.message); }
   });
@@ -6525,17 +6535,19 @@ function renderConfig() {
       el("td", {}, el("div", { className: "row-actions" }, rm)));
   }) : [el("tr", { className: "empty" }, el("td", { colSpan: 6, textContent: "No budgets. Workers and tasks can use as much as they need." }))]));
   labelCells($("ag-budgets-body"));
+  const chosen = $("ag-b-for").value; // kept across a reload, if it's still offered
   const taken = new Set(v.budgets.map((b) => b.scope + ":" + b.target));
   const forOpts = [...v.workers.map((w) => ["worker:" + w.id, "Worker: " + w.name]), ...v.tasks.map((t) => ["task:" + t.id, "Task: " + t.name])]
     .filter(([k]) => !taken.has(k)).map(([k, l]) => el("option", { value: k, textContent: l }));
   $("ag-b-for").replaceChildren(...(forOpts.length ? forOpts : [el("option", { value: "", textContent: "Every worker and task has a budget" })]));
+  if (forOpts.some((o) => o.value === chosen)) $("ag-b-for").value = chosen;
   $("ag-prices-body").replaceChildren(...(v.prices.length ? v.prices.map((p) => {
     const rm = el("button", { className: "btn btn-small", type: "button", textContent: "Remove" });
     rm.onclick = () => savePrices(v.prices.filter((x) => x.model !== p.model), `Removed the price for ${p.model}.`);
     return el("tr", {}, el("td", { textContent: p.model }), el("td", { textContent: "$" + p.input }), el("td", { textContent: "$" + p.output }), el("td", {}, el("div", { className: "row-actions" }, rm)));
   }) : [el("tr", { className: "empty" }, el("td", { colSpan: 4, textContent: "No prices entered." }))]));
   labelCells($("ag-prices-body"));
-  maskShow(v.masking);
+  if (!maskEdited) maskShow(v.masking); // choices not saved yet stay until Save
   const n = Object.values(v.scrambled || {}).reduce((a, b) => a + b, 0);
   $("ag-m-count").textContent = `${nf.format(n)} ${n === 1 ? "value has a stand-in" : "values have stand-ins"} so far.`;
 }
@@ -6578,7 +6590,7 @@ const MASK_EXPLAIN = {
   subnet: "Each /24 network (/64 for IPv6) gets one stand-in network and keeps its host part, so the model can see which addresses share a subnet. That shows how the network is laid out, but not its real numbers.",
   full: "Each IP address gets its own stand-in. The model is told whether an address is inside or outside your network, its country and network, and any threat list it's on.",
 };
-let maskDraft = null;
+let maskDraft = null, maskEdited = false;
 function maskShow(m) {
   maskDraft = { ...m };
   const set = (id, val) => { for (const b of $(id).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.v === val)); };
@@ -6586,10 +6598,10 @@ function maskShow(m) {
   $("ag-m-explain").textContent = MASK_EXPLAIN[m.ip] + (m.users ? " User names are found by the usual patterns (user=…, \"for alice from\") and from the events a task sends; a name elsewhere in free text can be missed." : "");
 }
 for (const [id, key] of [["ag-m-ip", "ip"], ["ag-m-address", "address"], ["ag-m-users", "users"], ["ag-m-domains", "domains"]]) {
-  for (const b of $(id).querySelectorAll("button")) b.onclick = () => { maskDraft[key] = key === "ip" ? b.dataset.v : b.dataset.v === "on"; maskShow(maskDraft); };
+  for (const b of $(id).querySelectorAll("button")) b.onclick = () => { maskDraft[key] = key === "ip" ? b.dataset.v : b.dataset.v === "on"; maskEdited = true; maskShow(maskDraft); };
 }
 $("ag-m-save").onclick = async () => {
-  try { await apiJSON("/api/v1/agents/masking", { method: "PUT", json: maskDraft }); notice($("agents-msg"), "Saved the masking settings.", true); await loadAgents(); }
+  try { await apiJSON("/api/v1/agents/masking", { method: "PUT", json: maskDraft }); notice($("agents-msg"), "Saved the masking settings.", true); maskEdited = false; await loadAgents(); }
   catch (err) { notice($("agents-msg"), err.message); }
 };
 $("ag-m-reset").onclick = async () => {

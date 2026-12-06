@@ -45,7 +45,7 @@ func TestThreatFeedsCard(t *testing.T) {
 	if err := svc.SetFeeds(ctx, []string{"feodo", "ipsum3", "feodo"}); err != nil {
 		t.Fatal(err)
 	}
-	for svc.refreshing.Load() { // SetFeeds started a download in the background
+	for svc.running() { // SetFeeds started a download in the background
 	}
 	svc.refreshFeeds(ctx, refreshAll)
 	if err := svc.Load(ctx); err != nil {
@@ -138,7 +138,7 @@ func TestTorExitFeedIsLabelled(t *testing.T) {
 	if err := svc.SetFeeds(ctx, []string{"tor-exit"}); err != nil {
 		t.Fatal(err)
 	}
-	for svc.refreshing.Load() {
+	for svc.running() {
 	}
 	svc.refreshFeeds(ctx, refreshAll)
 	if err := svc.Load(ctx); err != nil {
@@ -186,7 +186,7 @@ func TestFeedDownloadsReportProgress(t *testing.T) {
 	}
 	close(net.release)
 	for i := 0; i < 300; i++ {
-		if _, _, total = svc.Activity(); total == 0 && !svc.refreshing.Load() {
+		if _, _, total = svc.Activity(); total == 0 && !svc.running() {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -227,7 +227,7 @@ func TestFeedsAlreadyHereAreNotDownloadedAgain(t *testing.T) {
 	if err := svc.SetFeeds(ctx, []string{"tor-exit"}); err != nil {
 		t.Fatal(err)
 	}
-	for svc.refreshing.Load() {
+	for svc.running() {
 	}
 	if net.hits[tor.URL] != 1 {
 		t.Fatalf("the Tor list was downloaded %d times, want 1", net.hits[tor.URL])
@@ -244,7 +244,7 @@ func TestFeedsAlreadyHereAreNotDownloadedAgain(t *testing.T) {
 	if err := svc.SetFeeds(ctx, []string{"tor-exit", "feodo"}); err != nil {
 		t.Fatal(err)
 	}
-	for svc.refreshing.Load() {
+	for svc.running() {
 	}
 	if net.hits[tor.URL] != 1 || net.hits[feodo.URL] != 1 {
 		t.Errorf("after choosing a second feed: Tor %d, Feodo %d downloads, want 1 and 1", net.hits[tor.URL], net.hits[feodo.URL])
@@ -280,7 +280,7 @@ func TestFailedFeedIsNotRetriedAtOnce(t *testing.T) {
 	if err := svc.SetFeeds(ctx, []string{"tor-exit"}); err != nil {
 		t.Fatal(err)
 	}
-	for svc.refreshing.Load() {
+	for svc.running() {
 	}
 	svc.refreshFeeds(ctx, refreshDue)
 	svc.refreshFeeds(ctx, refreshDue)
@@ -306,7 +306,7 @@ func TestChoosingAFeedLeavesAFailedOneAlone(t *testing.T) {
 		if err := svc.SetFeeds(ctx, ids); err != nil {
 			t.Fatal(err)
 		}
-		for svc.refreshing.Load() {
+		for svc.running() {
 		}
 	}
 	choose("tor-exit")
@@ -343,16 +343,68 @@ func TestScheduledRoundWaitsForARunningOne(t *testing.T) {
 	if err := svc.SetFeeds(ctx, []string{"tor-exit"}); err != nil {
 		t.Fatal(err)
 	}
-	for svc.refreshing.Load() {
+	for svc.running() {
 	}
-	svc.refreshing.Store(true) // a round is running
+	svc.setRunning(true) // a round is running
 	svc.refreshRound(ctx, refreshAll)
 	if net.hits[tor.URL] != 1 {
 		t.Errorf("a round started while another ran: %d downloads", net.hits[tor.URL])
 	}
-	svc.refreshing.Store(false)
+	svc.setRunning(false)
 	svc.refreshRound(ctx, refreshAll)
-	if net.hits[tor.URL] != 2 || svc.refreshing.Load() {
+	if net.hits[tor.URL] != 2 || svc.running() {
 		t.Errorf("the round did not run, or did not release the guard: %d downloads", net.hits[tor.URL])
+	}
+}
+
+// running and setRunning read and set the round guard, for the tests.
+func (s *Service) running() bool {
+	s.roundMu.Lock()
+	defer s.roundMu.Unlock()
+	return s.refreshing
+}
+
+func (s *Service) setRunning(b bool) {
+	s.roundMu.Lock()
+	defer s.roundMu.Unlock()
+	s.refreshing = b
+}
+
+// A feed chosen while a round runs (one at startup, a scheduled check, the Refresh button) is
+// downloaded when that round ends, not left for the next check hours later; and rounds asked for
+// meanwhile become one.
+func TestFeedChosenDuringARoundIsDownloadedAfterIt(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.Open(ctx, storage.Options{Path: filepath.Join(t.TempDir(), "t.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tor, _ := PresetByID("tor-exit")
+	feodo, _ := PresetByID("feodo")
+	net := &countNet{fakeNet: fakeNet{tor.URL: "171.25.193.25\n", feodo.URL: "203.0.113.7\n"}, hits: map[string]int{}}
+	svc := NewService(storage.NewRepository(db), Config{FeedInterval: time.Hour, HTTPClient: &http.Client{Transport: net}})
+	if !svc.startRound(refreshDue, false) { // a scheduled round is running
+		t.Fatal("no round should be running yet")
+	}
+	if err := svc.SetFeeds(ctx, []string{"tor-exit"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SetFeeds(ctx, []string{"tor-exit", "feodo"}); err != nil {
+		t.Fatal(err)
+	}
+	if net.hits[tor.URL]+net.hits[feodo.URL] != 0 {
+		t.Fatal("a second round started while one ran")
+	}
+	svc.runRounds(ctx, refreshDue) // the running round goes on, and ends
+	if net.hits[tor.URL] != 1 || net.hits[feodo.URL] != 1 {
+		t.Errorf("feeds chosen during the round: tor %d, feodo %d downloads, want 1 each", net.hits[tor.URL], net.hits[feodo.URL])
+	}
+	if svc.running() {
+		t.Error("the round guard wasn't released")
+	}
+	svc.setRunning(true)
+	if m, more := svc.endRound(); more {
+		t.Errorf("a follow-up was left waiting: %v", m)
 	}
 }
