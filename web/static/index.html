@@ -3937,11 +3937,17 @@ function closeIPMenu(refocus) {
 }
 function ipMenuOutside(e) { if (ipMenuEl && !ipMenuEl.contains(e.target)) closeIPMenu(false); }
 function ipMenuAway(e) { if (!e || !ipMenuEl || !ipMenuEl.contains(e.target)) closeIPMenu(false); }
+// On a touch screen there is no right-click, so tapping an address opens the menu, which then offers the search a click would do.
+// The kind of pointer is taken from the press that starts each click.
+let lastPointer = "mouse";
+document.addEventListener("pointerdown", (e) => { lastPointer = e.pointerType || "mouse"; }, true);
+const tapped = (e) => lastPointer === "touch" && e.detail > 0 && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
 // openIPMenu shows the menu at (x, y), flipped left or up if it would leave the window. from gets the focus back when it closes.
-function openIPMenu(ip, from, x, y) {
+// search, given when a tap opened the menu, is put first as "Search events", since the tap didn't search.
+function openIPMenu(ip, from, x, y, search) {
   closeIPMenu(false);
   if (typeof ipTip !== "undefined" && ipTip) ipTip.hidden = true;
-  const items = [el("a", { role: "menuitem", tabIndex: -1, textContent: "TALOS Lookup", target: "_blank", rel: "noopener noreferrer",
+  const items = [...(search ? [el("a", { role: "menuitem", tabIndex: -1, textContent: "Search events", href: search })] : []), el("a", { role: "menuitem", tabIndex: -1, textContent: "TALOS Lookup", target: "_blank", rel: "noopener noreferrer",
     href: "https://talosintelligence.com/reputation_center/lookup?search=" + encodeURIComponent(ip) }),
     el("a", { role: "menuitem", tabIndex: -1, textContent: "Report", href: "#/ip-report?ip=" + encodeURIComponent(ip) })];
   if (isAdmin) {
@@ -3969,10 +3975,17 @@ function openIPMenu(ip, from, x, y) {
   m.style.top = Math.max(4, y + h + 4 > innerHeight ? y - h : y) + "px";
   document.addEventListener("pointerdown", ipMenuOutside, true);
   document.addEventListener("scroll", ipMenuAway, true); window.addEventListener("resize", ipMenuAway); window.addEventListener("blur", ipMenuAway);
-  items[0].focus();
+  // Focus the first item for the keyboard; a tap shouldn't paint it as selected.
+  items[0].focus({ focusVisible: !search });
 }
-// ipMenuOn gives any element holding an address the menu: right-click at the pointer, ContextMenu or Shift+F10 beside the element.
+// ipMenuOn gives any element holding an address the menu: right-click at the pointer, ContextMenu or Shift+F10 beside the element,
+// and on a touch screen a tap (a link's own search becomes the menu's first item).
 function ipMenuOn(node, ip) {
+  node.addEventListener("click", (e) => {
+    if (!tapped(e)) return;
+    e.preventDefault(); e.stopPropagation();
+    openIPMenu(ip, node, e.clientX, e.clientY, node.getAttribute("href") || ipSearchHref(ip));
+  });
   node.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); openIPMenu(ip, node, e.clientX, e.clientY); });
   node.addEventListener("keydown", (e) => {
     if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return;
@@ -4044,6 +4057,28 @@ document.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   openIPMenu(found.ip, null, e.clientX, e.clientY);
 });
+// A tap on an address in plain text opens the menu too. It is seen when the finger lifts (iOS doesn't always send a click from
+// plain text), and the click that follows is kept from the row or card under it.
+{
+  let down = null, eatClickUntil = 0;
+  document.addEventListener("pointerdown", (e) => { down = e.pointerType === "touch" && e.isPrimary ? { x: e.clientX, y: e.clientY, t: e.timeStamp } : null; }, true);
+  document.addEventListener("pointercancel", () => { down = null; }, true);
+  document.addEventListener("pointerup", (e) => {
+    const d = down; down = null;
+    if (!d || e.pointerType !== "touch" || e.timeStamp - d.t > 500 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10) return; // a scroll or a long press
+    if (!(e.target instanceof Element) || e.target.closest(IP_TEXT_SKIP + ", a, button, summary, label")) return;
+    if ((getSelection() || "").toString()) return; // selecting text, not tapping an address
+    const found = textIPAt(e.clientX, e.clientY);
+    if (!found) return;
+    eatClickUntil = e.timeStamp + 700;
+    openIPMenu(found.ip, null, e.clientX, e.clientY, ipSearchHref(found.ip));
+  }, true);
+  document.addEventListener("click", (e) => {
+    if (e.timeStamp > eatClickUntil || (ipMenuEl && ipMenuEl.contains(e.target) && e.target.closest("[role=menuitem]"))) return;
+    eatClickUntil = 0;
+    e.preventDefault(); e.stopPropagation();
+  }, true);
+}
 {
   let timer = 0, shownFor = "", frame = 0, last = null;
   const hideText = () => { clearTimeout(timer); timer = 0; if (shownFor) { shownFor = ""; if (ipTip) ipTip.hidden = true; } };
@@ -4081,7 +4116,9 @@ function ipLink(ip, enr, intel, noTip) {
     a.addEventListener("mouseenter", showIf); a.addEventListener("focus", showIf);
     a.addEventListener("mouseleave", hide); a.addEventListener("blur", hide);
   }
-  a.addEventListener("click", (e) => { e.stopPropagation(); hide(); }); // not a click on the row; the link itself goes to the search
+  a.addEventListener("click", (e) => {
+    e.stopPropagation(); hide(); // not a click on the row; the link itself goes to the search (a tap opens the menu, above)
+  });
   a.addEventListener("keydown", (e) => e.stopPropagation()); // Enter follows the link, it doesn't open the row
   return a;
 }

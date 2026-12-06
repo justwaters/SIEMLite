@@ -180,8 +180,8 @@ def main(binary, loggen):
             browser = p.chromium.launch()
             errors = []
 
-            def session(width=1440, height=900, user="admin", pw=password):
-                ctx = browser.new_context(ignore_https_errors=True, viewport={"width": width, "height": height})
+            def session(width=1440, height=900, user="admin", pw=password, touch=False):
+                ctx = browser.new_context(ignore_https_errors=True, viewport={"width": width, "height": height}, has_touch=touch, is_mobile=touch)
                 page = ctx.new_page()
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 # 401s are expected: the page asks who is signed in before anyone is. So are the 400s of checks that enter something wrong on purpose.
@@ -1398,6 +1398,54 @@ def main(binary, loggen):
             clipped = narrow.evaluate("(() => { const d = document.querySelector('tr.detail td'); const r = d.getBoundingClientRect(); "
                                       "return [...d.querySelectorAll('dd, pre')].filter((e) => e.getBoundingClientRect().right > r.right + 1).length; })()")
             check(clipped == 0, f"nothing in an open event runs past its card ({clipped} do)")
+
+            # On a touch screen there's no right-click: tapping an address opens the menu, which offers the search first.
+            tp = session(390, 844, touch=True)
+            tp.wait_for_selector("#ver:not(:empty)")
+            tp.goto(url + "#/database")
+            tp.wait_for_selector("tr.ev a.ip-link")
+            before = tp.url
+            tlink = tp.locator("tr.ev a.ip-link").first
+            tip = tlink.inner_text()
+            tlink.tap()
+            tp.wait_for_selector(".ctx-menu")
+            items = tp.locator('.ctx-menu [role="menuitem"]').all_inner_texts()
+            check(items == ["Search events", "TALOS Lookup", "Report", "Add to list"], f"tapping an IP opens its menu, with Search events first ({items})")
+            check(tp.url == before and tp.locator("tr.ev.open").count() == 0, "tapping an IP doesn't search or open the row by itself")
+            tp.locator('.ctx-menu a:text-is("Search events")').tap()
+            for _ in range(50):
+                if "q=ip" in tp.url and tp.input_value("#q").startswith("ip="):
+                    break
+                time.sleep(0.1)
+            check("q=ip" in tp.url and tp.input_value("#q") == "ip=" + tip and tp.locator(".ctx-menu").count() == 0,
+                  f"Search events searches for the IP and closes the menu ({tp.input_value('#q')})")
+            # An address in plain text (the raw log of an open event) opens the menu on a tap too, and the tap goes no further.
+            tp.goto(url + "#/database")
+            tp.wait_for_selector("tr.ev")
+            tp.locator("tr.ev").first.tap()
+            tp.wait_for_selector("tr.detail td")
+            spot = tp.evaluate("""() => {
+              const root = document.querySelector('tr.detail td'), re = /(?<![\\d.])(?:\\d{1,3}\\.){3}\\d{1,3}(?![\\d.])/;
+              const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+              for (let n; (n = w.nextNode()); ) {
+                if (n.parentElement.closest('a, button, input, textarea, select, label, summary')) continue;
+                const m = re.exec(n.data); if (!m) continue;
+                const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+                r.startContainer.parentElement.scrollIntoView({ block: 'center' });
+                const b = r.getBoundingClientRect(); if (!b.width) continue;
+                return { ip: m[0], x: b.left + b.width / 2, y: b.top + b.height / 2 };
+              }
+              return null; }""")
+            if spot is None:
+                check(False, "an open event shows an address as plain text to tap")
+            else:
+                tp.touchscreen.tap(spot["x"], spot["y"])
+                tp.wait_for_timeout(300)
+                head = tp.locator(".ctx-menu .ctx-head").all_inner_texts()
+                check(head == [spot["ip"]] and tp.locator("tr.detail td").count() == 1,
+                      f"tapping an address in plain text opens its menu and leaves the event open ({head})")
+                tp.touchscreen.tap(5, 5)
+                check(tp.locator(".ctx-menu").count() == 0, "tapping elsewhere closes the menu")
 
             check(not errors, "no script errors" + ("" if not errors else ": " + "; ".join(errors[:5])))
             browser.close()

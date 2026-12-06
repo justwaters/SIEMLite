@@ -481,6 +481,8 @@ is stored.
   by severity. It counts the address as source or destination, and only in the sources you may see. An IPv4 address that is only text, such as in an
   event's message, its raw JSON or an alert's details, has the same hover tip and right-click menu, though it isn't underlined and
   clicking it doesn't search. The tip for those asks `GET /api/v1/ip/{address}` for the location, network and threat lists.
+  On a touch screen, where there's no right-click, tapping an address (underlined or plain text) opens the menu instead,
+  with **Search events** added at the top for the search a click would do.
 - **Attribution.** The downloaded data is *IP geolocation data by [DB-IP.com](https://db-ip.com)*, licensed under
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The page credits DB-IP where it shows it; if you
   republish the data, keep that credit.
