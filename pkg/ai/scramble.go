@@ -19,6 +19,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/text/unicode/norm"
+
 	"siemlite/pkg/parser"
 )
 
@@ -311,6 +313,9 @@ func (m *stableMasker) preserve(s string) {
 }
 
 func (m *stableMasker) mask(ctx context.Context, s string, users []string) string {
+	// One spelling for every accented letter (É, not E plus an accent mark), so a name matches
+	// however its log source encoded it and gets the same stand-in each time.
+	s = norm.NFC.String(s)
 	m.preserve(s)
 	if m.cfg.Users {
 		// Users first, so a user name that looks like a host isn't taken for one.
@@ -370,13 +375,15 @@ func (m *stableMasker) mask(ctx context.Context, s string, users []string) strin
 }
 
 // maskKnownUsers replaces the task's user names wherever they stand as whole words, one name at
-// a time, longest first, matching case in any alphabet (Émile and ÉMILE). After a match that
+// a time, longest first, matching case in any alphabet (Émile and ÉMILE) and
+// however the accents are encoded (the caller has put the text in NFC). After a match that
 // isn't a whole word it looks again from the next character, so a name inside a longer one
 // (jdoe in jdoe.admins) is still found.
 func (m *stableMasker) maskKnownUsers(ctx context.Context, s string, users []string) string {
 	seen := map[string]bool{}
 	var names []string
 	for _, u := range users {
+		u = norm.NFC.String(u)
 		l := strings.ToLower(u)
 		if utf8.RuneCountInString(u) >= 3 && !commonUsers[l] && !strings.Contains(u, "@") && !seen[l] {
 			seen[l] = true

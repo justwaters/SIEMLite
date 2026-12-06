@@ -591,3 +591,25 @@ func TestKnownUsersInsideLongerNames(t *testing.T) {
 		t.Errorf("sent %s", sent)
 	}
 }
+
+// A name stored with precomposed accents is still found when a log source writes the accents as
+// separate marks (macOS file names, some directories), and the other way round.
+func TestKnownUsersAnyAccentEncoding(t *testing.T) {
+	ctx := context.Background()
+	s := scrambleService(t)
+	a := &answerer{reply: func(string) string { return "{}" }}
+	nfc := "\u00c9mile.\u00d1\u00fa\u00f1ez"     // É, Ñ, ú, ñ as single characters
+	nfd := "E\u0301mile.N\u0303u\u0301n\u0303ez" // the same letters as base + mark
+	cases := []struct{ known, logged string }{{nfc, nfd}, {nfd, nfc}, {nfd, strings.ToUpper(nfd)}}
+	for _, c := range cases {
+		a.sent = nil
+		text := "login " + c.logged + " ok"
+		if _, err := s.newStableMasker(a, Masking{IP: "none", Users: true}).chat(WithUsers(ctx, []string{c.known}), []map[string]string{{"role": "user", "content": text}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		sent := a.sent[0]
+		if strings.Contains(strings.ToLower(sent), "mile") || !strings.Contains(sent, "login user") {
+			t.Errorf("known %q, logged %q: sent %s", c.known, c.logged, sent)
+		}
+	}
+}
