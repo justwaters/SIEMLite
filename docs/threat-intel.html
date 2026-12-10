@@ -40,7 +40,8 @@
 <li><a aria-current="page" href="threat-intel.html">Threat intel</a></li>
 <li><a href="users-and-security.html">Users and security</a></li>
 <li><a href="integrations.html">Integrations</a></li>
-<li><a href="ai-agents-mcp.html">AI agents (MCP)</a></li>
+<li><a href="agents.html">Agents</a></li>
+<li><a href="ai-agents-mcp.html">Agent access (MCP)</a></li>
 <li><a href="security-audit.html">Security audit</a></li>
 <li><a href="sign-in-with-microsoft.html">Sign in with Microsoft</a></li>
 <li><a href="slack-and-teams.html">Slack and Teams</a></li>
@@ -69,7 +70,7 @@ the list's name, the kind of threat it tracks (botnet C2, Tor exit node, brute-f
 Cobaltstrike C2 IP"). An address on several lists shows every one. Hover an underlined IP (in the Database, alerts, the Dashboard and reports) to see where it is and which lists it is on.</p>
 <p>The easy way: the <strong>Intel</strong> page (admins). Its <strong>Threat feeds</strong> section lists free IP blocklists that need no account
 (Feodo Tracker, C2IntelFeeds, IPsum, two from Blocklist.de, and the Tor exit nodes). Tick the ones you want and save: they download right
-away, refresh every 6 hours, and are removed again if you untick them. A list is downloaded again only when its last
+away (if other feeds are being downloaded at that moment, a feed you just chose is downloaded as soon as that finishes), refresh every 6 hours, and are removed again if you untick them. A list is downloaded again only when its last
 download is 6 hours old, so restarting or updating SIEMLite, or choosing another list, doesn't download the others again
 (the <strong>Refresh</strong> button does, whatever their age). Each has a link to its provider's terms;
 whether you may use a list where you work is your call. Nothing is downloaded until you choose it. Events show the

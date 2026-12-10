@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SIEMLite: a SIEM in a single Go binary</title>
-<meta name="description" content="SIEMLite is a self-hosted SIEM in one Go binary. Collect logs over HTTPS or syslog, read them with parsers you build (with help from a local AI model), check every event against threat intel, and search it all from a quiet web UI. Includes loggen, a test log generator that works with any SIEM.">
+<meta name="description" content="SIEMLite is a self-hosted SIEM in one Go binary. Collect logs over HTTPS or syslog, read them with parsers you build (with help from an AI model, local or in the cloud), check every event against threat intel, and search it all from a quiet web UI. Includes loggen, a test log generator that works with any SIEM.">
 <meta property="og:title" content="SIEMLite: a SIEM in a single Go binary">
 <meta property="og:description" content="Collect, read and search your security logs with one binary and plain SQLite files.">
 <meta property="og:image" content="https://justwaters.github.io/SIEMLite/screenshots/dashboard-dark.webp">
@@ -245,7 +245,7 @@
             <h3>Find out what happened</h3>
             <p>The Database lists every event, newest first. Search words and phrases, set a date range, filter by one or more sources,
               severity, IP, user or country, and open any event for the full story. Click an IP to search for it, or right-click
-              it to look it up or add it to a friendly list.</p>
+              it (tap it on a phone) to look it up, see a report of its activity, or add it to a friendly list.</p>
             <p>Here, a search for one address across two sources, with a failed VPN login opened to show the exact line that was logged.</p>
           </div>
           <picture>
@@ -274,7 +274,8 @@
             <h3>Teach it your log format</h3>
             <p>A parser picks the time, IPs, user and severity out of a source&rsquo;s lines and keeps anything else worth
               keeping. Paste a few lines, write the layout with <code>{field}</code> placeholders, and watch the preview.</p>
-            <p>Or press Suggest a parser: a small AI model running on your own server fills it in. Nothing leaves your network.</p>
+            <p>Or press Suggest with AI: an AI model fills it in. Run it on your own server and nothing leaves your network,
+              or use a cloud model with addresses and names scrambled before they&rsquo;re sent.</p>
           </div>
           <picture>
             <source srcset="screenshots/parser-dark.webp" media="(prefers-color-scheme: dark)">
@@ -338,7 +339,7 @@
           <h3>Understand<span>Making sense of them</span></h3>
           <dl>
             <div><dt>Parsers</dt><dd>Describe a log format once, with <code>{field}</code> placeholders, JSON keys or key=value pairs, and every line from that source is read the same way. Start from a template, or upload and export them.</dd></div>
-            <div><dt>AI help</dt><dd>A local model suggests a parser from a few sample lines. SIEMLite checks that it reads every one before offering it. AI Alerts does the same for alert rules: it looks over recent logs and proposes rules, kept only if their searches run and find events.</dd></div>
+            <div><dt>AI help</dt><dd>A model suggests a parser from a few sample lines, and SIEMLite checks that it reads every one before offering it. Alert suggestions looks over recent logs and proposes rules, kept only if their searches run and find events. Explain this alert says what happened and what to check first. On the Agents page you choose the models (on your own server with Ollama, or in the cloud), give them budgets, and choose what gets scrambled before anything leaves.</dd></div>
             <div><dt>Threat intel</dt><dd>Every event is checked against IP, IP range, domain and file hash blocklists, from feeds like abuse.ch and Spamhaus or your own lists.</dd></div>
             <div><dt>GeoIP and networks</dt><dd>Public IPs get a country, city and network owner with no setup: SIEMLite downloads the free DB-IP databases itself and keeps them current. Bring your own MaxMind files if you prefer.</dd></div>
           </dl>
@@ -349,7 +350,7 @@
             <div><dt>Dashboard</dt><dd>Events, threat matches and severity over the last day, week or month, and the sources and IPs behind them.</dd></div>
             <div><dt>Look and feel</dt><dd>Light and dark themes, or follow your system, and an optional frosted glass look. SIEMLite&rsquo;s own date and time pickers work with the keyboard in every look.</dd></div>
             <div><dt>Fast search</dt><dd>Words, phrases, <code>AND</code>, <code>OR</code> and prefixes over full log text, with dates and filters, in milliseconds. Field terms such as <code>src_ip=10.0.0.1,10.0.0.2</code> or <code>user="Jane Doe"</code> narrow it further. A search with dates opens only the days it needs.</dd></div>
-            <div><dt>Alerts</dt><dd>Rules count matching events per address, user, host or log source and open an alert when there are too many, when one user keeps producing the same keyword or severity, or when a source sends more or fewer events than expected. Built-in rules cover SSH brute force, threat intel matches, failed sign-ins and improbable travel. Closing an alert needs a note. Alerts can also be posted to Slack or Microsoft Teams.</dd></div>
+            <div><dt>Alerts</dt><dd>Rules count matching events per address, user, host or log source and open an alert when there are too many, when one user keeps producing the same keyword or severity, or when a source sends more or fewer events than expected. Built-in rules cover SSH brute force, threat intel matches, failed sign-ins and improbable travel. Open an alert to see its history, or have a model explain it. Closing an alert needs a note. Alerts can also be posted to Slack or Microsoft Teams.</dd></div>
             <div><dt>Reports</dt><dd>A summary of the last day, week, month or any date range: events, threats and alerts. Preview it, download a PDF, or schedule it to be emailed.</dd></div>
             <div><dt>AI agents</dt><dd>Claude Code, the Gemini CLI, OpenCode and other AI agents can connect over MCP with their own tokens to search logs, review alerts and, if allowed, manage sources and parsers. Everything they do is in the audit log.</dd></div>
             <div><dt>Test logs</dt><dd><code>loggen</code> sends realistic logs with attacks in them, 1 to a million events a second, so there is something to search and alert on from the first minute.</dd></div>
@@ -445,8 +446,9 @@ loggen -eps 10</pre>
         </li>
         <li>
           <h3>Teach it to read them</h3>
-          <p>On the Parsers page, paste a few lines and describe them, or press Suggest a parser. Then choose the parser for the
-            source. To turn AI help on, add two lines to <code>.env</code> and run <code>docker compose up -d</code>:</p>
+          <p>On the Parsers page, paste a few lines and describe them, or press Suggest with AI. Then choose the parser for the
+            source. To turn AI help on with a model on your own server, add two lines to <code>.env</code> and run
+            <code>docker compose up -d</code>; change models, or add one in the cloud, on the Agents page:</p>
 <pre>COMPOSE_PROFILES=ai
 SIEMLITE_AI_URL=http://ollama:11434</pre>
         </li>

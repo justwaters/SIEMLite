@@ -40,7 +40,8 @@
 <li><a href="threat-intel.html">Threat intel</a></li>
 <li><a href="users-and-security.html">Users and security</a></li>
 <li><a href="integrations.html">Integrations</a></li>
-<li><a href="ai-agents-mcp.html">AI agents (MCP)</a></li>
+<li><a href="agents.html">Agents</a></li>
+<li><a href="ai-agents-mcp.html">Agent access (MCP)</a></li>
 <li><a href="security-audit.html">Security audit</a></li>
 <li><a href="sign-in-with-microsoft.html">Sign in with Microsoft</a></li>
 <li><a href="slack-and-teams.html">Slack and Teams</a></li>
@@ -165,12 +166,12 @@ by spaces.</p>
 <tr>
 <td><code>-ai-url</code></td>
 <td></td>
-<td>Ollama server for <a href="parsers.html#ai-parsers">AI Parsers</a>, e.g. <code>http://ollama:11434</code>: turns it on with this server until the Integrations page saves its own settings</td>
+<td>Ollama server for the starting <a href="agents.html#workers">worker</a>, e.g. <code>http://ollama:11434</code>: a worker on this server does every task until the Agents page saves its own settings</td>
 </tr>
 <tr>
 <td><code>-ai-model</code></td>
 <td><code>qwen2.5-coder:3b</code></td>
-<td>Ollama model for AI Parsers, with <code>-ai-url</code></td>
+<td>Ollama model for that worker, with <code>-ai-url</code></td>
 </tr>
 <tr>
 <td><code>-backup-dir</code></td>

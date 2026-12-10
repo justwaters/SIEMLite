@@ -40,7 +40,8 @@
 <li><a href="threat-intel.html">Threat intel</a></li>
 <li><a href="users-and-security.html">Users and security</a></li>
 <li><a href="integrations.html">Integrations</a></li>
-<li><a href="ai-agents-mcp.html">AI agents (MCP)</a></li>
+<li><a href="agents.html">Agents</a></li>
+<li><a href="ai-agents-mcp.html">Agent access (MCP)</a></li>
 <li><a href="security-audit.html">Security audit</a></li>
 <li><a href="sign-in-with-microsoft.html">Sign in with Microsoft</a></li>
 <li><a href="slack-and-teams.html">Slack and Teams</a></li>
@@ -118,6 +119,21 @@ count those events.</p>
 <p>While an alert is open or acknowledged, more matching events add to it instead of raising a new one. Once it's closed,
 the next match raises a new alert. Closing an alert needs a note saying why, from the Alerts page, the API or an AI agent; alerts SIEMLite closes by itself carry the note "Closed automatically: ...". Built-in rules can be edited or switched off but not deleted. The <a href="test-logs.html">log
 generator</a>'s attacks raise alerts too.</p>
+<h2 id="working-an-alert">Working an alert</h2>
+<p>The Alerts page lists alerts by title. Click a row to open the alert in a popup:</p>
+<ul>
+<li>Its description, severity, status, how many events and when it first and last saw one, and the rule that raised it.</li>
+<li>A <strong>Handling</strong> section: who acknowledged, closed or reopened the alert, when, and why, newest first.</li>
+<li>Buttons to <strong>View events</strong> (the events behind the alert, in the Database), <strong>Acknowledge</strong> while you look into it, <strong>Close alert</strong>,
+  and <strong>Reopen</strong> a closed one. Acknowledging can carry a reason, but it is optional. Closing needs one. Everything done to an alert
+  is kept with it and in the <a href="audit-log.html">audit log</a>.</li>
+<li><strong>Explain this alert</strong>, when the Alert explainer task is set up on the <a href="agents.html#tasks">Agents</a> page. A model reads the alert,
+  its rule and up to 20 of its newest events, and writes what happened, why the rule fired and what to check first. The
+  explanation is kept with the alert and shown to everyone who opens it, with the model, who asked and when; <strong>Explain again</strong>
+  replaces it. It never changes the alert. Asking is recorded in the audit log (<code>alert.explain</code>).</li>
+</ul>
+<p>The same things are in the API (<code>GET /api/v1/alerts/{id}</code>, <code>PATCH /api/v1/alerts/{id}</code> and <code>POST /api/v1/alerts/{id}/explain</code>; see the
+<a href="api-reference.html">API reference</a>).</p>
 <h2 id="improbable-travel">Improbable travel</h2>
 <p>The built-in rule <strong>Improbable travel</strong> raises a High alert for a user when two of their successful sign-ins came from
 places too far apart to travel between in the time that passed. It is added when SIEMLite starts (once; your edits to it

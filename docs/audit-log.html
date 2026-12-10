@@ -40,7 +40,8 @@
 <li><a href="threat-intel.html">Threat intel</a></li>
 <li><a href="users-and-security.html">Users and security</a></li>
 <li><a href="integrations.html">Integrations</a></li>
-<li><a href="ai-agents-mcp.html">AI agents (MCP)</a></li>
+<li><a href="agents.html">Agents</a></li>
+<li><a href="ai-agents-mcp.html">Agent access (MCP)</a></li>
 <li><a href="security-audit.html">Security audit</a></li>
 <li><a href="sign-in-with-microsoft.html">Sign in with Microsoft</a></li>
 <li><a href="slack-and-teams.html">Slack and Teams</a></li>
@@ -61,7 +62,7 @@
   <main class="doc">
 <h1 id="audit-log">Audit log</h1>
 <p>SIEMLite records what people do in it as events from the built-in <strong>INTERNAL</strong> source: sign-ins, failed and blocked
-sign-ins, sign-outs, changes to users, sources, parsers and rules, alerts acknowledged or closed (a closed alert's note is in the entry), and backups created, downloaded, uploaded, restored or deleted. Command-line changes are recorded too, as "command line
+sign-ins, sign-outs, changes to users, sources, parsers and rules, alerts acknowledged or closed (a closed alert's note is in the entry) and alerts explained by a model (<code>alert.explain</code>), and backups created, downloaded, uploaded, restored or deleted. Command-line changes are recorded too, as "command line
 (user)". Each event names who did it and from which address, and has an <code>action</code> field such as <code>signin.failed</code> or
 <code>user.delete</code>. Search for them in the Database by choosing the INTERNAL source, or with a search like <code>"sign-in failed"</code>.
 Changes to the syslog allowlist are recorded too. They are kept, and removed by retention, like any other events.</p>

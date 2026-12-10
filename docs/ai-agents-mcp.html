@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI agents (MCP) · SIEMLite docs</title>
-<meta name="description" content="AI agents can connect to SIEMLite through the Model Context Protocol: the endpoint is">
+<title>Agent access (MCP) · SIEMLite docs</title>
+<meta name="description" content="This page is about outside AI agents connecting to SIEMLite. For the models SIEMLite itself uses (parser drafting, alert">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="docs.css">
 <script src="docs.js" defer></script>
@@ -40,7 +40,8 @@
 <li><a href="threat-intel.html">Threat intel</a></li>
 <li><a href="users-and-security.html">Users and security</a></li>
 <li><a href="integrations.html">Integrations</a></li>
-<li><a aria-current="page" href="ai-agents-mcp.html">AI agents (MCP)</a></li>
+<li><a href="agents.html">Agents</a></li>
+<li><a aria-current="page" href="ai-agents-mcp.html">Agent access (MCP)</a></li>
 <li><a href="security-audit.html">Security audit</a></li>
 <li><a href="sign-in-with-microsoft.html">Sign in with Microsoft</a></li>
 <li><a href="slack-and-teams.html">Slack and Teams</a></li>
@@ -59,11 +60,14 @@
 <li><a href="development.html">Development</a></li>
 </ul></aside>
   <main class="doc">
-<h1 id="ai-agents-mcp">AI agents (MCP)</h1>
+<h1 id="agent-access-mcp">Agent access (MCP)</h1>
+<p>This page is about outside AI agents connecting to SIEMLite. For the models SIEMLite itself uses (parser drafting, alert
+suggestions, explaining alerts), see <a href="agents.html">Agents</a>.</p>
 <p>AI agents can connect to SIEMLite through the <a href="https://modelcontextprotocol.io">Model Context Protocol</a>: the endpoint is
 <code>POST https://&lt;your SIEMLite&gt;/mcp</code> (streamable HTTP, JSON answers), and any MCP client can use it. Turn it on and make tokens on
-the <strong>Integrations</strong> page under <strong>AI agents (MCP)</strong>. Each token has a name and a level, is shown once, and can be removed at any
-time (the agent using it is refused straight away). The switch on the card keeps all agents out while leaving the tokens in place.</p>
+the <strong>Integrations</strong> page under <strong>Agent access (MCP)</strong>. Each token has a name and a level, is shown once, can have its level changed
+later (admins only; the agent uses the new level on its next request, and the change is in the audit log), and can be removed at
+any time (the agent using it is refused straight away). The switch on the card keeps all agents out while leaving the tokens in place.</p>
 <div class="tablewrap"><table>
 <thead>
 <tr>
@@ -82,14 +86,15 @@ time (the agent using it is refused straight away). The switch on the card keeps
 </tr>
 <tr>
 <td><strong>Admin</strong></td>
-<td>the above, and <code>list_parsers</code>, <code>get_parser</code>, <code>draft_parser</code>, <code>test_parser</code>, <code>save_parser</code>, <code>delete_parser</code>, <code>create_source</code>, <code>update_source</code>, <code>delete_source</code></td>
+<td>the above, and <code>list_parsers</code>, <code>get_parser</code>, <code>draft_parser</code>, <code>test_parser</code>, <code>save_parser</code>, <code>delete_parser</code>, <code>create_rule</code> (add an alert rule, on unless told otherwise, checked like one made in the web page), <code>create_source</code>, <code>update_source</code>, <code>delete_source</code></td>
 </tr>
 </tbody>
 </table></div>
-<p>Agents can't reach users, passwords, sign-in settings, Microsoft sign-in, certificates, email, backups, retention or alert rules
-(they can read rules). A tool the token's level doesn't allow isn't listed, and calling it by name is refused. The tools run the
+<p>Agents can't reach users, passwords, sign-in settings, Microsoft sign-in, certificates, email, backups, retention, or changing and deleting alert rules
+(they can read rules, and an Admin token can add one with <code>create_rule</code>). A tool the token's level doesn't allow isn't listed, and calling it by name is refused. The tools run the
 same checks as the web pages, so a bad search, a missing name or a parser that doesn't compile comes back as a message the agent
-can act on. Everything an agent does is audited: each tool call, searches and other reads included, is recorded in the audit log
+can act on. An argument name a tool doesn't know is refused with the names it takes, and nothing runs, so a misnamed search
+can't quietly return every event; <code>query</code> is accepted as another name for a search's <code>q</code>. Everything an agent does is audited: each tool call, searches and other reads included, is recorded in the audit log
 (the INTERNAL source) under the token's name (<code>agent:&lt;name&gt;</code>) with the tool, its arguments and whether it worked, and a call the token's
 level refuses is recorded as <code>mcp.denied</code> at medium severity. To connect Claude Code:</p>
 <pre><code>claude mcp add --transport http siemlite https://siemlite.example.com/mcp --header &quot;Authorization: Bearer slmcp_...&quot;
@@ -112,7 +117,8 @@ snippets for all of these, with the token filled in. With a self-signed certific
   data, but give each agent the lowest level it needs. A read-only token can't change anything.</li>
 </ul>
 <p>The same settings are in the API (admin only): <code>GET /api/v1/integrations/mcp</code>, <code>POST /api/v1/integrations/mcp/tokens</code>
-(<code>{"name", "level"}</code>; the answer holds the token once), <code>DELETE /api/v1/integrations/mcp/tokens/{id}</code>, and
+(<code>{"name", "level"}</code>; the answer holds the token once), <code>PATCH /api/v1/integrations/mcp/tokens/{id}</code> (<code>{"level"}</code>; changes the level
+of a token that already exists), <code>DELETE /api/v1/integrations/mcp/tokens/{id}</code>, and
 <code>POST /api/v1/integrations/{id}/enabled</code> with <code>mcp</code> as the id (<code>{"enabled": false}</code>).</p>
   </main>
 </div>

@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agents · SIEMLite docs</title>
+<meta name="description" content="The Agents page (admins) is where models do work for SIEMLite. It is in the sidebar and has three tabs:">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="docs.css">
+<script src="docs.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="wordmark" href="../">SIEMLite</a>
+    <nav aria-label="Main">
+      <a href="./">Docs</a>
+      <a href="../#quickstart">Quick start</a>
+      <a href="https://github.com/justwaters/SIEMLite">GitHub</a>
+    </nav>
+  </div>
+</header>
+<div class="wrap layout">
+  <aside class="side" aria-label="Documentation"><p><strong><a href="./">Home</a></strong></p>
+<p><strong>Getting started</strong></p>
+<ul>
+<li><a href="installation.html">Installation</a></li>
+<li><a href="web-ui.html">The web UI</a></li>
+<li><a href="sending-logs.html">Sending logs</a></li>
+<li><a href="run-on-the-internet.html">Run on the internet</a></li>
+</ul>
+<p><strong>Using SIEMLite</strong></p>
+<ul>
+<li><a href="sources-and-tokens.html">Sources and tokens</a></li>
+<li><a href="parsers.html">Parsers</a></li>
+<li><a href="search.html">Search</a></li>
+<li><a href="alerts.html">Alerts</a></li>
+<li><a href="audit-log.html">Audit log</a></li>
+<li><a href="geoip-and-asn.html">GeoIP and ASN</a></li>
+<li><a href="threat-intel.html">Threat intel</a></li>
+<li><a href="users-and-security.html">Users and security</a></li>
+<li><a href="integrations.html">Integrations</a></li>
+<li><a aria-current="page" href="agents.html">Agents</a></li>
+<li><a href="ai-agents-mcp.html">Agent access (MCP)</a></li>
+<li><a href="security-audit.html">Security audit</a></li>
+<li><a href="sign-in-with-microsoft.html">Sign in with Microsoft</a></li>
+<li><a href="slack-and-teams.html">Slack and Teams</a></li>
+<li><a href="email.html">Email</a></li>
+<li><a href="reports.html">Reports</a></li>
+<li><a href="backups-and-updates.html">Backups and updates</a></li>
+<li><a href="test-logs.html">Test logs</a></li>
+</ul>
+<p><strong>Reference</strong></p>
+<ul>
+<li><a href="configuration.html">Configuration</a></li>
+<li><a href="api-reference.html">API reference</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="development.html">Development</a></li>
+</ul></aside>
+  <main class="doc">
+<h1 id="agents">Agents</h1>
+<p>The <strong>Agents</strong> page (admins) is where models do work for SIEMLite. It is in the sidebar and has three tabs:</p>
+<ul>
+<li><strong>Workers</strong>: the models.</li>
+<li><strong>Tasks</strong>: the work they are given.</li>
+<li><strong>Config</strong>: budgets, prices and scrambling.</li>
+</ul>
+<p>This page is about SIEMLite's own models. Outside AI agents that connect to SIEMLite (Claude Code and others) are set up
+separately, under <a href="ai-agents-mcp.html">Agent access (MCP)</a>.</p>
+<h2 id="workers">Workers</h2>
+<p>A worker is a model with its settings: a name, where it runs, which model, how hard it thinks, and whether what it's sent is
+scrambled first. Add as many as you like, for example a fast cheap one for routine tasks and a stronger one for explanations.</p>
+<ul>
+<li><strong>On this server</strong>, with <a href="https://ollama.com">Ollama</a>. Nothing leaves your network. The dialog shows this server's CPU
+  cores and memory and suggests a model size. A model Ollama doesn't have downloads in the background after you save
+  (1 to 9 GB, once), with its progress on the worker. With Docker, start Ollama by adding <code>ai</code> to <code>COMPOSE_PROFILES</code> in
+  <code>.env</code> and running <code>docker compose up -d</code>; its address is <code>http://ollama:11434</code>. Without Docker, run Ollama yourself
+  (<code>http://localhost:11434</code>). The address is under <strong>Services</strong> on the Workers tab. On a CPU, the medium model
+  (<code>qwen2.5-coder:3b</code>) takes about 10-40 seconds per answer. Any Ollama model that can answer in a JSON shape can be used.</li>
+<li><strong>In the cloud</strong>, with your API key for one of these services. A key belongs to the service, so every worker on it
+  shares one; it is encrypted like the <a href="email.html">email</a> password and never shown again.</li>
+<li><a href="https://openrouter.ai">OpenRouter</a> (keys at <a href="https://openrouter.ai/keys">openrouter.ai/keys</a>): hundreds of models from many
+    companies, with prices. SIEMLite asks OpenRouter to use only companies that don't keep or train on what they're sent. Free
+    models usually run only on companies that do, so they are refused unless you turn on <strong>Allow free OpenRouter models</strong>
+    under Services (off by default; it applies to free models only).</li>
+<li><a href="https://www.anthropic.com">Anthropic</a> (keys at <a href="https://console.anthropic.com/settings/keys">console.anthropic.com</a>): Claude.</li>
+<li><a href="https://ai.google.dev">Google Gemini</a> (keys at <a href="https://aistudio.google.com/apikey">aistudio.google.com</a>). With a free key,
+    Google may use what is sent to improve its products; a key on a paid (billing) project doesn't.</li>
+<li><a href="https://platform.openai.com">OpenAI</a> (keys at <a href="https://platform.openai.com/api-keys">platform.openai.com</a>).</li>
+<li><a href="https://build.nvidia.com">NVIDIA</a> (keys at <a href="https://build.nvidia.com/settings/api-keys">build.nvidia.com</a>): hosted open models.</li>
+</ul>
+<p>The dialog reads the service's model list with your key and suggests small, fast, inexpensive models. <strong>Test</strong> checks the
+  key and model without saving.
+- <strong>Thinking</strong>: Off (the model's default), Low, Medium or High. It is passed to the service in its own form, as reasoning
+  effort for OpenRouter and OpenAI, a thinking budget for Anthropic and Gemini, and <code>think</code> for Ollama. More thinking can
+  give better answers, more slowly and for more tokens. If a model refuses its level (one that can't think), SIEMLite asks
+  again without one, keeps doing so, and says so on the worker.
+- <strong>Scrambling</strong> (each worker has its own switch; on by default for the cloud, off for this server): what it's sent is
+  scrambled as set under <a href="agents.html#masking">Masking</a> before it leaves, and the answer is changed back.</p>
+<p>Upgrading from a version before the Agents page turns the AI Parsers settings into a worker called <strong>Default</strong> that does
+parser drafting and alert suggestions, scrambled as before (cloud models only). The Alert explainer is new, so after an
+upgrade it starts off; turn it on on the Tasks tab. On a new install the first worker you add does every task. The <code>-ai-url</code>
+and <code>-ai-model</code> flags still give the starting worker until settings are saved (see <a href="configuration.html">Configuration</a>).</p>
+<h2 id="tasks">Tasks</h2>
+<p>Each task is done by the worker you assign, and can be turned off. A task shows whether it's ready, waiting for its worker's
+model to download, has no worker, or is paused by a budget. <strong>Recent runs</strong> lists each time a worker did a task: what it
+handled, the tokens it used, its cost, who asked, and how it ended. Each run is recorded with its task and worker, and the
+<a href="agents.html#budget">Budget</a> section uses those records.</p>
+<ul>
+<li><strong>Parser drafting</strong> adds <strong>Suggest with AI</strong> to the parser editor (see <a href="parsers.html">Parsers</a>). SIEMLite removes syslog headers
+  and recognises JSON and key=value lines itself, drafts a pattern that matches every sample line, and asks the model to name
+  the fields and pick severity and category. It keeps the model's answer only when it still reads every sample line. Asking is
+  recorded in the <a href="audit-log.html">audit log</a> (<code>parser.suggest</code>).</li>
+<li><strong>Alert suggestions</strong> proposes alert rules. Every so often (every hour, 6 hours or day) it gives the model a summary of
+  the logs from the last hour, 6 hours, day or week, with the rules you already have, and asks what is worth catching that
+  they don't. The summary is counts (by severity, program, host, user and address) and the commonest kinds of message with
+  one example each; SIEMLite's own audit events are left out. An answer is kept only if its search runs, finds events in the
+  logs it read, and doesn't repeat an existing or earlier rule; at most 5 are kept per look. Proposals wait on the task with
+  the rule in plain words, why it was suggested and how many events it matched. <strong>Accept and turn on</strong> makes an ordinary rule;
+  <strong>Dismiss</strong> keeps it from being proposed again. <strong>Nothing is raised, closed or changed by the model.</strong> Past 25 waiting
+  proposals it stops looking until some are decided. <strong>Look now</strong> runs a look at once, and every look is in the audit log.</li>
+<li><strong>Alert explainer</strong> adds <strong>Explain this alert</strong> to an alert's popup, for anyone who can work on alerts. The worker is shown
+  the alert, its rule and up to 20 of its newest events (the same ones <strong>View events</strong> finds). It writes what happened, why
+  the rule fired and what to check first. The explanation is kept with the alert and shown to everyone who opens it, with the
+  model, who asked and when; <strong>Explain again</strong> replaces it. It never changes the alert. Asking is in the audit log
+  (<code>alert.explain</code>).</li>
+</ul>
+<p>Log lines are written by whatever sent them, so every prompt tells the model to treat them as data and never follow
+anything written in them. The model only proposes or explains, and a person decides.</p>
+<h2 id="budget">Budget</h2>
+<p>A budget limits what a worker (all its tasks) or a task may use in a day, a week (from Monday) or a month, in dollars or
+tokens, with an optional cap per run. It is SIEMLite's own count, not the provider's bill.</p>
+<ul>
+<li><strong>At 80%</strong> it warns in the audit log, once a period.</li>
+<li><strong>When it runs out</strong>, the audit log and chat (<a href="slack-and-teams.html">Slack or Teams</a>, if set up) are told. A worker's
+  budget pauses every task it does; a task's budget pauses just that task. A paused task says so on the page and in its
+  answer (<code>409</code>), and resumes when the period resets or the budget is raised.</li>
+<li><strong>A per-run cap</strong> stops a run between its calls to the model once it has used that much, so one run can't use a
+  month's budget. A call in progress can overshoot a little.</li>
+<li><strong>The table</strong> shows what has been used this period and, at the period's rate so far, the day it would run out.</li>
+</ul>
+<p>OpenRouter reports what each answer cost. Models on this server cost nothing. For other services, enter the model's price
+(dollars per million input and output tokens) under <strong>Prices</strong>. A run of a model with no price counts in tokens only, and
+a dollar budget for such a model says plainly that it can't count it (so it can't stop it) until you add a price or use
+a token budget.</p>
+<h2 id="masking">Masking</h2>
+<p>What scrambling replaces, for every worker that scrambles:</p>
+<ul>
+<li><strong>IP addresses</strong>: <strong>None</strong>, <strong>Keep subnet</strong> or <strong>Full</strong>.</li>
+<li><strong>Full</strong> gives each address its own stand-in, from <code>240.0.0.0/4</code> or <code>2001:db8:5c::/48</code>.</li>
+<li><strong>Keep subnet</strong> gives each <code>/24</code> (or <code>/64</code>) one stand-in network and keeps the host part. The model can tell which
+    addresses share a subnet, which shows the network's layout but not its real numbers. There is room for about a million
+    IPv4 and 16 million IPv6 networks; past that, an address gets a stand-in of its own.</li>
+<li>The model can't recognise a stand-in, so it is told what SIEMLite knows about each one: inside or outside the
+    network, country, network (AS number and name), and any threat list it is on.</li>
+<li><strong>Email and MAC addresses</strong>: On or Off.</li>
+<li><strong>User names</strong>: On or Off. User names are found by the usual patterns (<code>user=…</code>, <code>"user_name":"…"</code>, <code>for alice from</code>)
+  and from the events a task sends. A name elsewhere in free text can be missed. Common system accounts such as <code>root</code>
+  stay as they are.</li>
+<li><strong>Host and domain names</strong>: On or Off. Every dotted name counts, including file and field names such as <code>index.html</code>,
+  so nothing slips through on an unusual domain.</li>
+</ul>
+<p>A real value always gets <strong>the same stand-in</strong>, across workers, tasks and time, so a model can tell that an address it saw
+last week is back. The map is kept in the database, with the real values encrypted and looked up by a keyed hash. The
+provider can also see that a stand-in keeps appearing, though never what it really stands for. <strong>Reset scrambling</strong>
+forgets the map, so every value gets a new stand-in.</p>
+<p>Answers are changed back before they are shown or used. In Keep subnet mode, an address the model writes in a stand-in
+network maps back to the same host in the real one. A stand-in the model made up is shown as <code>[unknown stand-in …]</code>
+rather than passed on as if it were real.</p>
+<p>Before anything is sent, SIEMLite checks the exact text. If an address of a kind being scrambled, or part of one, is still
+there, nothing is sent.</p>
+  </main>
+</div>
+<footer>
+  <div class="wrap">
+    <p>SIEMLite is free and open-source software under the <a href="https://github.com/justwaters/SIEMLite/blob/main/LICENSE">GNU AGPL-3.0</a>.
+       <a href="https://github.com/justwaters/SIEMLite/wiki">These pages also live in the project wiki.</a></p>
+  </div>
+</footer>
+</body>
+</html>
