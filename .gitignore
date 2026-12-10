@@ -11,3 +11,4 @@ siemlite.key
 *-events/
 __pycache__/
 *.pyc
+.DS_Store
