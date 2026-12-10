@@ -199,3 +199,90 @@ func TestParseAllowAndLiveChange(t *testing.T) {
 		t.Error("the new list did not take effect")
 	}
 }
+
+// A sender that goes quiet keeps its connection, plain or TLS, and its next
+// message arrives: rsyslog holds one connection open and writes only when it
+// has something to send.
+func TestQuietConnectionStaysOpen(t *testing.T) {
+	old := handshakeTimeout
+	handshakeTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { handshakeTimeout = old })
+
+	ts := httptest.NewTLSServer(nil)
+	cert := ts.TLS.Certificates[0]
+	ts.Close()
+	var got sink
+	srv, err := Start(Config{TCPAddr: "127.0.0.1:0", TLSAddr: "127.0.0.1:0",
+		TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}}, Submit: got.submit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	plain, err := net.Dial("tcp", srv.StreamAddrs()[0].String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plain.Close()
+	secure, err := tls.Dial("tcp", srv.StreamAddrs()[1].String(), &tls.Config{InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer secure.Close()
+	fmt.Fprint(plain, "<13>Oct  2 12:00:00 web1 app: first\n")
+	fmt.Fprint(secure, "<13>Oct  2 12:00:00 web1 app: first\n")
+	got.wait(t, 2)
+
+	time.Sleep(3 * handshakeTimeout) // quiet for longer than any deadline on the connection
+	if _, err := fmt.Fprint(plain, "<13>Oct  2 12:10:00 web1 app: after a quiet spell\n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fmt.Fprint(secure, "<13>Oct  2 12:10:00 web1 app: after a quiet spell\n"); err != nil {
+		t.Fatal(err)
+	}
+	evs := got.wait(t, 4)
+	for _, ev := range evs[2:] {
+		if !strings.HasSuffix(ev.RawData, "after a quiet spell") {
+			t.Errorf("got %q", ev.RawData)
+		}
+	}
+	if n := srv.active.Load(); n != 2 {
+		t.Errorf("%d connections open, want both still open", n)
+	}
+}
+
+// A TLS connection that never starts the handshake is closed, freeing its slot.
+func TestTLSWithoutHandshakeIsClosed(t *testing.T) {
+	old := handshakeTimeout
+	handshakeTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { handshakeTimeout = old })
+
+	ts := httptest.NewTLSServer(nil)
+	cert := ts.TLS.Certificates[0]
+	ts.Close()
+	var got sink
+	srv, err := Start(Config{TLSAddr: "127.0.0.1:0", TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}}, Submit: got.submit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	c, err := net.Dial("tcp", srv.StreamAddrs()[0].String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	start := time.Now()
+	if _, err := c.Read(make([]byte, 1)); err == nil {
+		t.Fatal("read succeeded; want the server to close the connection")
+	}
+	if waited := time.Since(start); waited > 3*time.Second {
+		t.Errorf("closed after %v; want about %v", waited, handshakeTimeout)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for srv.active.Load() != 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := srv.active.Load(); n != 0 {
+		t.Errorf("%d connections still open", n)
+	}
+}

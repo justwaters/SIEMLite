@@ -271,6 +271,10 @@ Point rsyslog, syslog-ng, firewalls, switches or anything else that speaks syslo
 - The syslog hostname becomes the event's **host** and the app name or tag (`sshd[311]:`) its **source**. The
   sender's address is kept as `device.ip`.
 - Messages over 64 KiB are dropped. With UDP, messages are dropped when the ingest queue is full; TCP waits briefly.
+- A TCP or TLS sender can keep its connection open as long as it likes, however quiet it is (rsyslog holds one open and
+  writes only when it has something to send). A sender that has gone away is found by TCP keepalive and its
+  connection closed after about 4 minutes of silence with no reply. A TLS sender has 30 seconds to finish the handshake.
+  Up to 512 TCP and TLS connections are open at once; past that, new ones are refused and logged.
 - Ports below 1024 need root or `sudo setcap cap_net_bind_service=+ep ./siemlite`.
 
 rsyslog example (`/etc/rsyslog.d/siemlite.conf`): `*.* @@siemlite.internal:514` (TCP; one `@` for UDP).
