@@ -1254,7 +1254,8 @@ devices ──syslog UDP/TCP/TLS──▶ syslogd ┴─▶ enrich (GeoIP, threa
 - **`pkg/ocsf`**: event model and validation.
 - **`pkg/parser`**: automatic parsing, custom parsers (pattern, JSON, key=value), templates and pattern drafting.
 - **`pkg/sources`**: applies each source's parser to its lines.
-- **`pkg/ai`**: parser suggestions from a local model via Ollama.
+- **`pkg/ai`**: the Agents page: workers (Ollama on this server or a cloud service), the tasks they do (parser drafting, alert
+  explanations), budgets and the run ledger, and scrambling with stable stand-ins. **`pkg/aialerts`**: Alert suggestions.
 - **`pkg/backup`**: backups (`VACUUM INTO` of every file, in a `.tar.gz`), the schedule, uploads, and restores applied at
   startup.
 - **`pkg/storage`**: SQLite setup (WAL, `synchronous=NORMAL`, `busy_timeout=5000`), schema, queries. Events are stored
@@ -1271,7 +1272,7 @@ devices ──syslog UDP/TCP/TLS──▶ syslogd ┴─▶ enrich (GeoIP, threa
 - **`pkg/search`**: combines time window, OCSF filters and FTS5.
 - **`pkg/retention`**: deletes expired days' files, and older events from the day the cutoff falls in.
 - **`pkg/alerts`**: the alert engine: runs each rule over the events since its last check.
-- **`pkg/mcp`**: a small Model Context Protocol server (JSON-RPC over HTTP, tools filtered by access level); **`pkg/agents`**: AI agent tokens and the "AI agents (MCP)" integration; the tools themselves are in `api/mcp.go` and run the REST handlers as the token.
+- **`pkg/mcp`**: a small Model Context Protocol server (JSON-RPC over HTTP, tools filtered by access level); **`pkg/agents`**: agent tokens and the "Agent access (MCP)" integration; the tools themselves are in `api/mcp.go` and run the REST handlers as the token.
 - **`pkg/audit`**: writes the audit log as INTERNAL events.
 - **`pkg/auth`**: access tokens, users, roles, source limits, sessions and permission checks.
 - **`api`**: HTTPS server and endpoints. **`web`**: the embedded UI.

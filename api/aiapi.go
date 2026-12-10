@@ -11,7 +11,7 @@ import (
 	"siemlite/pkg/auth"
 )
 
-// The AI Parsers card on the Integrations page (pkg/ai).
+// The older single-model AI settings (pkg/ai), kept for the API; the Agents page (api/agents.go) is where they are set now.
 
 // aiRequest is the card's form. APIKey is a pointer so the form can keep the
 // saved key (absent), replace it, or remove it (""); it is for the cloud

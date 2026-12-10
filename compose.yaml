@@ -32,9 +32,9 @@ services:
     # SIEMLite flushes queued events on shutdown; allow time for that.
     stop_grace_period: 20s
 
-  # Optional local AI model for parser suggestions (AI Parsers on the
-  # Integrations page). Start it with COMPOSE_PROFILES=ai in .env; its
-  # address there is http://ollama:11434. Only SIEMLite can reach it; no port
+  # Optional local AI model for the Agents page (a worker "On this server,
+  # with Ollama"). Start it with COMPOSE_PROFILES=ai in .env; its address
+  # there is http://ollama:11434. Only SIEMLite can reach it; no port
   # is published.
   ollama:
     image: ollama/ollama

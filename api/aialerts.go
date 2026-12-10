@@ -13,7 +13,7 @@ import (
 	"siemlite/pkg/storage"
 )
 
-// The AI Alerts card on the Integrations page (pkg/aialerts): the model proposes
+// Alert suggestions, a task on the Agents page (pkg/aialerts): its worker proposes
 // alert rules, and a person accepts or dismisses each one.
 
 func (s *Server) aiAlertsReady(w http.ResponseWriter) bool {

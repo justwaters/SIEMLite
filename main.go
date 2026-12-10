@@ -128,8 +128,8 @@ func run() error {
 	syslogTCP := flag.String("syslog-tcp", "", "syslog TCP listen address, e.g. :514 (off when empty)")
 	syslogTLS := flag.String("syslog-tls", "", "syslog over TLS listen address, e.g. :6514 (off when empty)")
 	syslogAllow := flag.String("syslog-allow", "", "comma-separated networks allowed to send syslog (default: loopback and private ranges)")
-	aiURL := flag.String("ai-url", "", "Ollama server for AI Parsers, e.g. http://ollama:11434: turns it on with this server until the Integrations page saves its own settings")
-	aiModel := flag.String("ai-model", ai.DefaultModel, "Ollama model for AI Parsers, with -ai-url")
+	aiURL := flag.String("ai-url", "", "Ollama server for the starting worker, e.g. http://ollama:11434: a worker on this server does every task until the Agents page saves its own settings")
+	aiModel := flag.String("ai-model", ai.DefaultModel, "Ollama model for that worker, with -ai-url")
 	updateCheck := flag.Bool("update-check", true, "check GitHub for new releases and offer updates on the System page")
 	backupDir := flag.String("backup-dir", "", "folder for database backups (default: <db dir>/backups)")
 	if err := flagsFromEnv(flag.CommandLine); err != nil {
@@ -330,8 +330,8 @@ func run() error {
 		defer wg.Done()
 		alertEngine.Run(bgCtx, 10*time.Second)
 	}()
-	// AI Parsers: set up on the Integrations page; -ai-url and -ai-model are
-	// its settings until the page saves its own.
+	// AI workers and tasks: set up on the Agents page; -ai-url and -ai-model
+	// give the starting worker until the page saves its own settings.
 	agentSvc := agents.New(repo)
 	aiSvc := ai.NewService(repo, secret.NewBox(secret.KeyPath(*dbPath)), ai.Defaults{OllamaURL: *aiURL, Model: *aiModel}, slog.Default())
 	aiSvc.Runs, aiSvc.Scrambles = repo, repo // the run ledger and the stand-in map
@@ -340,7 +340,7 @@ func run() error {
 		defer wg.Done()
 		aiSvc.Run(bgCtx)
 	}()
-	// AI Alerts: proposes alert rules with the AI Parsers model; switched on from the Integrations page.
+	// AI Alerts (the Alert suggestions task): proposes alert rules with its worker; switched on from the Agents page.
 	slackSvc := chatnotify.New(chatnotify.Slack, repo, email.KeyPath(*dbPath))
 	teamsSvc := chatnotify.New(chatnotify.Teams, repo, email.KeyPath(*dbPath))
 	notifyChat := func(ctx context.Context, a chatnotify.Alert) {
