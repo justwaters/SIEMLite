@@ -31,10 +31,29 @@ const (
 	// MaxMessageSize is the largest message accepted; longer ones are dropped.
 	MaxMessageSize = 64 << 10
 	maxConns       = 512
-	idleTimeout    = 10 * time.Minute
 	udpSubmitWait  = 200 * time.Millisecond
 	tcpSubmitWait  = 5 * time.Second
 )
+
+// A quiet sender keeps its connection: rsyslog and others hold one open and
+// write only when there is something to send, and closing it after a quiet
+// spell loses the next message (the sender's write succeeds into the closed
+// connection). Senders that have gone away are found by TCP keepalive
+// instead: unanswered probes from keepAliveIdle of silence close the
+// connection after about keepAliveIdle + keepAliveCount*keepAliveInterval.
+const (
+	keepAliveIdle     = 2 * time.Minute
+	keepAliveInterval = 30 * time.Second
+	keepAliveCount    = 4
+)
+
+// handshakeTimeout is how long a TLS sender has to finish the handshake, so a
+// connection that never starts one can't hold a slot. A var for tests.
+var handshakeTimeout = 30 * time.Second
+
+var streamListen = net.ListenConfig{KeepAliveConfig: net.KeepAliveConfig{
+	Enable: true, Idle: keepAliveIdle, Interval: keepAliveInterval, Count: keepAliveCount,
+}}
 
 // DefaultAllow is the allowlist used when Config.Allow is empty: loopback,
 // RFC 1918, CGNAT, IPv6 unique-local and link-local.
@@ -127,7 +146,7 @@ func Start(cfg Config) (*Server, error) {
 		s.udp = pc
 	}
 	if cfg.TCPAddr != "" {
-		ln, err := net.Listen("tcp", cfg.TCPAddr)
+		ln, err := streamListen.Listen(context.Background(), "tcp", cfg.TCPAddr)
 		if err != nil {
 			return fail(err)
 		}
@@ -137,11 +156,11 @@ func Start(cfg Config) (*Server, error) {
 		if cfg.TLSConfig == nil {
 			return fail(errors.New("syslogd: TLSConfig is required for a TLS listener"))
 		}
-		ln, err := tls.Listen("tcp", cfg.TLSAddr, cfg.TLSConfig)
+		ln, err := streamListen.Listen(context.Background(), "tcp", cfg.TLSAddr)
 		if err != nil {
 			return fail(err)
 		}
-		s.listeners = append(s.listeners, ln)
+		s.listeners = append(s.listeners, tls.NewListener(ln, cfg.TLSConfig))
 	}
 
 	if s.udp != nil {
@@ -331,9 +350,17 @@ func (s *Server) serveConn(conn net.Conn, addr netip.Addr) {
 		<-s.slots
 		s.wg.Done()
 	}()
+	if tc, ok := conn.(*tls.Conn); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), handshakeTimeout)
+		err := tc.HandshakeContext(ctx)
+		cancel()
+		if err != nil {
+			s.cfg.Logger.Debug("syslog TLS handshake failed", "sender", addr, "err", err)
+			return
+		}
+	}
 	r := bufio.NewReaderSize(conn, MaxMessageSize+16)
 	for {
-		conn.SetReadDeadline(time.Now().Add(idleTimeout))
 		msg, err := readFrame(r)
 		if errors.Is(err, errTooLong) {
 			s.rejected.Add(1)
@@ -344,10 +371,7 @@ func (s *Server) serveConn(conn net.Conn, addr netip.Addr) {
 				s.handle(msg, addr, tcpSubmitWait)
 			}
 			if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
-				var ne net.Error
-				if !errors.As(err, &ne) || !ne.Timeout() {
-					s.cfg.Logger.Debug("syslog connection ended", "sender", addr, "err", err)
-				}
+				s.cfg.Logger.Debug("syslog connection ended", "sender", addr, "err", err)
 			}
 			return
 		}
