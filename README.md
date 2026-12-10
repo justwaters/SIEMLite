@@ -369,6 +369,7 @@ structured data) is not kept: if you need it, give that source a custom parser.
 | `GET`/`PUT /api/v1/integrations/ai`, `POST .../ai/test`, `GET`/`POST .../ai/cloud-models` | admin | The AI Parsers settings from before the Agents page, kept for a release: `PUT` sets the parser-drafting task's worker (made, as Default, if there's none) and the service settings as before. A service's models with the ones recommended (`GET ?provider=` uses the saved key, `POST {"provider", "api_key"}` the one given). |
 | `POST /api/v1/alerts/{id}/explain` | any user who can see alerts | Ask the [alert explainer](#tasks) about an alert; answers and keeps `{"summary", "why", "check_first", "model", "by", "at"}` (`GET /api/v1/alerts/{id}` includes it as `explanation`). `404` with no worker, `409` when a budget pauses it. |
 | `POST /api/v1/parsers/test`, `POST /api/v1/parsers/draft`, `POST /api/v1/parsers/suggest` | admin | Run a parser over `{"definition", "lines"}`; draft a parser with no AI model from `{"text"}` (pasted text; pretty-printed JSON is split into objects) or `{"lines"}`, answering the definition, how many samples it reads, and the samples as lines; ask the AI model for a parser for `{"lines"}`. |
+| `GET /api/v1/parsers/sample-sources`, `GET /api/v1/parsers/sample-lines` | admin | Sources with recent original lines to use as parser samples (`id`, `name`, `kind`, `lines`, up to 10,000, and `more` past that; SIEMLite's own audit log is left out); up to 20 of one source's newest lines, one of each kind of message where it can, oldest first, from `?source=<id>`: `{"source", "lines"}`. |
 | `POST /api/v1/login`, `POST /api/v1/logout`, `GET /api/v1/me` | | Browser sign-in, sign-out and current session (`/me` includes `auth_provider`: `local` or `entra`, and `display_name` for a Microsoft account). A password sign-in refused by a [sign-in restriction](#sign-in-restrictions) gets `403`. |
 | `GET`/`PUT /api/v1/system/retention` | admin | How long events are kept: `{"days"}` (1 to 3650). The answer also gives the default, whether the page has set it, and the late-ingestion thresholds; shortening it deletes the events now too old, at once. |
 | `GET`/`PUT /api/v1/system/raw-retention` | admin | How long an event's original line is kept after it arrives: `{"hours"}` (0 to 87600; 0 keeps it as long as the event; 24 until saved). The answer also gives the default and whether it has been saved; shortening it removes the lines now too old, at once. |
@@ -423,6 +424,12 @@ preview and the field mapping, adjust anything, and save. With [Parser drafting]
 the same draft and asks the model to improve it.
 
 JSON can be pasted as it comes: pretty-printed objects, or an array of them, become one object per line.
+
+With the sample box empty, **Draft a parser** and **Suggest with AI** ask whether to pull sample lines from an existing
+source. Say yes and choose one of the sources with recent lines: SIEMLite fills the box with up to 20 of its newest lines,
+one of each kind of message where it can (so a rare line isn't crowded out by a common one), and runs the button you
+chose. Lines come from the last week's events that still have their original line, which is kept for 24 hours after it
+arrives unless **Keep original lines** on the System page says otherwise.
 
 - **Text with a fixed layout**: write one line out with `{name}` where values change, e.g.
   `{src_ip} - {user} [{time}] "{method} {path} {protocol}" {status}`. Spaces match any run of spaces, `{}` skips text,

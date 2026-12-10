@@ -318,6 +318,38 @@ def main(binary, loggen):
             page.wait_for_selector("#sources-msg:has-text('Deleted Throwaway.')")
             check(throw_row().count() == 0 and not dlg.is_visible(), "deleting a source removes its row")
 
+            # Parser editor: with no sample lines, Draft a parser offers to pull
+            # them from a source; No leaves the box empty, Yes fills it and drafts.
+            page.goto(url + "#/parsers/new")
+            page.wait_for_selector("#pe-draft")
+            page.fill("#pe-samples", "")
+            page.click("#pe-draft")
+            smp = page.locator("#dlg-samples")
+            smp.wait_for(state="visible")
+            check("You did not provide any sample lines. Would you like to pull sample lines from an existing source?" in smp.inner_text(),
+                  "an empty sample box asks whether to pull lines from a source")
+            smp.get_by_role("button", name="No").click()
+            smp.wait_for(state="hidden")
+            page.locator("#pe-ai-status", has_text="Paste a few sample lines").wait_for()
+            check(page.input_value("#pe-samples") == "" and "Paste a few sample lines" in page.inner_text("#pe-ai-status"),
+                  "No leaves the box empty and asks for lines")
+            page.click("#pe-draft")
+            smp.wait_for(state="visible")
+            smp.get_by_role("button", name="Yes").click()
+            page.wait_for_selector("#smp-source option", state="attached")
+            opts = page.locator("#smp-source option").all_inner_texts()
+            check(any("recent line" in o for o in opts) and not any(o.startswith("INTERNAL") for o in opts),
+                  f"Yes lists the sources with recent lines, without the audit log ({opts})")
+            gen_opt = page.locator("#smp-source option", has_text="Log generator")
+            if gen_opt.count():
+                page.select_option("#smp-source", gen_opt.first.get_attribute("value"))
+            page.click("#smp-ok")
+            smp.wait_for(state="hidden")
+            pulled = [l for l in page.input_value("#pe-samples").splitlines() if l.strip()]
+            check(0 < len(pulled) <= 20, f"Pull sample lines fills the box with up to 20 lines ({len(pulled)})")
+            page.locator("#pe-ai-status", has_text="Drafted").wait_for()
+            check(page.inner_text("#pe-ai-status").startswith("Drafted"), f"the draft runs on the pulled lines ({page.inner_text('#pe-ai-status')})")
+
             # Add source: the button, the form, then the Connect screen.
             page.goto(url + "#/sources")
             page.wait_for_selector("#view-sources tbody tr")
