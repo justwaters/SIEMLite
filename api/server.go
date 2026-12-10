@@ -203,6 +203,8 @@ func (s *Server) Handler() http.Handler {
 	admin("DELETE /api/v1/parsers/{id}", s.handleDeleteParser)
 	admin("POST /api/v1/parsers/test", s.handleTestParser)
 	admin("POST /api/v1/parsers/draft", s.handleDraftParser)
+	admin("GET /api/v1/parsers/sample-sources", s.handleSampleSources)
+	admin("GET /api/v1/parsers/sample-lines", s.handleSampleLines)
 	admin("POST /api/v1/parsers/suggest", s.handleSuggestParser)
 	admin("GET /api/v1/integrations/mcp", s.handleGetMCP)
 	admin("POST /api/v1/integrations/mcp/tokens", s.handleCreateMCPToken)

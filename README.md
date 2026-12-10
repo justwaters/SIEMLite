@@ -350,6 +350,7 @@ structured data) is not kept: if you need it, give that source a custom parser.
 | `GET`/`PUT /api/v1/integrations/aialerts`, `POST .../aialerts/run`, `GET .../aialerts/proposals?status=pending`, `POST .../aialerts/proposals/{id}/accept` and `.../dismiss` | admin | The [AI Alerts](#ai-alerts) settings (`{"interval_hours": 1/6/24, "lookback_hours": 1/6/24/168}`; on and off is `POST /api/v1/integrations/aialerts/enabled`) with the last look's result, a look now (`202`, it runs in the background), the proposed rules, and accepting (makes the rule, switched on) or dismissing one. |
 | `GET`/`PUT /api/v1/integrations/ai`, `POST /api/v1/integrations/ai/test`, `GET /api/v1/integrations/ai/cloud-models` | admin | The [AI Parsers](#ai-parsers) settings (`{"provider": "local"/"openrouter"/"anthropic"/"google"/"openai"/"nvidia", "ollama_url", "local_model", "cloud_model", "send_addresses", "api_key", "key_for"}`; `api_key` is write-only and is for the service `key_for` (or `provider`): leaving it out keeps the saved one and `""` removes it; `openrouter_key` from v0.19 still works), with this server's hardware, the recommended model and the download's progress; a connection test (the same fields); and a service's models with the ones recommended (`GET ?provider=` uses the saved key, `POST {"provider", "api_key"}` the one given). |
 | `POST /api/v1/parsers/test`, `POST /api/v1/parsers/draft`, `POST /api/v1/parsers/suggest` | admin | Run a parser over `{"definition", "lines"}`; draft a parser with no AI model from `{"text"}` (pasted text; pretty-printed JSON is split into objects) or `{"lines"}`, answering the definition, how many samples it reads, and the samples as lines; ask the AI model for a parser for `{"lines"}`. |
+| `GET /api/v1/parsers/sample-sources`, `GET /api/v1/parsers/sample-lines` | admin | Sources with recent original lines to use as parser samples (`id`, `name`, `kind`, `lines`, up to 10,000, and `more` past that; SIEMLite's own audit log is left out); up to 20 of one source's newest lines, one of each kind of message where it can, oldest first, from `?source=<id>`: `{"source", "lines"}`. |
 | `POST /api/v1/login`, `POST /api/v1/logout`, `GET /api/v1/me` | | Browser sign-in, sign-out and current session (`/me` includes `auth_provider`: `local` or `entra`, and `display_name` for a Microsoft account). A password sign-in refused by a [sign-in restriction](#sign-in-restrictions) gets `403`. |
 | `GET`/`PUT /api/v1/system/retention` | admin | How long events are kept: `{"days"}` (1 to 3650). The answer also gives the default, whether the page has set it, and the late-ingestion thresholds; shortening it deletes the events now too old, at once. |
 | `GET`/`PUT /api/v1/system/raw-retention` | admin | How long an event's original line is kept after it arrives: `{"hours"}` (0 to 87600; 0 keeps it as long as the event; 24 until saved). The answer also gives the default and whether it has been saved; shortening it removes the lines now too old, at once. |
@@ -404,6 +405,12 @@ preview and the field mapping, adjust anything, and save. With [AI Parsers](#ai-
 the same draft and asks the model to improve it.
 
 JSON can be pasted as it comes: pretty-printed objects, or an array of them, become one object per line.
+
+With the sample box empty, **Draft a parser** and **Suggest with AI** ask whether to pull sample lines from an existing
+source. Say yes and choose one of the sources with recent lines: SIEMLite fills the box with up to 20 of its newest lines,
+one of each kind of message where it can (so a rare line isn't crowded out by a common one), and runs the button you
+chose. Lines come from the last week's events that still have their original line, which is kept for 24 hours after it
+arrives unless **Keep original lines** on the System page says otherwise.
 
 - **Text with a fixed layout**: write one line out with `{name}` where values change, e.g.
   `{src_ip} - {user} [{time}] "{method} {path} {protocol}" {status}`. Spaces match any run of spaces, `{}` skips text,

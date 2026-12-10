@@ -2115,6 +2115,29 @@
   </form>
 </dialog>
 
+<dialog id="dlg-samples">
+  <form method="dialog" id="samples-form">
+    <h2 id="smp-title">No sample lines</h2>
+    <div id="smp-ask">
+      <p>You did not provide any sample lines. Would you like to pull sample lines from an existing source?</p>
+    </div>
+    <div id="smp-pick" hidden>
+      <label class="field-label" id="smp-source-wrap">Source <select class="select" id="smp-source"></select>
+        <span>SIEMLite takes up to 20 of its recent lines, one of each kind of message where it can.</span></label>
+      <p id="smp-none" hidden>No source has recent lines to pull from yet. Paste a few lines from the log instead.</p>
+    </div>
+    <p class="notice bad" id="smp-err" role="alert" hidden></p>
+    <div class="dialog-actions" id="smp-ask-actions">
+      <button class="btn" type="button" value="cancel">No</button>
+      <button class="btn btn-primary" type="button" id="smp-yes" autofocus>Yes</button>
+    </div>
+    <div class="dialog-actions" id="smp-pick-actions" hidden>
+      <button class="btn" type="button" value="cancel" id="smp-cancel">Cancel</button>
+      <button class="btn btn-primary" id="smp-ok" value="ok">Pull sample lines</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="dlg-accept">
   <form method="dialog" id="accept-form">
     <h2 id="accept-title">Accept this risk</h2>
@@ -4644,10 +4667,62 @@ function normalizeSamples() {
 }
 pe("samples").addEventListener("paste", () => setTimeout(normalizeSamples, 0));
 pe("samples").addEventListener("blur", normalizeSamples);
+// With the sample box empty, Draft a parser and Suggest with AI offer to pull
+// lines from a source. Resolves true once the box has been filled.
+function offerSamples() {
+  return new Promise((resolve) => {
+    const d = $("dlg-samples");
+    let filled = false;
+    const step = (pick) => {
+      $("smp-title").textContent = pick ? "Pull sample lines" : "No sample lines";
+      $("smp-ask").hidden = $("smp-ask-actions").hidden = pick;
+      $("smp-pick").hidden = $("smp-pick-actions").hidden = !pick;
+    };
+    const fail = (msg) => { $("smp-err").textContent = msg; $("smp-err").hidden = false; };
+    step(false);
+    $("smp-err").hidden = true;
+    $("smp-yes").onclick = async () => {
+      $("smp-yes").disabled = true; $("smp-err").hidden = true;
+      try {
+        const list = await apiJSON("/api/v1/parsers/sample-sources");
+        $("smp-source").replaceChildren(...list.map((x) => el("option", { value: x.id,
+          textContent: `${x.name} (${nf.format(x.lines)}${x.more ? "+" : ""} recent line${x.lines === 1 ? "" : "s"})` })));
+        $("smp-source-wrap").hidden = !list.length; $("smp-none").hidden = !!list.length;
+        $("smp-ok").hidden = !list.length; $("smp-cancel").textContent = list.length ? "Cancel" : "OK";
+        step(true);
+        (list.length ? $("smp-source") : $("smp-cancel")).focus();
+      } catch (err) { fail(err.message); }
+      $("smp-yes").disabled = false;
+    };
+    $("samples-form").onsubmit = async (e) => {
+      e.preventDefault();
+      if ($("smp-ok").disabled || $("smp-pick").hidden || !$("smp-source").value) return;
+      $("smp-ok").disabled = true; $("smp-err").hidden = true;
+      try {
+        const res = await apiJSON("/api/v1/parsers/sample-lines?source=" + encodeURIComponent($("smp-source").value));
+        if (!res.lines.length) { fail(`${res.source} has no recent lines to pull. Choose another source.`); return; }
+        pe("samples").value = res.lines.join("\n");
+        runPreview();
+        filled = true;
+        d.close("ok");
+      } catch (err) { fail(err.message); }
+      finally { $("smp-ok").disabled = false; }
+    };
+    d.onclose = () => resolve(filled);
+    d.returnValue = ""; d.showModal();
+  });
+}
+// Empty box: offer a source's lines; false if none were pulled.
+async function samplesOrOffer() {
+  if (pe("samples").value.trim()) return true;
+  if (await offerSamples()) return true;
+  pe("ai-status").textContent = "Paste a few sample lines first."; pe("samples").focus();
+  return false;
+}
 pe("draft").onclick = async () => {
   normalizeSamples();
+  if (!(await samplesOrOffer())) return;
   const text = pe("samples").value;
-  if (!text.trim()) { pe("ai-status").textContent = "Paste a few sample lines first."; pe("samples").focus(); return; }
   pe("draft").disabled = true;
   try {
     const s = await apiJSON("/api/v1/parsers/draft", { method: "POST", json: { text } });
@@ -4660,8 +4735,8 @@ pe("draft").onclick = async () => {
 };
 pe("suggest").onclick = async () => {
   normalizeSamples();
+  if (!(await samplesOrOffer())) return;
   const lines = pe("samples").value.split("\n").filter((l) => l.trim());
-  if (!lines.length) { pe("ai-status").textContent = "Paste a few sample lines first."; pe("samples").focus(); return; }
   const btn = pe("suggest");
   btn.disabled = true;
   pe("ai-status").replaceChildren(el("span", { className: "spinner" }), " Reading the samples. This can take a minute on a CPU.");
