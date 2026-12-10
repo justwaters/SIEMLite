@@ -709,6 +709,11 @@ def main(binary, loggen):
             wait_sources({"Log generator"}, "a link with one source id shows only that source")
             page.goto(url + f"#/database?source={ids_by_name['INTERNAL']}&source={ids_by_name['Log generator']}")
             page.reload()
+            page.wait_for_selector("tr.ev")
+            try:
+                page.locator("#f-source-btn", has_text="2 sources").wait_for(timeout=10000)
+            except Exception:
+                pass
             check(page.inner_text("#f-source-btn").strip() == "2 sources", "a link with the source parameter twice selects both")
             # Keyboard: ArrowDown opens, arrows move, Space toggles, Tab leaves.
             page.click("#f-source-btn")
