@@ -40,7 +40,8 @@
 <li><a href="threat-intel.html">Threat intel</a></li>
 <li><a href="users-and-security.html">Users and security</a></li>
 <li><a href="integrations.html">Integrations</a></li>
-<li><a href="ai-agents-mcp.html">AI agents (MCP)</a></li>
+<li><a href="agents.html">Agents</a></li>
+<li><a href="ai-agents-mcp.html">Agent access (MCP)</a></li>
 <li><a href="security-audit.html">Security audit</a></li>
 <li><a href="sign-in-with-microsoft.html">Sign in with Microsoft</a></li>
 <li><a href="slack-and-teams.html">Slack and Teams</a></li>
@@ -65,6 +66,12 @@ are refused. Standard users limited to some sources only ever see events from th
 The search API uses the same browser session (an <code>HttpOnly</code> cookie), so it is meant for the UI rather than scripts.</p>
 <p><code>q</code> uses <a href="https://www.sqlite.org/fts5.html#full_text_query_syntax">FTS5 query syntax</a>: <code>failed AND ssh</code>,
 <code>"invalid user"</code>, <code>admin*</code>.</p>
+<p>The search box completes as you type, in the Database and on the Dashboard: the start of a field name (<code>so</code>) offers <code>source=</code>, and after
+the equals sign (<code>source=</code>) it offers values, five at most. Move through them with the arrow keys; Enter or Tab takes the chosen one, Escape
+closes the list, and with nothing chosen Enter searches and Tab moves on as usual. Sources come from the sources you may
+see; addresses, users, hosts, programs and countries come from the last 14 days of events in those same sources, so a user limited to some
+sources is never offered a value found only in others. Values are offered for <code>source</code>, <code>ip</code>, <code>src_ip</code>, <code>dst_ip</code>, <code>user</code>, <code>host</code>, <code>program</code>,
+<code>country</code>, <code>severity</code> and <code>threat</code>. The API behind it is <code>GET /api/v1/suggest</code>.</p>
 <p>Beside the words, <code>q</code> takes <strong>field terms</strong>, written <code>field=value</code>. A comma means "any of these", a space between terms
 means all of them apply, and quotes hold a value with spaces:</p>
 <div class="tablewrap"><table>

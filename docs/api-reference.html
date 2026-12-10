@@ -40,7 +40,8 @@
 <li><a href="threat-intel.html">Threat intel</a></li>
 <li><a href="users-and-security.html">Users and security</a></li>
 <li><a href="integrations.html">Integrations</a></li>
-<li><a href="ai-agents-mcp.html">AI agents (MCP)</a></li>
+<li><a href="agents.html">Agents</a></li>
+<li><a href="ai-agents-mcp.html">Agent access (MCP)</a></li>
 <li><a href="security-audit.html">Security audit</a></li>
 <li><a href="sign-in-with-microsoft.html">Sign in with Microsoft</a></li>
 <li><a href="slack-and-teams.html">Slack and Teams</a></li>
@@ -91,6 +92,11 @@
 <td>Dashboard figures for the last 1-2160 hours.</td>
 </tr>
 <tr>
+<td><code>GET /api/v1/ip/{address}</code></td>
+<td>any signed-in user</td>
+<td>What SIEMLite knows about one address: <code>private</code>, <code>location</code>, <code>autonomous_system</code> and <code>threat_intel</code> (the threat lists it is on). It reads no events.</td>
+</tr>
+<tr>
 <td><code>GET /api/v1/sources</code></td>
 <td>any signed-in user</td>
 <td>Admins get every source; others get the names of the sources they can see.</td>
@@ -126,9 +132,24 @@
 <td>Open an alert no rule raised: <code>{"title", "severity" (1-6), "group_by" (</code>src_ip<code>,</code>dst_ip<code>,</code>user<code>or</code>host<code>, optional), "group_value", "count", "note"}</code>. An open alert with the same title and group is updated instead (<code>200</code>; a new one is <code>201</code>). It is audited.</td>
 </tr>
 <tr>
+<td><code>GET /api/v1/alerts/{id}</code></td>
+<td>same</td>
+<td>One alert with <code>actions</code>: what was done to it (<code>acknowledged</code>, <code>closed</code> or <code>open</code> for reopened), <code>by</code> whom, <code>at</code> when and the <code>note</code> given, oldest first.</td>
+</tr>
+<tr>
+<td><code>GET /api/v1/ip-report?ip=1.2.3.4&amp;amount=24&amp;unit=hours</code></td>
+<td>any signed-in user</td>
+<td>What the logs hold for one address over the last <code>amount</code> <code>minutes</code>, <code>hours</code> or <code>days</code> (up to 90 days): events per time bucket, per source and per severity, from the sources the caller may see.</td>
+</tr>
+<tr>
+<td><code>GET /api/v1/suggest?field=user&amp;prefix=al</code></td>
+<td>any signed-in user</td>
+<td>Up to five values of a search field (<code>source</code>, <code>ip</code>, <code>src_ip</code>, <code>dst_ip</code>, <code>user</code>, <code>host</code>, <code>program</code>, <code>country</code>) that start with the prefix, from the sources the caller may see.</td>
+</tr>
+<tr>
 <td><code>PATCH /api/v1/alerts/{id}</code></td>
 <td>same</td>
-<td>Acknowledge, close or reopen: <code>{"status": "acknowledged"}</code>. Closing needs a note: <code>{"status": "closed", "note": "Test traffic from the pen test."}</code> (3 to 1000 characters, no control characters apart from newlines); without one the answer is <code>400</code> "Say why you're closing this alert." The closed alert's JSON has <code>close_note</code> (and <code>updated_by</code> says who closed it); the note is also in the <code>alert.closed</code> audit entry. Reopening or acknowledging needs no note and clears <code>close_note</code> from the alert (the audit log keeps it).</td>
+<td>Acknowledge, close or reopen: <code>{"status": "acknowledged"}</code>. Closing needs a note: <code>{"status": "closed", "note": "Test traffic from the pen test."}</code> (3 to 1000 characters, no control characters apart from newlines); without one the answer is <code>400</code> "Say why you're closing this alert." The closed alert's JSON has <code>close_note</code> (and <code>updated_by</code> says who closed it); the note is also in the <code>alert.closed</code> audit entry. Acknowledging may carry a note too (3 to 1000 characters, or none); reopening needs none. Reopening or acknowledging clears <code>close_note</code> from the alert, but every action stays in the alert's <code>actions</code> and in the audit log.</td>
 </tr>
 <tr>
 <td><code>GET /api/v1/rules</code>, <code>POST /api/v1/rules</code>, <code>PUT</code>/<code>DELETE /api/v1/rules/{id}</code></td>
@@ -196,14 +217,59 @@
 <td>The friendly address lists: list them with their entries, create (<code>{"name", "description"}</code>), rename, delete, add addresses and ranges as text (<code>{"values": "203.0.113.7, 198.51.100.0/24", "note"}</code>; anything unreadable refuses the whole request) and remove one (<code>?value=</code>).</td>
 </tr>
 <tr>
-<td><code>GET</code>/<code>PUT /api/v1/integrations/aialerts</code>, <code>POST .../aialerts/run</code>, <code>GET .../aialerts/proposals?status=pending</code>, <code>POST .../aialerts/proposals/{id}/accept</code> and <code>.../dismiss</code></td>
+<td><code>GET /api/v1/agents</code></td>
 <td>admin</td>
-<td>The <a href="parsers.html#ai-alerts">AI Alerts</a> settings (<code>{"interval_hours": 1/6/24, "lookback_hours": 1/6/24/168}</code>; on and off is <code>POST /api/v1/integrations/aialerts/enabled</code>) with the last look's result, a look now (<code>202</code>, it runs in the background), the proposed rules, and accepting (makes the rule, switched on) or dismissing one.</td>
+<td>The <a href="agents.html">Agents</a> page: workers (with readiness, the tasks they do and this month's use), tasks (worker, on or off, state such as <code>ready</code> or <code>paused</code> with the reason), masking, budgets with what is used this period, prices, how many values have stand-ins, the services' settings (Ollama, hardware, catalog, which keys are saved) and Alert suggestions' schedule and last look.</td>
 </tr>
 <tr>
-<td><code>GET</code>/<code>PUT /api/v1/integrations/ai</code>, <code>POST /api/v1/integrations/ai/test</code>, <code>GET /api/v1/integrations/ai/cloud-models</code></td>
+<td><code>POST /api/v1/agents/workers</code>, <code>PUT</code>/<code>DELETE .../workers/{id}</code>, <code>POST .../workers/test</code></td>
 <td>admin</td>
-<td>The <a href="parsers.html#ai-parsers">AI Parsers</a> settings (<code>{"provider": "local"/"openrouter"/"anthropic"/"google"/"openai"/"nvidia", "ollama_url", "local_model", "cloud_model", "send_addresses", "api_key", "key_for"}</code>; <code>api_key</code> is write-only and is for the service <code>key_for</code> (or <code>provider</code>): leaving it out keeps the saved one and <code>""</code> removes it; <code>openrouter_key</code> from v0.19 still works), with this server's hardware, the recommended model and the download's progress; a connection test (the same fields); and a service's models with the ones recommended (<code>GET ?provider=</code> uses the saved key, <code>POST {"provider", "api_key"}</code> the one given).</td>
+<td>Add, change or remove a worker (<code>{"name", "provider": "local"/"openrouter"/"anthropic"/"google"/"openai"/"nvidia", "model", "thinking": "off"/"low"/"medium"/"high", "scramble"}</code>); a first worker takes every task that has none, and a removed one leaves its tasks without one. Test a worker's settings without saving (<code>{"provider", "model", "api_key"}</code>, the key optional).</td>
+</tr>
+<tr>
+<td><code>PUT /api/v1/agents/providers</code>, <code>PUT /api/v1/agents/keys/{provider}</code></td>
+<td>admin</td>
+<td>The services' settings (<code>{"ollama_url", "allow_free_models"}</code>); save a cloud service's API key (<code>{"api_key"}</code>, write-only; <code>""</code> removes it, refused while a worker uses the service).</td>
+</tr>
+<tr>
+<td><code>PUT /api/v1/agents/tasks/{task}</code></td>
+<td>admin</td>
+<td>Give a task (<code>parser</code>, <code>alerts</code>, <code>explain</code>) a worker (<code>0</code> for none) and turn it on or off (<code>{"worker", "enabled"}</code>); for <code>alerts</code> also <code>interval_hours</code> (1/6/24) and <code>lookback_hours</code> (1/6/24/168).</td>
+</tr>
+<tr>
+<td><code>GET /api/v1/agents/runs?task=&amp;limit=</code></td>
+<td>admin</td>
+<td>Recent runs, newest first: task, worker, model, status (<code>ok</code>, <code>error</code>, <code>refused</code>), items, tokens, cost (<code>cost_known</code> false when not priced), message and who asked.</td>
+</tr>
+<tr>
+<td><code>PUT /api/v1/agents/masking</code>, <code>POST /api/v1/agents/masking/reset</code></td>
+<td>admin</td>
+<td>What scrambling replaces (<code>{"ip": "none"/"subnet"/"full", "address", "users", "domains"}</code>); forget every stand-in.</td>
+</tr>
+<tr>
+<td><code>PUT /api/v1/agents/budgets</code>, <code>PUT /api/v1/agents/prices</code></td>
+<td>admin</td>
+<td>Replace the budgets (<code>{"budgets": [{"scope": "worker"/"task", "target": "&lt;worker id or task&gt;", "unit": "usd"/"tokens", "amount", "period": "day"/"week"/"month", "per_run"}]}</code>, one per worker or task) and the price list (<code>{"prices": [{"model", "input", "output"}]}</code>, dollars per million tokens).</td>
+</tr>
+<tr>
+<td><code>GET .../integrations/aialerts/proposals?status=pending</code>, <code>POST .../proposals/{id}/accept</code> and <code>.../dismiss</code>, <code>POST .../aialerts/run</code></td>
+<td>admin</td>
+<td>Alert suggestions' proposed rules, accepting (makes the rule, switched on) or dismissing one, and a look now (<code>202</code>, in the background). <code>GET</code>/<code>PUT /api/v1/integrations/aialerts</code> still read and set its schedule.</td>
+</tr>
+<tr>
+<td><code>GET</code>/<code>PUT /api/v1/integrations/ai</code>, <code>POST .../ai/test</code>, <code>GET</code>/<code>POST .../ai/cloud-models</code></td>
+<td>admin</td>
+<td>The AI Parsers settings from before the Agents page, kept for a release: <code>PUT</code> sets the parser-drafting task's worker (made, as Default, if there's none) and the service settings as before. A service's models with the ones recommended (<code>GET ?provider=</code> uses the saved key, <code>POST {"provider", "api_key"}</code> the one given).</td>
+</tr>
+<tr>
+<td><code>POST /api/v1/alerts/{id}/explain</code></td>
+<td>any user who can see alerts</td>
+<td>Ask the <a href="agents.html#tasks">alert explainer</a> about an alert; answers and keeps <code>{"summary", "why", "check_first", "model", "by", "at"}</code> (<code>GET /api/v1/alerts/{id}</code> includes it as <code>explanation</code>). <code>404</code> with no worker, <code>409</code> when a budget pauses it.</td>
+</tr>
+<tr>
+<td><code>GET /api/v1/integrations/mcp</code>, <code>POST /api/v1/integrations/mcp/tokens</code>, <code>PATCH</code>/<code>DELETE /api/v1/integrations/mcp/tokens/{id}</code></td>
+<td>admin</td>
+<td>The agent access (MCP) settings, making a token (<code>{"name", "level"}</code>; the answer holds the token once), changing the level of a token that already exists (<code>{"level"}</code>) and deleting one. Turn it on or off with <code>POST /api/v1/integrations/mcp/enabled</code>.</td>
 </tr>
 <tr>
 <td><code>POST /api/v1/parsers/test</code>, <code>POST /api/v1/parsers/draft</code>, <code>POST /api/v1/parsers/suggest</code></td>

@@ -40,7 +40,8 @@
 <li><a href="threat-intel.html">Threat intel</a></li>
 <li><a href="users-and-security.html">Users and security</a></li>
 <li><a href="integrations.html">Integrations</a></li>
-<li><a href="ai-agents-mcp.html">AI agents (MCP)</a></li>
+<li><a href="agents.html">Agents</a></li>
+<li><a href="ai-agents-mcp.html">Agent access (MCP)</a></li>
 <li><a href="security-audit.html">Security audit</a></li>
 <li><a href="sign-in-with-microsoft.html">Sign in with Microsoft</a></li>
 <li><a href="slack-and-teams.html">Slack and Teams</a></li>
@@ -102,8 +103,18 @@ reports) it is underlined.</p>
 <li><strong>Hover</strong> for its location, network and threat lists. When there is no location, the card says why: GeoIP isn't set up, the IP isn't in the database, or it was stored before location data was on.</li>
 <li><strong>Click</strong> to search SIEMLite for it (<code>ip=&lt;address&gt;</code>, source or destination). Ctrl/Cmd-click opens the search in a new tab.</li>
 <li><strong>Right-click</strong> it, or press the ContextMenu key or Shift+F10 on it, for a small menu: <strong>TALOS Lookup</strong> (opens
-  Cisco Talos in a new tab; nothing is sent to Talos until you choose it) and, for admins, <strong>Add to list</strong>, which adds
+  Cisco Talos in a new tab; nothing is sent to Talos until you choose it), <strong>Report</strong> and, for admins, <strong>Add to list</strong>, which adds
   the address to one of your <a href="threat-intel.html">friendly lists</a> (with an optional note) from a dialog.</li>
+<li><strong>Report</strong> opens the IP Report page (it isn't in the sidebar; <strong>Back</strong> returns you). For the last number of minutes, hours or days
+  you choose (24 hours to start, up to 90 days) it shows a line graph of how often the address appears in the logs, a pie chart of
+  its events by source and a bar chart of them by severity. It counts the address as source or destination, and only in the sources
+  you may see. The API is <code>GET /api/v1/ip-report</code> (see the <a href="api-reference.html">API reference</a>).</li>
+<li><strong>Plain text.</strong> An IPv4 address that is only text, such as in an event's message, its raw JSON or an alert's details, has the same
+  hover tip and right-click menu, though it isn't underlined and clicking it doesn't search. Right-clicking a selected address uses
+  the selection, so an IPv6 address works too. The tip for these asks <code>GET /api/v1/ip/{address}</code> for the location, network and
+  threat lists; it reads no events.</li>
+<li><strong>On a touch screen</strong>, where there's no right-click, tap an address (underlined or plain text) to open the menu, with <strong>Search
+  events</strong> added at the top for the search a click would do.</li>
 </ul>
   </main>
 </div>
