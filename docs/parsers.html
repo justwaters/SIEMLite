@@ -83,6 +83,11 @@ low. When you choose a severity from a field's value, <strong>Reset</strong> nex
 preview and the field mapping, adjust anything, and save. With <a href="agents.html#tasks">Parser drafting</a> given a worker, <strong>Suggest with AI</strong> starts from
 the same draft and asks the model to improve it.</p>
 <p>JSON can be pasted as it comes: pretty-printed objects, or an array of them, become one object per line.</p>
+<p>With the sample box empty, <strong>Draft a parser</strong> and <strong>Suggest with AI</strong> ask whether to pull sample lines from an existing
+source. Say yes and choose one of the sources with recent lines: SIEMLite fills the box with up to 20 of its newest lines,
+one of each kind of message where it can (so a rare line isn't crowded out by a common one), and runs the button you
+chose. Lines come from the last week's events that still have their original line, which is kept for 24 hours after it
+arrives unless <strong>Keep original lines</strong> on the System page says otherwise.</p>
 <ul>
 <li><strong>Text with a fixed layout</strong>: write one line out with <code>{name}</code> where values change, e.g.
   <code>{src_ip} - {user} [{time}] "{method} {path} {protocol}" {status}</code>. Spaces match any run of spaces, <code>{}</code> skips text,
