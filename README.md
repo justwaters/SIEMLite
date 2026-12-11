@@ -406,7 +406,8 @@ outcome or status field decides it, by keywords: `breach`, `attack` and `malware
 informational. A value with several keywords gets the most severe one's level. For HTTP status codes, 5xx is medium and 4xx
 low. When you choose a severity from a field's value, **Reset** next to **Add rule** puts these keyword rules back. Free text gets a pattern that matches every sample. Check the
 preview and the field mapping, adjust anything, and save. With [AI Parsers](#ai-parsers) on, **Suggest with AI** starts from
-the same draft and asks the model to improve it.
+the same draft and asks the model to improve it. If the model doesn't answer (a wrong key, a model the service doesn't
+offer, Ollama stopped), the page says so and shows the model's error, and the result is SIEMLite's own draft.
 
 JSON can be pasted as it comes: pretty-printed objects, or an array of them, become one object per line.
 

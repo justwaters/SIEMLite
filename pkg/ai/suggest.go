@@ -23,6 +23,9 @@ type Suggestion struct {
 	Matched    int               `json:"matched"`
 	Total      int               `json:"total"`
 	Attempts   int               `json:"attempts"`
+	// ModelError is set when the model never gave a usable answer, so the
+	// suggestion is SIEMLite's own draft; it says what went wrong.
+	ModelError string `json:"model_error,omitempty"`
 }
 
 // Suggest proposes a parser for the sample lines. Work a program can do
@@ -58,8 +61,10 @@ func suggest(ctx context.Context, ch chatter, log *slog.Logger, lines []string) 
 		if errors.Is(err, errCouldntMask) {
 			return nil, err
 		}
+		modelErr := ""
 		if err != nil {
 			log.Warn("AI field mapping failed; using SIEMLite's own draft", "err", err)
+			modelErr = err.Error()
 		} else {
 			taken := map[string]bool{}
 			for _, t := range base.Fields {
@@ -83,7 +88,10 @@ func suggest(ctx context.Context, ch chatter, log *slog.Logger, lines []string) 
 			base.Fields, base.Severity, base.Category = draft.Fields, draft.Severity, draft.Category
 			s, _ = score(base, samples)
 		}
-		s.Attempts = 1
+		s.Attempts, s.ModelError = 1, modelErr
+		if modelErr != "" {
+			s.Attempts = 0
+		}
 		return s, nil
 	}
 
@@ -114,6 +122,9 @@ func suggest(ctx context.Context, ch chatter, log *slog.Logger, lines []string) 
 		}
 		if err != nil {
 			log.Warn("AI parser suggestion attempt failed", "attempt", attempt, "err", err)
+			if attempt == 1 {
+				best.ModelError = err.Error()
+			}
 			break
 		}
 		def.Format, def.StripSyslog, def.Name = parser.FormatPattern, strip, base.Name

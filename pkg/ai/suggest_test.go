@@ -1,6 +1,8 @@
 package ai
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -38,5 +40,30 @@ func TestFeedback(t *testing.T) {
 	matched, next, ok := parser.Explain("{ip} - [{time}] {rest}", "1.2.3.4 - (x) y")
 	if ok || matched != "{ip} - " || next != "[" {
 		t.Errorf("Explain = %q, %q, %v", matched, next, ok)
+	}
+}
+
+type failingChatter struct{ calls int }
+
+func (f *failingChatter) chat(context.Context, []map[string]string, any) (string, error) {
+	f.calls++
+	return "", errors.New("openrouter: 401 User not found")
+}
+
+// A model that never answers must not pass SIEMLite's own draft off as its
+// suggestion: the draft comes back with what went wrong.
+func TestModelFailureIsReported(t *testing.T) {
+	for name, lines := range map[string][]string{
+		"free text": {"Accepted password for bob from 203.0.113.7", "Accepted password for alice from 198.51.100.2"},
+		"json":      {`{"user":"bob","msg":"login"}`, `{"user":"alice","msg":"logout"}`},
+	} {
+		ch := &failingChatter{}
+		sug, err := suggest(context.Background(), ch, slogDiscard(), lines)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if ch.calls == 0 || sug.Attempts != 0 || !strings.Contains(sug.ModelError, "401 User not found") || sug.Matched != 2 {
+			t.Errorf("%s: calls %d, suggestion %+v", name, ch.calls, sug)
+		}
 	}
 }

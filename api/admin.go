@@ -853,7 +853,11 @@ func (s *Server) handleSuggestParser(w http.ResponseWriter, r *http.Request) {
 		if where == "" {
 			where = "this server"
 		}
-		s.audit(r, audit.Entry{Action: "parser.suggest", Message: fmt.Sprintf("%s asked for a parser suggestion from %d sample lines (model %s, %s)", p.Name, len(req.Lines), st.Model, where)})
+		failed := ""
+		if sug.ModelError != "" {
+			failed = "; the model didn't answer, so SIEMLite's own draft was returned"
+		}
+		s.audit(r, audit.Entry{Action: "parser.suggest", Message: fmt.Sprintf("%s asked for a parser suggestion from %d sample lines (model %s, %s%s)", p.Name, len(req.Lines), st.Model, where, failed)})
 	}
 	writeJSON(w, http.StatusOK, sug)
 }
