@@ -469,6 +469,16 @@ def main(binary, loggen):
             # generator line), not the pipe-separated line it came in as.
             event_text = page.locator("tr.ev").first.locator("td:last-child").inner_text()
             check("|" not in event_text and "ailed password" in event_text, f"the Event column shows the parsed message ({event_text!r})")
+            # An IP address typed as it is finds the events holding it, not a full-text syntax error.
+            ip = re.search(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b", " ".join(page.locator("tr.ev").all_inner_texts())).group(1)
+            page.goto(url + "#/database?q=" + ip)
+            for _ in range(100):  # the previous results stay until the new ones arrive
+                rows = page.locator("tr.ev").all_inner_texts()
+                if rows and all(ip in r for r in rows):
+                    break
+                time.sleep(0.1)
+            check(page.locator("#db-error").is_hidden() and rows and all(ip in r for r in rows),
+                  f"searching for a bare IP address ({ip}) finds only events holding it ({len(rows)} rows)")
             page.goto(url + "#/database?q=" + "%22sign-in%20failed%22")
             try:  # the previous results stay until the new ones arrive
                 page.wait_for_selector('tr.ev:has-text("Sign-in failed")', timeout=10000)

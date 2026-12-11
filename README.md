@@ -286,7 +286,9 @@ are refused. Standard users limited to some sources only ever see events from th
 The search API uses the same browser session (an `HttpOnly` cookie), so it is meant for the UI rather than scripts.
 
 `q` uses [FTS5 query syntax](https://www.sqlite.org/fts5.html#full_text_query_syntax): `failed AND ssh`,
-`"invalid user"`, `admin*`.
+`"invalid user"`, `admin*`. A word with dots, dashes, slashes or `@` in it, such as an IP address
+(`172.233.174.168`), an email address, a path or a host name, is searched as an exact phrase, so it finds every event that
+holds it: in the message, either address, the user, the host or a parser's fields.
 
 Beside the words, `q` takes **field terms**, written `field=value`. A comma means "any of these", a space between terms
 means all of them apply, and quotes hold a value with spaces:

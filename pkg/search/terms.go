@@ -208,10 +208,38 @@ func ParseTerms(ctx context.Context, sources SourceLister, text string, restrict
 	var rest []string
 	for i, tok := range tokens {
 		if !drop[i] {
-			rest = append(rest, tok)
+			rest = append(rest, ftsWord(tok))
 		}
 	}
 	return strings.Join(rest, " "), conds, threat, nil
+}
+
+var plainWordRe = regexp.MustCompile(`^[\p{L}\p{N}_]+\*?$`)
+
+// ftsWord makes one word of the search box safe for the full-text search. Plain
+// words, operators and "quoted phrases" are kept; anything else, such as an IP
+// address, an email address, a path or a host name with dashes, becomes an exact
+// phrase, so 172.233.174.168 finds every event holding that address instead of
+// being a syntax error. Brackets around words still group them, and a trailing *
+// still matches the beginning.
+func ftsWord(tok string) string {
+	switch tok {
+	case "AND", "OR", "NOT":
+		return tok
+	}
+	core := strings.TrimLeft(tok, "(")
+	open := tok[:len(tok)-len(core)]
+	trimmed := strings.TrimRight(core, ")")
+	closing := core[len(trimmed):]
+	core = trimmed
+	if core == "" || strings.HasPrefix(core, `"`) || plainWordRe.MatchString(core) {
+		return tok
+	}
+	star := ""
+	if strings.HasSuffix(core, "*") {
+		core, star = strings.TrimSuffix(core, "*"), "*"
+	}
+	return open + `"` + strings.ReplaceAll(core, `"`, `""`) + `"` + star + closing
 }
 
 // sourceIDs turns source names (or ids) into ids. A user limited to some sources
