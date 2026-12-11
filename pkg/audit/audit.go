@@ -74,6 +74,7 @@ func Event(e Entry, host string, now time.Time) *ocsf.Event {
 		Time: now.UnixMilli(), CategoryUID: e.Class / 1000, ClassUID: e.Class, ActivityID: 99,
 		SeverityID: e.Severity, Message: e.Message,
 		Metadata: ocsf.Metadata{Product: &ocsf.Product{Name: "SIEMLite", VendorName: "SIEMLite"}},
+		Audit:    true,
 	}
 	if e.Actor != "" {
 		ev.Actor = &ocsf.Actor{User: &ocsf.User{Name: e.Actor}}

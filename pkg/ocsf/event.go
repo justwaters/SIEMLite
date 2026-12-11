@@ -57,6 +57,9 @@ type Event struct {
 	// RawData is the original log line. When empty, Prepare fills it with the
 	// JSON encoding of the event so full-text search still has content.
 	RawData string `json:"raw_data,omitempty"`
+	// Audit marks SIEMLite's own audit events. Only pkg/audit sets it: it is never
+	// read from or written to JSON, so a log sender can't claim it.
+	Audit bool `json:"-"`
 }
 
 // Metadata describes the event's schema version and producing product.

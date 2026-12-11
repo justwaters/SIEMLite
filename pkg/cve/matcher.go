@@ -43,11 +43,9 @@ func NewMatcher() *Matcher { return &Matcher{hits: map[string]*storage.CVEHit{}}
 func (m *Matcher) SetCatalog(names map[string]string) { m.names.Store(&names) }
 
 // self reports whether ev is SIEMLite's own audit event, which can name a CVE (a
-// lookup, a rule) without anything being attacked.
-func self(ev *ocsf.Event) bool {
-	p := ev.Metadata.Product
-	return p != nil && p.Name == "SIEMLite" && p.VendorName == "SIEMLite"
-}
+// lookup, a rule) without anything being attacked. It goes by ev.Audit, which only
+// pkg/audit sets, never by fields a log sender controls such as the product name.
+func self(ev *ocsf.Event) bool { return ev.Audit }
 
 // Enrich implements enrich.Enricher.
 func (m *Matcher) Enrich(ev *ocsf.Event, d *enrich.Data) {

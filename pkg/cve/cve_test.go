@@ -168,23 +168,34 @@ func TestMatcherFindsAttempts(t *testing.T) {
 	// SIEMLite's own audit events can name a CVE without an attack.
 	d = enrich.Data{}
 	audit := event(`admin fetched NVD details for CVE-2021-44228 ${jndi:x}`, "")
-	audit.Metadata.Product = &ocsf.Product{Name: "SIEMLite", VendorName: "SIEMLite"}
+	audit.Audit = true
 	m.Enrich(audit, &d)
 	if len(d.Exploits) != 0 {
 		t.Errorf("own audit event matched: %+v", d.Exploits)
+	}
+	// A sender claiming to be SIEMLite is still checked: only pkg/audit's mark counts.
+	var forged ocsf.Event
+	if err := json.Unmarshal([]byte(`{"time":1765400000000,"raw_data":"GET /?x=${jndi:ldap://x/a}","audit":true,
+		"metadata":{"product":{"name":"SIEMLite","vendor_name":"SIEMLite"}}}`), &forged); err != nil {
+		t.Fatal(err)
+	}
+	d = enrich.Data{}
+	m.Enrich(&forged, &d)
+	if len(d.Exploits) != 1 {
+		t.Errorf("an event claiming to be SIEMLite's own wasn't checked: %+v", d.Exploits)
 	}
 
 	if err := m.Flush(ctx, repo); err != nil {
 		t.Fatal(err)
 	}
 	items, total, err := repo.ListCVEs(ctx, storage.CVEFilter{Seen: true})
-	if err != nil || total != 1 || items[0].Hits != 2 || items[0].LastSrcIP != "198.51.100.4" || items[0].InCatalog {
+	if err != nil || total != 1 || items[0].Hits != 3 || items[0].LastSrcIP != "198.51.100.4" || items[0].InCatalog {
 		t.Fatalf("seen = %+v %d %v", items, total, err)
 	}
 	if err := m.Flush(ctx, repo); err != nil { // nothing new: no change
 		t.Fatal(err)
 	}
-	if items, _, _ = repo.ListCVEs(ctx, storage.CVEFilter{Seen: true}); items[0].Hits != 2 {
+	if items, _, _ = repo.ListCVEs(ctx, storage.CVEFilter{Seen: true}); items[0].Hits != 3 {
 		t.Errorf("hits = %d after an empty flush", items[0].Hits)
 	}
 }
