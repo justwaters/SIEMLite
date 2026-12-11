@@ -38,6 +38,7 @@
 <li><a href="audit-log.html">Audit log</a></li>
 <li><a href="geoip-and-asn.html">GeoIP and ASN</a></li>
 <li><a href="threat-intel.html">Threat intel</a></li>
+<li><a href="cve-list.html">Known exploited vulnerabilities</a></li>
 <li><a href="users-and-security.html">Users and security</a></li>
 <li><a href="integrations.html">Integrations</a></li>
 <li><a href="agents.html">Agents</a></li>
@@ -96,6 +97,10 @@ every 10 seconds.</p>
 <tr>
 <td>Improbable travel</td>
 <td>the same user signing in from two places too far apart for the time between them (High; see <a href="alerts.html#improbable-travel">Improbable travel</a>)</td>
+</tr>
+<tr>
+<td>Exploit attempt on a known exploited vulnerability</td>
+<td>any event showing an attempt on a vulnerability in CISA's catalog, per source address (High; <code>cve=true</code>; see <a href="cve-list.html">Known exploited vulnerabilities</a>)</td>
 </tr>
 </tbody>
 </table></div>

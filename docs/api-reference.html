@@ -38,6 +38,7 @@
 <li><a href="audit-log.html">Audit log</a></li>
 <li><a href="geoip-and-asn.html">GeoIP and ASN</a></li>
 <li><a href="threat-intel.html">Threat intel</a></li>
+<li><a href="cve-list.html">Known exploited vulnerabilities</a></li>
 <li><a href="users-and-security.html">Users and security</a></li>
 <li><a href="integrations.html">Integrations</a></li>
 <li><a href="agents.html">Agents</a></li>
@@ -205,6 +206,11 @@
 <td><code>GET</code>/<code>DELETE /api/v1/backups/{name}</code>, <code>POST /api/v1/backups/{name}/restore</code></td>
 <td>admin</td>
 <td>Download or delete a backup; restore it (SIEMLite restarts).</td>
+</tr>
+<tr>
+<td><code>GET /api/v1/intel/cve</code>, <code>PUT .../intel/cve/settings</code>, <code>POST .../intel/cve/refresh</code>, <code>POST .../intel/cve/{id}/lookup/{nvd,osv}</code></td>
+<td>admin</td>
+<td>The <a href="cve-list.html">CVE List</a>: <code>?q=</code> (words in the id, vendor, product or name), <code>?seen=1</code> (only CVEs attempted here), <code>limit</code> (up to 500), <code>offset</code>; answers <code>{"state", "seen", "items", "total"}</code>, highest EPSS first, each item with its attempts and any fetched <code>lookups</code>. Switching the daily download on or off (<code>{"enabled": true}</code>), a download now (<code>202</code>), and fetching a CVE's NVD or OSV record (kept, and returned as <code>{"data", "fetched_at"}</code>; NVD allows about 5 lookups every 30 seconds).</td>
 </tr>
 <tr>
 <td><code>GET</code>/<code>PUT /api/v1/intel/feeds</code>, <code>POST .../intel/feeds/refresh</code></td>
