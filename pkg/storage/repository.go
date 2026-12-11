@@ -508,6 +508,13 @@ func filterWhere(f Filter) ([]string, []any) {
 var fieldNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.\-]*$`)
 
 // condSQL is the condition for c, with its arguments.
+// Conditions on the attempts on known exploited vulnerabilities an event shows
+// (enrichment.exploits): any of them, or one of the CVE ids in Values.
+const (
+	CondAnyCVE = "\x00cve_any"
+	CondCVE    = "\x00cve"
+)
+
 func condSQL(c Cond) (string, []any) {
 	vals := make([]any, len(c.Values))
 	for i, v := range c.Values {
@@ -544,6 +551,11 @@ func condSQL(c Cond) (string, []any) {
 		return "e.category_uid " + in, vals
 	case "source_id":
 		return "e.source_id " + in, vals
+	case CondAnyCVE:
+		return "CASE WHEN json_valid(e.enrichment) THEN json_type(e.enrichment, '$.exploits') = 'array' ELSE 0 END", nil
+	case CondCVE:
+		return "CASE WHEN json_valid(e.enrichment) THEN EXISTS (SELECT 1 FROM json_each(e.enrichment, '$.exploits') " +
+			"WHERE json_extract(value, '$.cve') " + in + ") ELSE 0 END", vals
 	}
 	// An extra field: its value, or an item of it when it is a list (parsers keep lists as JSON text).
 	// The name goes in as a bound JSON path, never into the SQL text; names with anything

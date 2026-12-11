@@ -183,3 +183,20 @@ func TestSourceTermDoesNotRevealOtherSources(t *testing.T) {
 		t.Errorf("an unrestricted user can name any source: %v", err)
 	}
 }
+
+func TestParseCVETerm(t *testing.T) {
+	ctx := context.Background()
+	_, conds, _, err := ParseTerms(ctx, nil, "cve=true", false, nil)
+	if err != nil || len(conds) != 1 || conds[0].Field != storage.CondAnyCVE {
+		t.Errorf("cve=true = %+v %v", conds, err)
+	}
+	_, conds, _, err = ParseTerms(ctx, nil, "cve=cve-2021-44228,CVE-2017-9841", false, nil)
+	if err != nil || len(conds) != 1 || conds[0].Field != storage.CondCVE || len(conds[0].Values) != 2 || conds[0].Values[0] != "CVE-2021-44228" {
+		t.Errorf("cve ids = %+v %v", conds, err)
+	}
+	for _, bad := range []string{"cve=log4j", "cve=CVE-21-1", "cve=x' OR 1"} {
+		if _, _, _, err := ParseTerms(ctx, nil, bad, false, nil); err == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+}

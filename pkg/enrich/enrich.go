@@ -26,11 +26,22 @@ type Data struct {
 	Src         *Endpoint    `json:"src_endpoint,omitempty"`
 	Dst         *Endpoint    `json:"dst_endpoint,omitempty"`
 	ThreatIntel []IntelMatch `json:"threat_intel,omitempty"`
+	// Exploits are attempts on known exploited vulnerabilities the event shows.
+	Exploits []ExploitMatch `json:"exploits,omitempty"`
+}
+
+// ExploitMatch is an attempt on a vulnerability in CISA's catalog of known exploited
+// vulnerabilities: the event names the CVE, or its line matches a known exploit.
+type ExploitMatch struct {
+	CVE       string `json:"cve"`
+	Name      string `json:"name,omitempty"`
+	How       string `json:"how"`                 // "named" (the log names the CVE) or "signature"
+	Signature string `json:"signature,omitempty"` // what the line matched, for How "signature"
 }
 
 // Empty reports whether nothing was added.
 func (d *Data) Empty() bool {
-	return d.Src == nil && d.Dst == nil && len(d.ThreatIntel) == 0
+	return d.Src == nil && d.Dst == nil && len(d.ThreatIntel) == 0 && len(d.Exploits) == 0
 }
 
 // Endpoint is what is known about one IP address.

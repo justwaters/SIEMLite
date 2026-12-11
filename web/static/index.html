@@ -741,6 +741,25 @@
   .tf-item .tf-name { font-weight: 600; }
   .tf-item p { margin: 0; grid-column: 2; font-size: 13.5px; }
   .tf-item .tf-err { color: var(--sev-5); }
+  .cve-feed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 12px; }
+  .cve-sub { font-size: 15px; margin: 22px 0 8px; }
+  .cve-cat-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 16px; }
+  .cve-cat-head .input { max-width: 280px; margin-bottom: 8px; }
+  .cve-list { display: grid; gap: 12px; }
+  .cve-card { border: 1px solid var(--rule); border-radius: 10px; padding: 14px 16px; display: grid; gap: 6px; }
+  .cve-card.seen { border-color: var(--sev-5); }
+  .cve-card h4 { margin: 0; font-size: 15px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+  .cve-card h4 .cve-id { font-family: var(--mono, ui-monospace, monospace); font-size: 14px; }
+  .cve-card p { margin: 0; font-size: 13.5px; }
+  .cve-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 0; font-size: 13px; color: var(--ink-2); }
+  .cve-seen-line { font-size: 13.5px; }
+  .cve-seen-line b { color: var(--sev-5); }
+  .cve-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+  .cve-detail { border-top: 1px solid var(--rule); padding-top: 8px; display: grid; gap: 6px; font-size: 13.5px; }
+  .cve-detail h5 { margin: 0; font-size: 13.5px; }
+  .cve-detail ul { margin: 0; padding-left: 18px; }
+  .cve-detail li { overflow-wrap: anywhere; }
+  .cve-detail .cve-err { color: var(--sev-5); }
   .ag-pane { display: grid; gap: 16px; }
   .ag-tasks { display: grid; gap: 16px; }
   .ag-task-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -1258,10 +1277,26 @@
         <p class="notice" id="fr-msg" role="status" hidden></p>
         <div id="fr-lists" class="fr-lists"></div>
       </section>
-      <section class="panel soon" id="ipane-cve" role="tabpanel" aria-labelledby="cve-title" hidden>
-        <svg class="soon-art" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M60 10 100 26v30c0 25-17 44-40 54-23-10-40-29-40-54V26z"/><path d="M60 36v26"/><circle cx="60" cy="76" r="2.5" fill="currentColor"/><path d="M12 108h96" opacity=".35"/></svg>
-        <h2 id="cve-title">Coming soon</h2>
-        <p class="hint">Known vulnerabilities (CVEs) will be matched against the software your logs mention, so you can see which weaknesses are being probed or exploited. Not built yet.</p>
+      <section class="panel" id="ipane-cve" role="tabpanel" aria-labelledby="cve-title" hidden>
+        <h2 id="cve-title">Known exploited vulnerabilities</h2>
+        <p class="hint">CISA&rsquo;s catalog of vulnerabilities attackers are known to use, ranked by EPSS: the chance each one is exploited in the next 30 days. An event is marked when its log names one of these CVEs, as intrusion detection and web firewall logs do, or when the request matches a known exploit. The <b>Exploit attempt on a known exploited vulnerability</b> alert rule then raises an alert for the address it came from.</p>
+        <div class="cve-feed">
+          <label class="check"><input type="checkbox" id="cve-on"> Download the catalog and scores every day</label>
+          <button class="btn btn-small" type="button" id="cve-refresh">Download now</button>
+        </div>
+        <p class="hint" id="cve-status" role="status"></p>
+        <p class="notice" id="cve-msg" role="status" hidden></p>
+        <h3 class="cve-sub">Attempted here</h3>
+        <p class="hint" id="cve-seen-empty" hidden>No attempts on these vulnerabilities have been seen in your logs.</p>
+        <div id="cve-seen" class="cve-list"></div>
+        <div class="cve-cat-head">
+          <h3 class="cve-sub" id="cve-cat-title">Catalog</h3>
+          <label class="visually-hidden" for="cve-q">Search the catalog</label>
+          <input class="input" id="cve-q" type="search" placeholder="CVE, vendor or product" autocomplete="off" maxlength="200">
+        </div>
+        <div id="cve-all" class="cve-list"></div>
+        <p class="hint" id="cve-all-empty" hidden></p>
+        <div class="row-actions"><button class="btn" type="button" id="cve-more" hidden>Show more</button></div>
       </section>
     </section>
 
@@ -2704,7 +2739,7 @@ function route() {
   }
   setMenu(false);
   const params = new URLSearchParams(query || "");
-  ({ dashboard: openDashboard, database: () => openDatabase(params), users: openUsers, sources: openSources, intel: () => openIntel(arg),
+  ({ dashboard: openDashboard, database: () => openDatabase(params), users: openUsers, sources: openSources, intel: () => openIntel(arg, params),
      parsers: openParsers, parser: () => openParserEditor(arg), reports: openReports, integrations: () => openIntegrations(arg), system: openSystem, security: openAudit, account: openAccount, alerts: () => openAlerts(params), "ip-report": () => openIPReport(params), agents: () => openAgents(arg) })[view]();
   document.title = `${({ dashboard: "Dashboard", database: "Database", users: "Users", sources: "Sources", intel: "Intel", parsers: "Parsers", parser: "Parser", reports: "Reports", integrations: "Integrations", system: "System", security: "Security audit", account: "Account", alerts: "Alerts", "ip-report": "IP Report", agents: "Agents" })[view]} · SIEMLite`;
 }
@@ -3780,8 +3815,9 @@ if ("IntersectionObserver" in window) new IntersectionObserver((entries) => { if
 // Enter searches and Tab moves on, as always.
 const SEARCH_FIELDS = [["ip", "either address"], ["src_ip", "source address"], ["dst_ip", "destination address"], ["user", "user name"],
   ["host", "reporting device"], ["program", "program or product"], ["source", "log source"], ["severity", "info to fatal"],
-  ["category", "category number"], ["country", "two-letter code"], ["asn", "AS number"], ["threat", "true or false"]];
-const SEARCH_FIXED = { severity: ["info", "low", "medium", "high", "critical", "fatal"], threat: ["true", "false"] };
+  ["category", "category number"], ["country", "two-letter code"], ["asn", "AS number"], ["threat", "true or false"],
+  ["cve", "true, or a CVE id"]];
+const SEARCH_FIXED = { severity: ["info", "low", "medium", "high", "critical", "fatal"], threat: ["true", "false"], cve: ["true"] };
 const SEARCH_LOOKUP = new Set(["ip", "src_ip", "dst_ip", "user", "host", "program", "source", "country"]);
 const SUGGEST_MAX = 5;
 // searchToken finds the word the caret is in (words are split on spaces outside quotes), and where
@@ -3903,6 +3939,7 @@ function renderRow(ev) {
   const text = eventText(ev);
   const msg = el("td", { title: text });
   if (ev.threat) msg.append(el("span", { className: "tag tag-threat", textContent: "Threat intel" }));
+  if ((ev.enrichment?.exploits || []).length) msg.append(el("span", { className: "tag tag-threat", textContent: "Exploit attempt" }));
   msg.append(text);
   const when = new Date(ev.timestamp);
   const row = el("tr", { className: "ev" + (ev.threat ? " threat" : ""), tabIndex: 0 },
@@ -4209,11 +4246,21 @@ function threatBox(matches) {
       el("span", { textContent: `Found in ${FIELD[m.field] || m.field}` + (m.matched ? `, inside ${m.value}` : "") + (m.description ? `. ${m.description}.` : ".") }),
       m.reference ? el("a", { href: m.reference, target: "_blank", rel: "noopener noreferrer", textContent: "About this list" }) : "")))));
 }
+// Attempts on known exploited vulnerabilities an event shows (pkg/cve).
+function exploitBox(list) {
+  return el("ul", { className: "matches", "aria-label": "Exploit attempts" }, ...list.map((x) => el("li", {},
+    el("b", {}, isAdmin ? el("a", { href: "#/intel/cve?q=" + encodeURIComponent(x.cve), textContent: x.cve }) : x.cve,
+      " is a known exploited vulnerability"),
+    el("div", { className: "match" },
+      x.name ? el("span", { className: "match-list", textContent: x.name }) : "",
+      el("span", { textContent: x.how === "named" ? "The log names it." : `The line matches a known exploit: ${x.signature}.` })))));
+}
 function details(ev) {
   const frag = document.createDocumentFragment();
   const enr = ev.enrichment || {};
   const matches = enr.threat_intel || [];
   if (matches.length) frag.append(threatBox(matches));
+  if ((enr.exploits || []).length) frag.append(exploitBox(enr.exploits));
   const dl = el("dl", { className: "facts-grid" });
   const add = (k, v, ...sub) => { if (v) dl.append(el("div", {}, el("dt", { textContent: k }), el("dd", {}, v, ...sub.filter(Boolean).map((s) => el("span", { textContent: s }))))); };
   add("Time", new Date(ev.timestamp).toLocaleString());
@@ -6129,7 +6176,7 @@ for (const kind of ["slack", "teams"]) {
 // --- Intel ---
 let feedTimer = 0, tfDirty = false;
 const INTEL_TABS = ["feeds", "friendlies", "cve"];
-async function openIntel(tab) {
+async function openIntel(tab, params) {
   if (!INTEL_TABS.includes(tab)) tab = "feeds";
   notice($("intel-msg"), ""); clearTimeout(feedTimer);
   for (const t of INTEL_TABS) {
@@ -6139,8 +6186,144 @@ async function openIntel(tab) {
   }
   if (tab === "feeds") { tfDirty = false; await loadFeeds(); }
   else if (tab === "friendlies") await loadFriendly();
+  else if (tab === "cve") { $("cve-q").value = params?.get("q") || ""; await loadCVEs(); }
 }
 for (const b of document.querySelectorAll(".intel-tabs button")) b.onclick = () => { location.hash = "#/intel/" + b.dataset.tab; };
+
+// --- CVE List (Intel) ---
+// CISA's known exploited vulnerabilities by EPSS score: the ones attempted here, then
+// the catalog. Each card can fetch the CVE's NVD and OSV records, which are kept.
+const CVE_PAGE = 25, CVE_MAX = 500;
+let cveLimit = CVE_PAGE, cveSeq = 0, cveQTimer;
+// Rounded down, so a score just under 1 doesn't read as a certain 100%.
+const cvePct = (x) => { const v = x * 100, d = v >= 10 ? 1 : v >= 1 ? 2 : 3, f = 10 ** d; return (Math.floor(v * f) / f).toFixed(d).replace(/\.?0+$/, "") + "%"; };
+const extLink = (href, text) => el("a", { href, target: "_blank", rel: "noopener noreferrer", textContent: text });
+async function loadCVEs() {
+  clearTimeout(feedTimer);
+  const my = ++cveSeq;
+  const q = $("cve-q").value.trim();
+  const qs = q ? "&q=" + encodeURIComponent(q) : "";
+  let seen, all;
+  try {
+    [seen, all] = await Promise.all([apiJSON("/api/v1/intel/cve?seen=1&limit=" + CVE_MAX + qs), apiJSON(`/api/v1/intel/cve?limit=${cveLimit}` + qs)]);
+  } catch (err) { if (my === cveSeq) notice($("cve-msg"), err.message); return; }
+  if (my !== cveSeq || $("ipane-cve").hidden) return;
+  const st = all.state;
+  $("cve-on").checked = st.enabled;
+  $("cve-refresh").disabled = !st.enabled || st.running;
+  const status = $("cve-status");
+  if (st.running) status.replaceChildren(el("span", { className: "spinner" }), " Downloading CISA’s catalog and EPSS scores…");
+  else if (st.updated_at) status.textContent = `${nf.format(st.count)} vulnerabilities in catalog ${st.catalog_version || ""}` +
+    (st.epss_date ? `, EPSS scores of ${st.epss_date}` : "") + `. Downloaded ${ago(st.updated_at).replace(/^Just now$/, "just now")}.` +
+    (st.enabled ? " Checked again every day." : " Daily downloads are off.");
+  else if (st.count) status.textContent = `${nf.format(st.count)} vulnerabilities in the catalog.` + (st.enabled ? "" : " Daily downloads are off.");
+  else status.textContent = st.enabled ? "The catalog hasn’t been downloaded yet." :
+    "Downloading is off, so there is no catalog. Known exploit signatures are still matched.";
+  const errs = [st.error, st.epss_error].filter(Boolean);
+  if (errs.length) status.append(" ", el("span", { className: "tf-err", textContent: errs.join(" ") }));
+  if (st.running) feedTimer = setTimeout(loadCVEs, 3000);
+
+  $("cve-seen").replaceChildren(...seen.items.map(cveCard));
+  $("cve-seen-empty").hidden = seen.items.length > 0;
+  $("cve-seen-empty").textContent = q ? "No attempts on vulnerabilities matching your search." : "No attempts on these vulnerabilities have been seen in your logs.";
+  $("cve-cat-title").textContent = `Catalog (${nf.format(all.total)})`;
+  $("cve-all").replaceChildren(...all.items.map(cveCard));
+  $("cve-all-empty").hidden = all.items.length > 0;
+  $("cve-all-empty").textContent = q ? "Nothing in the catalog matches your search." : "The catalog is empty until it has been downloaded.";
+  $("cve-more").hidden = all.items.length >= all.total || cveLimit >= CVE_MAX;
+}
+function cveCard(it) {
+  const card = el("article", { className: "cve-card" + (it.hits ? " seen" : ""), "aria-label": it.cve });
+  card.append(el("h4", {}, el("span", { className: "cve-id", textContent: it.cve }),
+    it.name || (it.in_catalog ? "" : "No longer in CISA’s catalog")));
+  const meta = el("div", { className: "cve-meta" });
+  if (it.epss != null) meta.append(el("span", { className: "tag tag-plain", textContent: "EPSS " + cvePct(it.epss),
+    title: `Chance of exploitation in the next 30 days. Higher than ${it.epss_percentile != null ? Math.floor(it.epss_percentile * 100) : "?"}% of all CVEs.` }));
+  if (it.ransomware) meta.append(el("span", { className: "tag tag-threat", textContent: "Used in ransomware" }));
+  const made = it.product && it.vendor && it.product.toLowerCase().startsWith(it.vendor.toLowerCase()) ? it.product : [it.vendor, it.product].filter(Boolean).join(" ");
+  if (made) meta.append(el("span", { className: "tag tag-plain", textContent: made }));
+  if (it.date_added) meta.append(el("span", { textContent: "In the catalog since " + it.date_added }));
+  if (meta.childNodes.length) card.append(meta);
+  if (it.description) card.append(el("p", { textContent: it.description }));
+  if (it.required_action) card.append(el("p", { className: "hint", textContent: "CISA’s advice: " + it.required_action }));
+  if (it.hits) card.append(el("p", { className: "cve-seen-line" },
+    el("b", { textContent: `Attempted ${it.hits === 1 ? "once" : nf.format(it.hits) + " times"}` }),
+    `, most recently ${ago(it.last_seen).replace(/^Just now$/, "just now")}`, ...(it.last_src_ip ? [" from ", ipPlain(it.last_src_ip)] : []), ". ",
+    el("a", { href: "#/database?q=" + encodeURIComponent("cve=" + it.cve), textContent: "Search events" })));
+  const boxes = { nvd: el("div", { className: "cve-detail" }), osv: el("div", { className: "cve-detail" }) };
+  const actions = el("div", { className: "cve-actions" });
+  for (const [src, label] of [["nvd", "NVD Fetch"], ["osv", "Fetch OSV"]]) {
+    const b = el("button", { type: "button", className: "btn btn-small", textContent: label });
+    b.onclick = () => fetchCVE(it, src, b, boxes[src]);
+    actions.append(b);
+    if (it.lookups?.[src]) renderCVELookup(boxes[src], src, it.lookups[src], it);
+    else boxes[src].hidden = true;
+  }
+  card.append(actions, boxes.nvd, boxes.osv);
+  return card;
+}
+async function fetchCVE(it, src, btn, box) {
+  btn.disabled = true;
+  box.hidden = false;
+  box.replaceChildren(el("p", {}, el("span", { className: "spinner" }), ` Fetching ${it.cve} from ${src === "nvd" ? "NVD" : "OSV"}…`));
+  try {
+    const res = await apiJSON(`/api/v1/intel/cve/${encodeURIComponent(it.cve)}/lookup/${src}`, { method: "POST" });
+    it.lookups = { ...(it.lookups || {}), [src]: res };
+    renderCVELookup(box, src, res, it);
+  } catch (err) {
+    const old = it.lookups?.[src];
+    if (old) renderCVELookup(box, src, old, it); else box.replaceChildren();
+    box.prepend(el("p", { className: "cve-err", textContent: err.message }));
+  } finally { btn.disabled = false; }
+}
+function cveRefs(list, more) {
+  if (!list?.length) return "";
+  return el("details", {}, el("summary", { textContent: `References (${list.length + (more || 0)})` }),
+    el("ul", {}, ...list.map((r) => el("li", {}, extLink(r.url, r.url), r.tags?.length ? ` (${r.tags.join(", ")})` : ""))),
+    more ? el("p", { className: "hint", textContent: `${more} more on the full record.` }) : "");
+}
+function renderCVELookup(box, src, l, it) {
+  const d = l.data || {};
+  box.hidden = false;
+  const head = el("h5", {}, src === "nvd" ? "NVD" : "OSV", el("span", { className: "hint", textContent: ` fetched ${ago(l.fetched_at).replace(/^Just now$/, "just now")}` }));
+  const kids = [head];
+  if (src === "nvd") {
+    kids.push(d.cvss?.length ? el("ul", {}, ...d.cvss.map((c) => el("li", {}, `CVSS ${c.version}: ${Number(c.score).toFixed(1)}`,
+      c.severity ? ` ${c.severity[0]}${c.severity.slice(1).toLowerCase()}` : "", c.source ? ` (${c.source})` : "",
+      c.vector ? el("div", { className: "mono hint", textContent: c.vector }) : ""))) : el("p", { textContent: "NVD has no CVSS score for it yet." }));
+    const facts = [d.published ? "Published " + d.published.slice(0, 10) : "", d.status ? "NVD status: " + d.status : "", d.cwes?.length ? "Weakness: " + d.cwes.join(", ") : ""].filter(Boolean);
+    if (facts.length) kids.push(el("p", { textContent: facts.join(". ") + "." }));
+    if (d.description && d.description !== it.description) kids.push(el("p", { textContent: d.description }));
+    kids.push(cveRefs(d.references, d.more_references), extLink(d.url, "Open in NVD"));
+  } else {
+    if (d.summary) kids.push(el("p", {}, el("b", { textContent: d.summary })));
+    if (d.details && d.details !== it.description) kids.push(el("p", { textContent: d.details.length > 1200 ? d.details.slice(0, 1200) + "…" : d.details }));
+    if (d.severity?.length) kids.push(el("ul", {}, ...d.severity.map((x) => el("li", {}, x.type + ": ", el("span", { className: "mono", textContent: x.score })))));
+    if (d.affected?.length) kids.push(el("p", { textContent: "Affected packages:" }), el("ul", {}, ...d.affected.map((a) =>
+      el("li", { textContent: [a.ecosystem, a.name].filter(Boolean).join(" ") + (a.fixed.length ? ": fixed in " + a.fixed.join(", ") : ": no fixed version listed") }))));
+    if (d.aliases?.length) kids.push(el("p", {}, "Also known as ", ...d.aliases.flatMap((a, i) => [i ? ", " : "", extLink("https://osv.dev/vulnerability/" + encodeURIComponent(a), a)])));
+    kids.push(cveRefs(d.references, d.more_references), extLink(d.url, "Open in OSV"));
+  }
+  box.replaceChildren(...kids.filter(Boolean));
+}
+$("cve-q").addEventListener("input", () => { clearTimeout(cveQTimer); cveQTimer = setTimeout(() => { cveLimit = CVE_PAGE; loadCVEs(); }, 250); });
+$("cve-more").onclick = () => { cveLimit = Math.min(cveLimit + CVE_PAGE, CVE_MAX); loadCVEs(); };
+$("cve-on").onchange = async () => {
+  const on = $("cve-on").checked;
+  $("cve-on").disabled = true;
+  try {
+    await apiJSON("/api/v1/intel/cve/settings", { method: "PUT", json: { enabled: on } });
+    notice($("cve-msg"), on ? "Daily downloads are on." : "Daily downloads are off. The catalog you have is kept.", true);
+  } catch (err) { $("cve-on").checked = !on; notice($("cve-msg"), err.message); }
+  $("cve-on").disabled = false;
+  loadCVEs();
+};
+$("cve-refresh").onclick = async () => {
+  $("cve-refresh").disabled = true;
+  try { await apiJSON("/api/v1/intel/cve/refresh", { method: "POST" }); notice($("cve-msg"), "Downloading now.", true); }
+  catch (err) { notice($("cve-msg"), err.message); }
+  loadCVEs();
+};
 async function loadFeeds() {
   clearTimeout(feedTimer);
   let v;

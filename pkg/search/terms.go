@@ -20,8 +20,11 @@ import (
 //	program    program or product   source           the source's name (or id)
 //	severity   1-6 or info, low, medium, high, critical, fatal
 //	category   1-6                  country          two-letter code
+//	cve        true (any attempt on a known exploited vulnerability) or CVE-2021-44228
 //	asn        15169 or AS15169     threat           true: only threat intel matches
 var termRe = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_.\-]*)=(.*)$`)
+
+var cveIDRe = regexp.MustCompile(`^CVE-\d{4}-\d{4,7}$`)
 
 // maxTermValues bounds how long one field's list can be.
 const maxTermValues = 200
@@ -158,6 +161,26 @@ func ParseTerms(ctx context.Context, sources SourceLister, text string, restrict
 			case "false", "0", "no":
 			default:
 				return "", nil, false, bad("use true or false")
+			}
+			continue
+		case "cve":
+			// cve=true: any attempt on a known exploited vulnerability; cve=CVE-2021-44228: that one.
+			var ids []string
+			anyCVE := false
+			for _, v := range vals {
+				switch u := strings.ToUpper(strings.TrimSpace(v)); {
+				case u == "TRUE" || u == "YES" || u == "1":
+					anyCVE = true
+				case cveIDRe.MatchString(u):
+					ids = append(ids, u)
+				default:
+					return "", nil, false, bad("use true, or CVE ids like CVE-2021-44228")
+				}
+			}
+			if anyCVE {
+				conds = append(conds, storage.Cond{Field: storage.CondAnyCVE})
+			} else {
+				conds = append(conds, storage.Cond{Field: storage.CondCVE, Values: ids})
 			}
 			continue
 		case "ip", "src_ip", "dst_ip", "user", "host", "program", "country", "asn", "severity", "category":

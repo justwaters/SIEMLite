@@ -310,6 +310,7 @@ means all of them apply, and quotes hold a value with spaces:
 | `severity=high,critical` | the severity is (1-6, or info, low, medium, high, critical, fatal) |
 | `category=3` · `country=NL,DE` · `asn=AS15169` | the category, a country on either address, or an autonomous system on either address |
 | `threat=true` | it matched a threat intel list |
+| `cve=true` · `cve=CVE-2021-44228` | it shows an attempt on a [known exploited vulnerability](#known-exploited-vulnerabilities), any or one of those |
 | `action=login` | a field the parser picked out, named `action`, has that value (or, for a list, has it among its items) |
 
 So `failed src_ip=192.168.48.20,192.168.48.21 severity=high` finds the failed events from either address that are rated
@@ -360,6 +361,7 @@ structured data) is not kept: if you need it, give that source a custom parser.
 | `GET /api/v1/auth/providers`, `GET /api/v1/auth/entra/start`, `GET /api/v1/auth/entra/callback` | public | The sign-in page's "Continue with Microsoft": which buttons to show, where the browser is sent to sign in, and where Microsoft sends it back. Not for scripts. |
 | `GET`/`POST /api/v1/backups`, `PUT /api/v1/backups/settings`, `POST /api/v1/backups/upload` | admin | List backups and the job status, start a backup, set the schedule (`{"interval_hours": 0/6/24/168, "keep"}`), upload a backup file. |
 | `GET`/`DELETE /api/v1/backups/{name}`, `POST /api/v1/backups/{name}/restore` | admin | Download or delete a backup; restore it (SIEMLite restarts). |
+| `GET /api/v1/intel/cve`, `PUT .../intel/cve/settings`, `POST .../intel/cve/refresh`, `POST .../intel/cve/{id}/lookup/{nvd,osv}` | admin | The [CVE List](#known-exploited-vulnerabilities): `?q=` (words in the id, vendor, product or name), `?seen=1` (only CVEs attempted here), `limit` (up to 500), `offset`; answers `{"state", "seen", "items", "total"}`, highest EPSS first, each item with its attempts and any fetched `lookups`. Switching the daily download on or off (`{"enabled": true}`), a download now (`202`), and fetching a CVE's NVD or OSV record (kept, and returned as `{"data", "fetched_at"}`; NVD allows about 5 lookups every 30 seconds). |
 | `GET`/`PUT /api/v1/intel/feeds`, `POST .../intel/feeds/refresh` | admin | The [threat feeds](#threat-intel) on offer with their state, choosing them (`{"feeds": ["feodo", "ipsum3"]}`), and a download now (`202`). |
 | `GET`/`POST /api/v1/intel/friendly`, `PATCH`/`DELETE .../friendly/{id}`, `POST`/`DELETE .../friendly/{id}/entries` | admin | The friendly address lists: list them with their entries, create (`{"name", "description"}`), rename, delete, add addresses and ranges as text (`{"values": "203.0.113.7, 198.51.100.0/24", "note"}`; anything unreadable refuses the whole request) and remove one (`?value=`). |
 | `GET /api/v1/agents` | admin | The [Agents](#agents) page: workers (with readiness, the tasks they do and this month's use), tasks (worker, on or off, state such as `ready` or `paused` with the reason), masking, budgets with what is used this period, prices, how many values have stand-ins, the services' settings (Ollama, hardware, catalog, which keys are saved) and Alert suggestions' schedule and last look. |
@@ -552,6 +554,35 @@ the previous indicators.
 
 Matching happens when an event is stored; adding an indicator does not flag older events (search for it instead).
 
+## Known exploited vulnerabilities
+
+The **CVE List** tab on the Intel page shows [CISA's catalog of known exploited
+vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog), the ones attackers are known to use,
+ranked by their [EPSS](https://www.first.org/epss/) score: the chance each is exploited in the next 30 days. The
+catalog and the scores are downloaded once a day (on by default; switch it off on the tab, and the catalog you have
+is kept).
+
+SIEMLite marks an event as an **exploit attempt** (`cve=true` in search, an **Exploit attempt** tag in the Database)
+when:
+
+- **the log names a CVE in the catalog**, as intrusion detection and web firewall logs do (`ET EXPLOIT Apache log4j RCE
+  Attempt (CVE-2021-44228)`); or
+- **the line matches a known exploit** for a CVE in the catalog: Log4Shell (`${jndi:`, obfuscated or URL-encoded),
+  Shellshock, the Apache HTTP Server path traversal, PHPUnit `eval-stdin.php`, Spring4Shell, Drupalgeddon2, Exchange
+  ProxyShell and ProxyNotShell, MOVEit, PHP-CGI, F5 BIG-IP, Citrix, Fortinet, Ivanti, Pulse Secure, WebLogic,
+  Confluence, ThinkPHP, Laravel Ignition and several routers (28 patterns). These work before the catalog is downloaded.
+
+SIEMLite's own audit events are never marked. The built-in **Exploit attempt on a known exploited vulnerability**
+rule raises a High alert for each address that makes an attempt. Seeing an attempt doesn't mean it worked: most are
+scans for software you may not run.
+
+**Attempted here** lists the catalog CVEs seen in your logs: how often, when last, from which address, and a
+**Search events** link. Below it is the whole **Catalog**, searchable by CVE, vendor or product. Each card shows the
+CVE's EPSS score, whether it is known to be used in ransomware, and CISA's advice. **NVD Fetch** gets the CVE's
+[NVD](https://nvd.nist.gov) record (CVSS scores, weaknesses, references), and **Fetch OSV** its [OSV](https://osv.dev)
+record (affected open-source packages and the versions that fix them, other ids). What is fetched is kept on the card
+for everyone. Only the CVE id is sent. NVD allows about 5 lookups every 30 seconds without an API key.
+
 ## Test logs
 
 `loggen` (in [`cmd/loggen`](cmd/loggen/main.go)) sends random, realistic test logs at a steady rate, for trying SIEMLite
@@ -609,6 +640,7 @@ every 10 seconds.
 | Failed sign-ins to SIEMLite | 5 failed sign-ins to SIEMLite itself from one address within 15 minutes (the audit events with `action=signin.failed`) |
 | Mass ingestion of late logs | 50 or more events more than 30 days old arriving from one source at once (High; the audit events with `action=ingest.late`; see [Keeping events](#keeping-events)) |
 | Improbable travel | the same user signing in from two places too far apart for the time between them (High; see [Improbable travel](#improbable-travel)) |
+| Exploit attempt on a known exploited vulnerability | any event showing an attempt on a vulnerability in CISA's catalog, per source address (High; `cve=true`; see [Known exploited vulnerabilities](#known-exploited-vulnerabilities)) |
 
 A rule can instead watch **how much one source sends**: choose "A source sends more than a number of events" or "fewer than a
 number of events" when you make a rule, then the source, the number and the time window ("fewer than 1 event in 15 minutes" is

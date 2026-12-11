@@ -37,6 +37,7 @@ import (
 	"siemlite/pkg/backup"
 	"siemlite/pkg/certs"
 	"siemlite/pkg/chatnotify"
+	"siemlite/pkg/cve"
 	"siemlite/pkg/email"
 	"siemlite/pkg/enrich"
 	"siemlite/pkg/entra"
@@ -120,6 +121,7 @@ func run() error {
 	retentionDays := flag.Int("retention-days", retention.DefaultDays, "keep events this many days (default two years); the System page takes precedence once it is saved there")
 	geoCity := flag.String("geoip-city", "", "MaxMind/DB-IP City or Country .mmdb for IP geolocation")
 	geoASN := flag.String("geoip-asn", "", "MaxMind/DB-IP ASN .mmdb for IP autonomous system lookup")
+	cveURL := flag.String("cve-download-url", "", "for tests only: an address serving kev.json, epss_scores-current.csv.gz, nvd and osv/<id> in place of CISA, EPSS, NVD and OSV")
 	geoURL := flag.String("geoip-download-url", "", "for tests only: an https address to download the DB-IP location files from instead of download.db-ip.com")
 	var feeds feedFlag
 	flag.Var(&feeds, "intel-feed", "threat intel feed to download, as name=https://url (repeatable)")
@@ -190,6 +192,9 @@ func run() error {
 	if err := repo.EnsureTravelRule(ctx); err != nil {
 		return err
 	}
+	if err := repo.EnsureExploitRule(ctx, time.Now().UnixMilli()); err != nil {
+		return err
+	}
 
 	// Enrichment runs on every event before it is stored.
 	intelSvc := intel.NewService(repo, intel.Config{Feeds: feeds, FeedInterval: *intelRefresh})
@@ -212,6 +217,17 @@ func run() error {
 	geoSvc := &geoipdb.Service{Dir: filepath.Join(dataDir, "geoip"), Store: repo, Target: geo, Own: own, Base: *geoURL}
 	geoSvc.Load(ctx)
 	enrichers = append(enrichers, intelSvc.Matcher)
+	// Attempts on known exploited vulnerabilities (Intel, CVE List).
+	cveCfg := cve.Config{}
+	if base := strings.TrimRight(*cveURL, "/"); base != "" {
+		cveCfg.KEVURL, cveCfg.EPSSURL = base+"/kev.json", base+"/epss_scores-current.csv.gz"
+		cveCfg.NVDURL, cveCfg.OSVURL = base+"/nvd?cveId=", base+"/osv/"
+	}
+	cveSvc := cve.NewService(repo, cveCfg)
+	if err := cveSvc.Load(ctx); err != nil {
+		return fmt.Errorf("load the CVE catalog: %w", err)
+	}
+	enrichers = append(enrichers, cveSvc.Matcher)
 
 	// The retention period: the System page's, or else -retention-days.
 	days := *retentionDays
@@ -278,6 +294,11 @@ func run() error {
 	go func() {
 		defer wg.Done()
 		geo.Run(bgCtx, time.Hour)
+	}()
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		cveSvc.Run(bgCtx)
 	}()
 	wg.Add(1)
 	go func() { // at every start, which includes the one after each update; never holds startup up
@@ -517,7 +538,7 @@ func run() error {
 	}
 	srv := api.NewServer(*addr, api.Deps{
 		DB: db, Repo: repo, Ingest: worker, Search: engine, GeoIP: geoSvc, Enricher: enrichers, Retention: cleaner,
-		Auth: authn, Intel: intelSvc, Syslog: syslogSrv, Router: router, AI: aiSvc, AIAlerts: aiAlertsSvc, Reports: reportSvc, Slack: slackSvc, Teams: teamsSvc, Notify: notifyChat,
+		Auth: authn, Intel: intelSvc, CVE: cveSvc, Syslog: syslogSrv, Router: router, AI: aiSvc, AIAlerts: aiAlertsSvc, Reports: reportSvc, Slack: slackSvc, Teams: teamsSvc, Notify: notifyChat,
 		Backups: backups, Started: started, Version: version(), Updates: updates, AutoUpdate: autoUpdate, Email: emailSvc, Agents: agentSvc, Integrations: integrations.New(emailSvc, slackSvc, teamsSvc, entraSvc, agentSvc), Entra: entraSvc, Proxies: proxies, LocalAddr: *localAddr, Certs: certMgr, Audit: auditLog, Alerts: alertEngine,
 		SecAudit: secaudit.New(repo, hostname()), SecConfig: secaudit.Config{
 			DBPath: *dbPath, SecretKeyPath: secret.KeyPath(*dbPath), TLSKeyPath: *keyFile, ACMEDir: filepath.Join(filepath.Dir(*dbPath), "acme"),

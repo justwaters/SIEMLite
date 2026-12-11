@@ -26,6 +26,7 @@ import (
 	"siemlite/pkg/backup"
 	"siemlite/pkg/certs"
 	"siemlite/pkg/chatnotify"
+	"siemlite/pkg/cve"
 	"siemlite/pkg/email"
 	"siemlite/pkg/enrich"
 	"siemlite/pkg/entra"
@@ -62,6 +63,7 @@ type Deps struct {
 	Search *search.Engine
 	Auth   *auth.Authenticator
 	Intel  *intel.Service  // optional
+	CVE    *cve.Service    // optional: the CVE List
 	Syslog *syslogd.Server // optional
 	Router *sources.Router // per-source parsers (required)
 	AI     *ai.Service     // the AI Parsers integration (optional)
@@ -292,6 +294,10 @@ func (s *Server) Handler() http.Handler {
 	admin("GET /api/v1/intel/feeds", s.handleGetThreatFeeds)
 	admin("PUT /api/v1/intel/feeds", s.handleSaveThreatFeeds)
 	admin("POST /api/v1/intel/feeds/refresh", s.handleRefreshThreatFeeds)
+	admin("GET /api/v1/intel/cve", s.handleListCVEs)
+	admin("PUT /api/v1/intel/cve/settings", s.handleSaveCVESettings)
+	admin("POST /api/v1/intel/cve/refresh", s.handleRefreshCVEs)
+	admin("POST /api/v1/intel/cve/{id}/lookup/{source}", s.handleLookupCVE)
 	admin("GET /api/v1/intel/friendly", s.handleListFriendly)
 	admin("POST /api/v1/intel/friendly", s.handleCreateFriendly)
 	admin("PATCH /api/v1/intel/friendly/{id}", s.handleUpdateFriendly)

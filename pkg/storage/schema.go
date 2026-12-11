@@ -8,7 +8,7 @@ import (
 )
 
 // schemaVersion is stored in PRAGMA user_version.
-const schemaVersion = 27
+const schemaVersion = 28
 
 // schemaStatements is the idempotent DDL applied on startup.
 //
@@ -487,6 +487,39 @@ var upgrades = map[int][]string{
 			model    TEXT NOT NULL DEFAULT '',
 			by       TEXT NOT NULL DEFAULT '',
 			at       INTEGER NOT NULL
+		)`,
+	},
+	// The CVE List: CISA's catalog of known exploited vulnerabilities with EPSS scores,
+	// how often each was attempted here, and NVD and OSV details fetched for a CVE.
+	27: {
+		`CREATE TABLE IF NOT EXISTS cve_kev (
+			cve_id          TEXT PRIMARY KEY,
+			vendor          TEXT NOT NULL DEFAULT '',
+			product         TEXT NOT NULL DEFAULT '',
+			name            TEXT NOT NULL DEFAULT '',
+			description     TEXT NOT NULL DEFAULT '',
+			required_action TEXT NOT NULL DEFAULT '',
+			date_added      TEXT NOT NULL DEFAULT '',
+			due_date        TEXT NOT NULL DEFAULT '',
+			ransomware      INTEGER NOT NULL DEFAULT 0,
+			cwes            TEXT NOT NULL DEFAULT '',
+			epss            REAL,
+			epss_pct        REAL
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_cve_kev_epss ON cve_kev(epss DESC)`,
+		`CREATE TABLE IF NOT EXISTS cve_hits (
+			cve_id      TEXT PRIMARY KEY,
+			hits        INTEGER NOT NULL DEFAULT 0,
+			first_seen  INTEGER NOT NULL,
+			last_seen   INTEGER NOT NULL,
+			last_src_ip TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE TABLE IF NOT EXISTS cve_lookups (
+			cve_id     TEXT NOT NULL,
+			source     TEXT NOT NULL CHECK (source IN ('nvd', 'osv')),
+			body       TEXT NOT NULL,
+			fetched_at INTEGER NOT NULL,
+			PRIMARY KEY (cve_id, source)
 		)`,
 	},
 }
