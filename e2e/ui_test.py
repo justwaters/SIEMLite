@@ -872,7 +872,9 @@ def main(binary, loggen):
             check(page.is_checked("#geo-enabled") and "Download DB-IP location data" in page.inner_text("#geo-panel"), "IP locations start on, with a DB-IP download switch")
             check(page.locator('#geo-panel a[href="https://db-ip.com"]').count() == 1, "the IP locations panel credits DB-IP with a link")
             page.wait_for_selector("#geo-status:has-text('Couldn')", timeout=20000)
-            check("Couldn't download" in page.inner_text("#geo-status") and "Not downloaded yet" in page.inner_text("#geo-status"),
+            # A retry may already be under way ("Downloading…") when this looks; either way nothing has been downloaded.
+            geo_status = page.inner_text("#geo-status")
+            check("Couldn't download" in geo_status and ("Not downloaded yet" in geo_status or "Downloading" in geo_status),
                   f"with the download unreachable the panel says so ({page.inner_text('#geo-status')!r})")
             page.click("#geo-check")
             page.wait_for_selector("#geo-check:not([disabled])", timeout=30000)
