@@ -51,7 +51,7 @@ func TestParseTerms(t *testing.T) {
 		`country=nl,de asn=AS15169`:                  {conds: []storage.Cond{{Field: "country", Values: []string{"NL", "DE"}}, {Field: "asn", Values: []string{"15169"}}}},
 		`threat=true`:                                {threat: true},
 		`action=login meta.users="Jane.Doe B"`:       {conds: []storage.Cond{{Field: "action", Values: []string{"login"}}, {Field: "meta.users", Values: []string{"Jane.Doe B"}}}},
-		`(src_ip=1.1.1.1)`:                           {words: `(src_ip=1.1.1.1)`},
+		`(src_ip=1.1.1.1)`:                           {words: `("src_ip=1.1.1.1")`},
 	} {
 		words, conds, threat, err := e.parseTerms(ctx, in, &Query{})
 		if err != nil {
