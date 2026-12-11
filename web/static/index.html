@@ -5218,7 +5218,9 @@ pe("suggest").onclick = async () => {
     const s = await apiJSON("/api/v1/parsers/suggest", { method: "POST", json: { lines } });
     const name = pe("name").value.trim();
     fillEditor({ ...s.definition, name: name || "", description: pe("desc").value.trim(), samples: lines });
-    pe("ai-status").textContent = s.matched === s.total
+    pe("ai-status").textContent = s.model_error
+      ? `The AI model didn't answer (${s.model_error}), so this is SIEMLite's own draft, which reads ${s.matched} of ${s.total} sample lines. Check the worker for Parser drafting on the Agents page.`
+      : s.matched === s.total
       ? `Suggested a parser that reads all ${s.total} sample lines. Check the preview before saving.`
       : `Suggested a parser that reads ${s.matched} of ${s.total} sample lines. Adjust the pattern, then check the preview.`;
   } catch (err) {

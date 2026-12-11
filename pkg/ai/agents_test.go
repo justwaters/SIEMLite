@@ -613,3 +613,23 @@ func TestKnownUsersAnyAccentEncoding(t *testing.T) {
 		}
 	}
 }
+
+// A parser suggestion whose model never answered still hands back SIEMLite's
+// own draft, but the run is recorded as failed, with the reason.
+func TestParserRunWithNoAnswerIsAnError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		io.WriteString(w, `{"error":{"message":"User not found.","code":401}}`)
+	}))
+	t.Cleanup(srv.Close)
+	s, runs, _ := cloudWorker(t, srv.URL, false)
+	sug, err := s.SuggestBy(context.Background(), "admin", []string{"Accepted password for bob from 203.0.113.7", "Accepted password for alice from 198.51.100.2"})
+	if err != nil || sug.ModelError == "" || sug.Matched != 2 {
+		t.Fatalf("suggest = %+v %v", sug, err)
+	}
+	runs.mu.Lock()
+	defer runs.mu.Unlock()
+	if len(runs.runs) != 1 || runs.runs[0].Status != "error" || !strings.Contains(runs.runs[0].Message, "didn't answer") {
+		t.Errorf("runs = %+v", runs.runs)
+	}
+}

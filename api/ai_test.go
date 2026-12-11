@@ -88,7 +88,7 @@ func TestAIParsersIntegration(t *testing.T) {
 		t.Errorf("me.ai = %+v", me.AI)
 	}
 	var sug map[string]any
-	if got := e.call(root, "POST", "/api/v1/parsers/suggest", lines, &sug, nil); got != 200 || sug["matched"] != float64(2) {
+	if got := e.call(root, "POST", "/api/v1/parsers/suggest", lines, &sug, nil); got != 200 || sug["matched"] != float64(2) || sug["model_error"] != nil {
 		t.Errorf("suggest = %d %+v", got, sug)
 	}
 	// Parser drafting's switch on the Agents page turns suggestions off and on.

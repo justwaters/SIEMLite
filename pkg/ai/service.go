@@ -827,9 +827,23 @@ func (s *Service) SuggestBy(ctx context.Context, by string, lines []string) (*Su
 		if err != nil {
 			return len(lines), "", err
 		}
+		if out.ModelError != "" {
+			// Recorded as a failed run; the caller still gets SIEMLite's own draft.
+			return len(lines), "", errModelFell{out.ModelError}
+		}
 		return len(lines), fmt.Sprintf("Drafted a parser that matches %d of %d lines.", out.Matched, out.Total), nil
 	})
+	if errors.As(err, new(errModelFell)) {
+		err = nil
+	}
 	return out, err
+}
+
+// errModelFell marks a parser suggestion where the model never answered.
+type errModelFell struct{ reason string }
+
+func (e errModelFell) Error() string {
+	return "the model didn't answer (" + e.reason + "), so SIEMLite's own draft was used"
 }
 
 // Ask puts one question to the worker doing alert suggestions and returns its JSON answer, in
