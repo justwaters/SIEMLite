@@ -629,8 +629,11 @@ deletes forgotten entries.
 [friendly list](#threat-intel) (ranges included); private and reserved addresses (`10/8`, `172.16/12`, `192.168/16`,
 `100.64/10`, loopback, link-local, multicast, `0/8`, `240/4`, `fc00::/7`, `fe80::/10`, `::1` and the like; an IPv4-mapped
 IPv6 address counts as its IPv4 address); SIEMLite's own clients: the addresses of admins who used SIEMLite in the last 12
-hours, and of log sources that sent in the last 24 hours (syslog senders and access-token senders; these are remembered in
-memory, so after a restart they count again from their next request). A manual list refuses a range that holds any of these.
+hours, and of syslog senders that sent in the last 24 hours and that the syslog allowlist names specifically (an entry of
+`/24` or smaller for IPv4, `/48` or smaller for IPv6; a wide entry such as `0.0.0.0/0` lets anyone send, so it doesn't
+count). These are remembered in memory, so after a restart they count again from their next request. Senders using a
+source's access token aren't spared, since a token can end up in a web page's code where anyone can read it: put an
+address that must never be blocked on a friendly list. A manual list refuses a range that holds any of these.
 The documentation ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`) can be blocked.
 
 **The cap.** A list holds at most 50,000 blocked addresses by default (changeable per list). A full dynamic list refuses new

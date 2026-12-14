@@ -286,3 +286,18 @@ func TestTLSWithoutHandshakeIsClosed(t *testing.T) {
 		t.Errorf("%d connections still open", n)
 	}
 }
+
+// Only an allowlist entry that names a sender narrowly counts as an admin's choice of sender.
+func TestNamesSender(t *testing.T) {
+	s := &Server{}
+	allow, _ := ParseAllow("0.0.0.0/0, 198.51.100.0/24, 2001:db8::/32, 2001:db8:5::/48")
+	s.allow.Store(&allow)
+	for ip, want := range map[string]bool{"203.0.113.9": false, "198.51.100.7": true, "2001:db8:1::1": false, "2001:db8:5::9": true, "::ffff:198.51.100.7": true} {
+		if got := s.NamesSender(netip.MustParseAddr(ip)); got != want {
+			t.Errorf("NamesSender(%s) = %v, want %v", ip, got, want)
+		}
+	}
+	if (*Server)(nil).NamesSender(netip.MustParseAddr("198.51.100.7")) {
+		t.Error("a nil server named a sender")
+	}
+}

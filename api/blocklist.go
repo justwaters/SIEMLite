@@ -407,31 +407,35 @@ func (s *Server) handleBlockStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "ip must be an IP address")
 		return
 	}
+	p := auth.FromContext(r.Context())
+	if p != nil && p.Restricted() {
+		// A user limited to some sources isn't told what is blocked across all of them.
+		writeJSON(w, http.StatusOK, map[string]any{"ip": ip.Unmap().String(), "lists": []any{}})
+		return
+	}
 	st, err := s.deps.Blocklist.Status(r.Context(), ip)
 	if err != nil {
 		s.internal(w, "read the block lists", err)
 		return
 	}
+	if p == nil || p.Kind != auth.KindUser || p.Role != auth.RoleAdmin {
+		// Analysts see where the address stands, not who added it, why, or the alerts behind it.
+		for i := range st {
+			st[i].Note, st[i].AddedBy, st[i].Strikes = "", "", nil
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ip": ip.Unmap().String(), "lists": st})
 }
 
-// noteClient remembers the address of a signed-in admin and of a source sending logs with its
-// access token, so neither is ever blocked. Require calls it on every request it lets through.
+// noteClient remembers the address of a signed-in admin, so it is never blocked. Require calls
+// it on every request it lets through. Callers with a source's access token are not remembered:
+// a key can end up in a web page's code, and whoever reads it there mustn't be able to exempt
+// their own address. Put a sender that must never be blocked on a friendly list.
 func (s *Server) noteClient(r *http.Request, p *auth.Principal) {
-	if s.deps.Blocklist == nil || p == nil {
+	if s.deps.Blocklist == nil || p == nil || p.Kind != auth.KindUser || p.Role != auth.RoleAdmin {
 		return
 	}
-	admin := p.Kind == auth.KindUser && p.Role == auth.RoleAdmin
-	if !admin && p.Kind != auth.KindKey {
-		return
-	}
-	a, err := netip.ParseAddr(s.clientIP(r))
-	if err != nil {
-		return
-	}
-	if admin {
+	if a, err := netip.ParseAddr(s.clientIP(r)); err == nil {
 		s.deps.Blocklist.Peers().NoteAdmin(a)
-	} else {
-		s.deps.Blocklist.Peers().NoteSource(a)
 	}
 }

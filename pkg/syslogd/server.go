@@ -261,6 +261,22 @@ func ParseAllow(list string) ([]netip.Prefix, error) {
 	return out, nil
 }
 
+// NamesSender reports whether the allowlist names addr specifically: an entry holding it that
+// is a /24 or smaller for IPv4, or a /48 or smaller for IPv6. A wide entry such as 0.0.0.0/0
+// lets anyone send, so a sender it admits isn't one an admin chose.
+func (s *Server) NamesSender(addr netip.Addr) bool {
+	if s == nil {
+		return false
+	}
+	addr = addr.Unmap()
+	for _, p := range *s.allow.Load() {
+		if p.Contains(addr) && ((addr.Is4() && p.Bits() >= 24) || (addr.Is6() && p.Bits() >= 48)) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) allowed(addr netip.Addr) bool {
 	addr = addr.Unmap()
 	for _, p := range *s.allow.Load() {

@@ -259,3 +259,54 @@ func TestBlockListSparesSignedInAdmin(t *testing.T) {
 		t.Errorf("blocking the admin's address = %d %q", got, res.Error)
 	}
 }
+
+// A caller with a source's access token isn't spared (a key can sit in a web page's code), and
+// the status of an address shows analysts where it stands but not the notes, who added it or the
+// strikes; a user limited to some sources is told nothing.
+func TestBlockListKeysAndStatusDetail(t *testing.T) {
+	e := newEnvWith(t, func(d *api.Deps) {
+		d.Blocklist = blocklist.New(d.Repo, nil, nil, nil)
+		p, _ := api.ParseProxies("127.0.0.1")
+		d.Proxies = p
+	})
+	e.user("root", auth.RoleAdmin)
+	e.user("jane", auth.RoleStandard)
+	root, jane := e.client(), e.client()
+	e.login(root, "root", password)
+	e.login(jane, "jane", password)
+	var src struct {
+		Source storage.Source `json:"source"`
+		Token  string         `json:"token"`
+	}
+	if got := e.call(root, "POST", "/api/v1/sources", map[string]any{"name": "web"}, &src, nil); got != 201 || src.Token == "" {
+		t.Fatalf("create source = %d", got)
+	}
+	if r := e.do(e.client(), "POST", "/api/v1/logs", "hello", map[string]string{"Authorization": "Bearer " + src.Token, "X-Forwarded-For": "203.0.113.150"}); r.StatusCode != 202 {
+		t.Fatalf("send = %d", r.StatusCode)
+	}
+	var made madeList
+	e.call(root, "POST", "/api/v1/intel/blocklists", map[string]any{"name": "E", "kind": "dynamic"}, &made, nil)
+	if got := e.call(root, "POST", fmt.Sprintf("/api/v1/intel/blocklists/%d/entries", made.List.ID), map[string]string{"ip": "203.0.113.150", "note": "secret reason"}, nil, nil); got >= 300 {
+		t.Errorf("blocking an address that sent with a key = %d, want it blocked", got)
+	}
+
+	var st struct{ Lists []blocklist.IPStatus }
+	e.call(root, "GET", "/api/v1/blocklist-status?ip=203.0.113.150", nil, &st, nil)
+	if len(st.Lists) != 1 || st.Lists[0].Note != "secret reason" || st.Lists[0].AddedBy == "" || len(st.Lists[0].Strikes) == 0 {
+		t.Errorf("admin status = %+v", st.Lists)
+	}
+	st.Lists = nil
+	e.call(jane, "GET", "/api/v1/blocklist-status?ip=203.0.113.150", nil, &st, nil)
+	if len(st.Lists) != 1 || st.Lists[0].Level != 1 || !st.Lists[0].Active || st.Lists[0].Note != "" || st.Lists[0].AddedBy != "" || st.Lists[0].Strikes != nil {
+		t.Errorf("analyst status = %+v", st.Lists)
+	}
+	if got := e.call(root, "POST", "/api/v1/users", map[string]any{"username": "sam", "password": password, "role": "standard", "sources": []int64{src.Source.ID}}, nil, nil); got != 201 {
+		t.Fatalf("create limited user = %d", got)
+	}
+	sam := e.client()
+	e.login(sam, "sam", password)
+	st.Lists = nil
+	if got := e.call(sam, "GET", "/api/v1/blocklist-status?ip=203.0.113.150", nil, &st, nil); got != 200 || len(st.Lists) != 0 {
+		t.Errorf("limited user status = %d %+v", got, st.Lists)
+	}
+}

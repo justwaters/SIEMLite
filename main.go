@@ -461,6 +461,7 @@ func run() error {
 	}()
 
 	var syslogSrv *syslogd.Server
+	var syslogLive atomic.Pointer[syslogd.Server] // for Submit, which can run before Start returns
 	if *syslogUDP != "" || *syslogTCP != "" || *syslogTLS != "" {
 		syslogID, err := router.Builtin(ctx, storage.SourceSyslog)
 		if err != nil {
@@ -479,7 +480,8 @@ func run() error {
 			},
 			Submit: func(ctx context.Context, ev *ocsf.Event, fields map[string]string) error {
 				authn.TouchSource(ctx, syslogID)
-				if a, err := netip.ParseAddr(ev.Device.IP); err == nil { // a sender's address is never blocked
+				// A sender the allowlist names specifically is never blocked (private ones never are).
+				if a, err := netip.ParseAddr(ev.Device.IP); err == nil && syslogLive.Load().NamesSender(a) {
 					blockSvc.Peers().NoteSource(a)
 				}
 				return worker.SubmitWith(ctx, ev, ingest.SubmitOptions{SourceID: syslogID, Fields: fields})
@@ -491,6 +493,7 @@ func run() error {
 		if syslogSrv, err = syslogd.Start(cfg); err != nil {
 			return fmt.Errorf("start syslog listener: %w", err)
 		}
+		syslogLive.Store(syslogSrv)
 		defer syslogSrv.Close() // idempotent
 		allowed := *syslogAllow
 		if allowed == "" {
