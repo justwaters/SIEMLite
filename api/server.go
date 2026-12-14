@@ -24,6 +24,7 @@ import (
 	"siemlite/pkg/audit"
 	"siemlite/pkg/auth"
 	"siemlite/pkg/backup"
+	"siemlite/pkg/blocklist"
 	"siemlite/pkg/certs"
 	"siemlite/pkg/chatnotify"
 	"siemlite/pkg/cve"
@@ -62,11 +63,13 @@ type Deps struct {
 	Ingest *ingest.Worker
 	Search *search.Engine
 	Auth   *auth.Authenticator
-	Intel  *intel.Service  // optional
-	CVE    *cve.Service    // optional: the CVE List
-	Syslog *syslogd.Server // optional
-	Router *sources.Router // per-source parsers (required)
-	AI     *ai.Service     // the AI Parsers integration (optional)
+	Intel  *intel.Service // optional
+	CVE    *cve.Service   // optional: the CVE List
+	// Blocklist keeps the block lists firewalls poll (optional).
+	Blocklist *blocklist.Service
+	Syslog    *syslogd.Server // optional
+	Router    *sources.Router // per-source parsers (required)
+	AI        *ai.Service     // the AI Parsers integration (optional)
 	// AIAlerts proposes alert rules with the AI Parsers model (optional).
 	AIAlerts *aialerts.Service
 	// Slack and Teams post alerts to chat; Notify announces one in each (optional).
@@ -161,6 +164,9 @@ func NewServer(addr string, deps Deps) *Server {
 		}
 	}
 	s.mcp = s.mcpServer()
+	if deps.Blocklist != nil && deps.Auth != nil {
+		deps.Auth.OnRequest(s.noteClient) // a signed-in admin's address, and a log source's, are never blocked
+	}
 	s.http = &http.Server{
 		Addr:              addr,
 		Handler:           s.Handler(),
@@ -196,6 +202,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/sources", a.Require(auth.PermSearch, http.HandlerFunc(s.handleListSources)))
 	mux.Handle("GET /api/v1/suggest", a.Require(auth.PermSearch, http.HandlerFunc(s.handleSuggest)))
 	mux.Handle("GET /api/v1/ip/{ip}", a.Require(auth.PermSearch, http.HandlerFunc(s.handleIPInfo)))
+	mux.Handle("GET /api/v1/blocklist-status", a.Require(auth.PermSearch, http.HandlerFunc(s.handleBlockStatus)))
 	admin := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, a.Require(auth.PermAdmin, h)) }
 	admin("GET /api/v1/ingest/overview", s.handleIngestOverview)
 	admin("POST /api/v1/sources", s.handleCreateSource)
@@ -299,6 +306,17 @@ func (s *Server) Handler() http.Handler {
 	admin("PUT /api/v1/intel/cve/settings", s.handleSaveCVESettings)
 	admin("POST /api/v1/intel/cve/refresh", s.handleRefreshCVEs)
 	admin("POST /api/v1/intel/cve/{id}/lookup/{source}", s.handleLookupCVE)
+	admin("GET /api/v1/intel/blocklists", s.handleListBlockLists)
+	admin("POST /api/v1/intel/blocklists", s.handleCreateBlockList)
+	admin("PATCH /api/v1/intel/blocklists/{id}", s.handleUpdateBlockList)
+	admin("DELETE /api/v1/intel/blocklists/{id}", s.handleDeleteBlockList)
+	admin("POST /api/v1/intel/blocklists/{id}/token", s.handleBlockToken)
+	admin("GET /api/v1/intel/blocklists/{id}/entries", s.handleListBlockEntries)
+	admin("POST /api/v1/intel/blocklists/{id}/entries", s.handleAddBlockEntries)
+	admin("DELETE /api/v1/intel/blocklists/{id}/entries", s.handleRemoveBlockEntry)
+	admin("POST /api/v1/intel/blocklists/{id}/unblock", s.handleUnblock)
+	admin("POST /api/v1/intel/blocklists/{id}/forget", s.handleForget)
+	admin("POST /api/v1/intel/blocklists/{id}/pin", s.handlePin)
 	admin("GET /api/v1/intel/friendly", s.handleListFriendly)
 	admin("POST /api/v1/intel/friendly", s.handleCreateFriendly)
 	admin("PATCH /api/v1/intel/friendly/{id}", s.handleUpdateFriendly)
@@ -343,6 +361,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/auth/providers", s.handleProviders)
 	// The System page's reachability check fetches this through the domain (tlsapi.go).
 	mux.HandleFunc("GET /.well-known/siemlite-check/{nonce}", s.handleCheckEcho)
+	// A block list's feed, for firewalls: the secret token in the path is the only credential (blocklist.go).
+	mux.HandleFunc("GET /api/v1/blocklist/{file}", s.handleBlockFeed)
 	mux.HandleFunc("GET /api/v1/auth/entra/start", s.handleEntraStart)
 	mux.HandleFunc("GET /api/v1/auth/entra/callback", s.handleEntraCallback)
 	mux.HandleFunc("GET /api/v1/me", s.handleMe)
@@ -943,6 +963,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "not signed in")
 		return
 	}
+	s.noteClient(r, p)
 	writeJSON(w, http.StatusOK, s.session(p.Name, p.Role, p.Limited, p.Sources, p.AuthProvider, p.DisplayName))
 }
 

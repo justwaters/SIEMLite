@@ -556,6 +556,11 @@ func condSQL(c Cond) (string, []any) {
 	case CondCVE:
 		return "CASE WHEN json_valid(e.enrichment) THEN EXISTS (SELECT 1 FROM json_each(e.enrichment, '$.exploits') " +
 			"WHERE json_extract(value, '$.cve') " + in + ") ELSE 0 END", vals
+	case CondBlocked:
+		return blockedSQL(c)
+	case CondNotBlocked:
+		cond, args := blockedSQL(c)
+		return "NOT " + cond, args
 	}
 	// An extra field: its value, or an item of it when it is a list (parsers keep lists as JSON text).
 	// The name goes in as a bound JSON path, never into the SQL text; names with anything

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -39,7 +40,7 @@ func TestAlertActionsBackfillAndHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, stmt := range append(downgrades[25], `PRAGMA user_version = 25`) {
+	for _, stmt := range append(append(slices.Clone(downgrades[28]), downgrades[25]...), `PRAGMA user_version = 25`) {
 		if _, err := raw.ExecContext(ctx, stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
 		}

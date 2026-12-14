@@ -35,6 +35,7 @@ import (
 	"siemlite/pkg/audit"
 	"siemlite/pkg/auth"
 	"siemlite/pkg/backup"
+	"siemlite/pkg/blocklist"
 	"siemlite/pkg/certs"
 	"siemlite/pkg/chatnotify"
 	"siemlite/pkg/cve"
@@ -346,6 +347,14 @@ func run() error {
 				len(fixed), fixed[0].Rule, closed),
 			Fields: map[string]string{"alerts": strconv.Itoa(len(fixed)), "closed": strconv.Itoa(closed)}})
 	}
+	// Block lists (Intel, Block lists): alerts strike addresses on them; firewalls poll them.
+	blockSvc := blocklist.New(repo, blocklist.NewPeers(), auditLog, slog.Default())
+	alertEngine.SetBlocker(blockSvc.StrikeAlert)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		blockSvc.Run(bgCtx)
+	}()
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -369,7 +378,11 @@ func run() error {
 		teamsSvc.Notify(ctx, a)
 	}
 	alertEngine.SetNotifier(func(ctx context.Context, o alerts.Opened) {
-		a := chatnotify.Alert{Title: o.Rule.Name, Description: o.Rule.Description, Severity: o.Rule.Severity, GroupBy: o.Rule.GroupBy, GroupValue: repo.GroupDisplay(ctx, o.Rule.GroupBy, o.Group), Count: o.Count, Note: o.Detail, At: time.Now()}
+		note := o.Detail
+		if o.Block != "" {
+			note = strings.TrimSpace(note + " " + o.Block + ".")
+		}
+		a := chatnotify.Alert{Title: o.Rule.Name, Description: o.Rule.Description, Severity: o.Rule.Severity, GroupBy: o.Rule.GroupBy, GroupValue: repo.GroupDisplay(ctx, o.Rule.GroupBy, o.Group), Count: o.Count, Note: note, At: time.Now()}
 		go func() { // chat can be slow; the alert engine must not wait for it
 			cctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
@@ -466,6 +479,9 @@ func run() error {
 			},
 			Submit: func(ctx context.Context, ev *ocsf.Event, fields map[string]string) error {
 				authn.TouchSource(ctx, syslogID)
+				if a, err := netip.ParseAddr(ev.Device.IP); err == nil { // a sender's address is never blocked
+					blockSvc.Peers().NoteSource(a)
+				}
 				return worker.SubmitWith(ctx, ev, ingest.SubmitOptions{SourceID: syslogID, Fields: fields})
 			},
 		}
@@ -538,7 +554,7 @@ func run() error {
 	}
 	srv := api.NewServer(*addr, api.Deps{
 		DB: db, Repo: repo, Ingest: worker, Search: engine, GeoIP: geoSvc, Enricher: enrichers, Retention: cleaner,
-		Auth: authn, Intel: intelSvc, CVE: cveSvc, Syslog: syslogSrv, Router: router, AI: aiSvc, AIAlerts: aiAlertsSvc, Reports: reportSvc, Slack: slackSvc, Teams: teamsSvc, Notify: notifyChat,
+		Auth: authn, Intel: intelSvc, CVE: cveSvc, Blocklist: blockSvc, Syslog: syslogSrv, Router: router, AI: aiSvc, AIAlerts: aiAlertsSvc, Reports: reportSvc, Slack: slackSvc, Teams: teamsSvc, Notify: notifyChat,
 		Backups: backups, Started: started, Version: version(), Updates: updates, AutoUpdate: autoUpdate, Email: emailSvc, Agents: agentSvc, Integrations: integrations.New(emailSvc, slackSvc, teamsSvc, entraSvc, agentSvc), Entra: entraSvc, Proxies: proxies, LocalAddr: *localAddr, Certs: certMgr, Audit: auditLog, Alerts: alertEngine,
 		SecAudit: secaudit.New(repo, hostname()), SecConfig: secaudit.Config{
 			DBPath: *dbPath, SecretKeyPath: secret.KeyPath(*dbPath), TLSKeyPath: *keyFile, ACMEDir: filepath.Join(filepath.Dir(*dbPath), "acme"),

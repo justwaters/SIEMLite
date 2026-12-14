@@ -54,7 +54,13 @@ type Engine struct {
 	started time.Time
 	// onOpen is told about every alert that opens (see SetNotifier).
 	onOpen func(context.Context, Opened)
+	// block strikes the address of an alert whose rule names a block list (see SetBlocker).
+	block Blocker
 }
+
+// Blocker strikes ip on the rule's block list for the alert that just opened and says what that
+// did, for people to read (blocked until when, or why not). It also keeps that with the alert.
+type Blocker func(ctx context.Context, ru storage.Rule, ip string) string
 
 // Opened is an alert that has just opened, for whoever wants to announce it.
 type Opened struct {
@@ -64,6 +70,17 @@ type Opened struct {
 	// Detail says what happened when the rule has more to tell than a count (the two places of
 	// an improbable travel alert); empty otherwise.
 	Detail string
+	// Block says what striking the address on the rule's block list did; empty when the rule
+	// has no block list.
+	Block string
+}
+
+// SetBlocker makes fn strike the address of every alert that opens for a rule grouped by an
+// address with a block list. It runs on the engine's goroutine before the notifier.
+func (e *Engine) SetBlocker(fn Blocker) {
+	e.mu.Lock()
+	e.block = fn
+	e.mu.Unlock()
 }
 
 // SetNotifier makes fn run for every alert that opens, after it is stored. It runs on the
@@ -75,6 +92,9 @@ func (e *Engine) SetNotifier(fn func(context.Context, Opened)) {
 }
 
 func (e *Engine) opened(ctx context.Context, o Opened) {
+	if e.block != nil && o.Rule.BlockListID != nil && o.Group != "" && (o.Rule.GroupBy == "src_ip" || o.Rule.GroupBy == "dst_ip") {
+		o.Block = e.block(ctx, o.Rule, o.Group)
+	}
 	if e.onOpen != nil {
 		e.onOpen(ctx, o)
 	}

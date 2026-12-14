@@ -8,7 +8,7 @@ import (
 )
 
 // schemaVersion is stored in PRAGMA user_version.
-const schemaVersion = 28
+const schemaVersion = 29
 
 // schemaStatements is the idempotent DDL applied on startup.
 //
@@ -521,6 +521,54 @@ var upgrades = map[int][]string{
 			fetched_at INTEGER NOT NULL,
 			PRIMARY KEY (cve_id, source)
 		)`,
+	},
+	// Block lists: addresses a firewall polls to block. A dynamic list is filled by alerts (three
+	// strikes: each strike raises the address's level and blocks it for longer) and by hand; a manual
+	// list holds addresses and ranges an admin added. Only a hash of each list's feed token is kept.
+	// An alert rule can name the dynamic list its alerts strike; an alert keeps what that did.
+	28: {
+		`CREATE TABLE IF NOT EXISTS block_lists (
+			id            INTEGER PRIMARY KEY AUTOINCREMENT,
+			name          TEXT NOT NULL UNIQUE COLLATE NOCASE,
+			kind          TEXT NOT NULL CHECK (kind IN ('dynamic', 'manual')),
+			token_hash    TEXT NOT NULL UNIQUE,
+			min_severity  INTEGER NOT NULL DEFAULT 4,
+			ladder        TEXT NOT NULL DEFAULT '3600,86400,604800,2592000,31536000',
+			max_entries   INTEGER NOT NULL DEFAULT 50000,
+			last_fetch_at INTEGER NOT NULL DEFAULT 0,
+			last_fetch_ip TEXT NOT NULL DEFAULT '',
+			created_at    INTEGER NOT NULL,
+			updated_at    INTEGER NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS block_entries (
+			id            INTEGER PRIMARY KEY AUTOINCREMENT,
+			list_id       INTEGER NOT NULL REFERENCES block_lists(id) ON DELETE CASCADE,
+			value         TEXT NOT NULL,
+			level         INTEGER NOT NULL DEFAULT 0,
+			blocked_until INTEGER NOT NULL DEFAULT 0,
+			end_noted     INTEGER NOT NULL DEFAULT 0,
+			note          TEXT NOT NULL DEFAULT '',
+			added_by      TEXT NOT NULL DEFAULT '',
+			added_at      INTEGER NOT NULL,
+			updated_at    INTEGER NOT NULL,
+			UNIQUE (list_id, value)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_block_entries_until ON block_entries(list_id, blocked_until)`,
+		`CREATE INDEX IF NOT EXISTS idx_block_entries_value ON block_entries(value)`,
+		`CREATE TABLE IF NOT EXISTS block_strikes (
+			id        INTEGER PRIMARY KEY AUTOINCREMENT,
+			entry_id  INTEGER NOT NULL REFERENCES block_entries(id) ON DELETE CASCADE,
+			at        INTEGER NOT NULL,
+			alert_id  INTEGER,
+			rule_name TEXT NOT NULL DEFAULT '',
+			level     INTEGER NOT NULL,
+			by        TEXT NOT NULL DEFAULT '',
+			note      TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_block_strikes_entry ON block_strikes(entry_id, id)`,
+		// No REFERENCES: a column with one can't be dropped again, and deleting a list clears it (DeleteBlockList).
+		`ALTER TABLE alert_rules ADD COLUMN block_list_id INTEGER`,
+		`ALTER TABLE alerts ADD COLUMN block_outcome TEXT NOT NULL DEFAULT ''`,
 	},
 }
 

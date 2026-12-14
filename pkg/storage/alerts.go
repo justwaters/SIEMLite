@@ -106,17 +106,20 @@ func (r Rule) IsVolume() bool { return r.Kind == RuleVolumeOver || r.Kind == Rul
 
 // Rule is an alert rule; see the kinds above.
 type Rule struct {
-	ID            int64  `json:"id"`
-	Name          string `json:"name"`
-	Description   string `json:"description"`
-	Kind          string `json:"kind"` // match, volume_over or volume_under
-	Enabled       bool   `json:"enabled"`
-	Severity      int    `json:"severity"` // the alert's severity
-	Query         string `json:"query"`    // FTS5 expression; empty matches everything
-	MinSeverity   *int   `json:"min_severity,omitempty"`
-	ThreatOnly    bool   `json:"threat_only"`
-	SourceID      *int64 `json:"source_id,omitempty"`
-	GroupBy       string `json:"group_by"` // "", src_ip, dst_ip, user, host or source
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Kind        string `json:"kind"` // match, volume_over or volume_under
+	Enabled     bool   `json:"enabled"`
+	Severity    int    `json:"severity"` // the alert's severity
+	Query       string `json:"query"`    // FTS5 expression; empty matches everything
+	MinSeverity *int   `json:"min_severity,omitempty"`
+	ThreatOnly  bool   `json:"threat_only"`
+	SourceID    *int64 `json:"source_id,omitempty"`
+	GroupBy     string `json:"group_by"` // "", src_ip, dst_ip, user, host or source
+	// BlockListID is the dynamic block list whose address (the src_ip or dst_ip the rule groups by)
+	// each alert of the rule strikes; nil for none.
+	BlockListID   *int64 `json:"block_list_id,omitempty"`
 	Threshold     int    `json:"threshold"`
 	WindowMinutes int    `json:"window_minutes"`
 	Builtin       bool   `json:"builtin"`
@@ -159,17 +162,23 @@ type Alert struct {
 	Note string `json:"note,omitempty"`
 	// CloseNote is why a closed alert was closed (by whom: UpdatedBy). Empty unless the alert is closed.
 	CloseNote string `json:"close_note,omitempty"`
+	// BlockOutcome says what striking the alert's address on its rule's block list did (blocked, or
+	// why not); empty when the rule has no block list.
+	BlockOutcome string `json:"block_outcome,omitempty"`
 }
 
 const ruleCols = `id, name, description, enabled, severity, query, min_severity, threat_only, source_id, group_by,
-	threshold, window_minutes, builtin, created_at, updated_at, kind`
+	threshold, window_minutes, builtin, created_at, updated_at, kind, block_list_id`
 
 func scanRule(row interface{ Scan(...any) error }) (*Rule, error) {
 	var r Rule
-	var minSev, src sql.NullInt64
+	var minSev, src, block sql.NullInt64
 	if err := row.Scan(&r.ID, &r.Name, &r.Description, &r.Enabled, &r.Severity, &r.Query, &minSev, &r.ThreatOnly, &src,
-		&r.GroupBy, &r.Threshold, &r.WindowMinutes, &r.Builtin, &r.CreatedAt, &r.UpdatedAt, &r.Kind); err != nil {
+		&r.GroupBy, &r.Threshold, &r.WindowMinutes, &r.Builtin, &r.CreatedAt, &r.UpdatedAt, &r.Kind, &block); err != nil {
 		return nil, err
+	}
+	if block.Valid {
+		r.BlockListID = &block.Int64
 	}
 	if kind, rest, ok := decodeRepeat(r.Query); ok && r.Kind == RuleMatch {
 		r.Kind, r.Query = kind, rest
@@ -224,22 +233,25 @@ func (r *Repository) SaveRule(ctx context.Context, ru Rule, nowMs int64) (int64,
 	if ru.IsVolume() { // a volume rule counts all of one source's events: no search or grouping, whoever calls
 		ru.Query, ru.MinSeverity, ru.ThreatOnly, ru.GroupBy = "", nil, false, ""
 	}
+	if (ru.GroupBy != "src_ip" && ru.GroupBy != "dst_ip") || ru.IsRepeat() || ru.IsVolume() { // only an address can be blocked
+		ru.BlockListID = nil
+	}
 	if ru.IsRepeat() { // a repeat rule is always about one user; see repeatMark for how it is stored
 		ru.GroupBy = "user"
 		ru.Query, ru.Kind = encodeRepeat(ru.Kind, ru.Query), RuleMatch
 	}
 	if ru.ID == 0 {
 		res, err = r.db.Write.ExecContext(ctx, `INSERT INTO alert_rules (name, description, enabled, severity, query, min_severity,
-			threat_only, source_id, group_by, threshold, window_minutes, builtin, created_at, updated_at, kind)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+			threat_only, source_id, group_by, threshold, window_minutes, builtin, created_at, updated_at, kind, block_list_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
 			ru.Name, ru.Description, ru.Enabled, ru.Severity, ru.Query, ru.MinSeverity, ru.ThreatOnly, ru.SourceID, ru.GroupBy,
-			ru.Threshold, ru.WindowMinutes, nowMs, nowMs, ru.Kind)
+			ru.Threshold, ru.WindowMinutes, nowMs, nowMs, ru.Kind, ru.BlockListID)
 	} else {
 		res, err = r.db.Write.ExecContext(ctx, `UPDATE alert_rules SET name = ?, description = ?, enabled = ?, severity = ?,
 			query = ?, min_severity = ?, threat_only = ?, source_id = ?, group_by = ?, threshold = ?, window_minutes = ?,
-			kind = ?, updated_at = ? WHERE id = ?`,
+			kind = ?, block_list_id = ?, updated_at = ? WHERE id = ?`,
 			ru.Name, ru.Description, ru.Enabled, ru.Severity, ru.Query, ru.MinSeverity, ru.ThreatOnly, ru.SourceID, ru.GroupBy,
-			ru.Threshold, ru.WindowMinutes, ru.Kind, nowMs, ru.ID)
+			ru.Threshold, ru.WindowMinutes, ru.Kind, ru.BlockListID, nowMs, ru.ID)
 	}
 	if uniqueErr(err) {
 		return 0, ErrRuleExists
@@ -924,7 +936,7 @@ func (r *Repository) ActiveAlertGroups(ctx context.Context, ruleID int64) (map[s
 // first, and the number in each status.
 func (r *Repository) ListAlerts(ctx context.Context, status string, limit int) ([]Alert, map[string]int64, error) {
 	q := `SELECT id, rule_id, rule_name, severity, group_by, group_value, status, count, first_seen, last_seen,
-		created_at, updated_at, updated_by, note, close_note FROM alerts`
+		created_at, updated_at, updated_by, note, close_note, block_outcome FROM alerts`
 	var args []any
 	if status != "" {
 		q += ` WHERE status = ?`
@@ -942,7 +954,7 @@ func (r *Repository) ListAlerts(ctx context.Context, status string, limit int) (
 		var a Alert
 		var rid sql.NullInt64
 		if err := rows.Scan(&a.ID, &rid, &a.RuleName, &a.Severity, &a.GroupBy, &a.GroupValue, &a.Status, &a.Count,
-			&a.FirstSeen, &a.LastSeen, &a.CreatedAt, &a.UpdatedAt, &a.UpdatedBy, &a.Note, &a.CloseNote); err != nil {
+			&a.FirstSeen, &a.LastSeen, &a.CreatedAt, &a.UpdatedAt, &a.UpdatedBy, &a.Note, &a.CloseNote, &a.BlockOutcome); err != nil {
 			return nil, nil, err
 		}
 		if rid.Valid {
@@ -1012,8 +1024,8 @@ func (r *Repository) SetAlertStatus(ctx context.Context, id int64, status, by, n
 	var a Alert
 	var rid sql.NullInt64
 	err = r.db.Write.QueryRowContext(ctx, `SELECT id, rule_id, rule_name, severity, group_by, group_value, status, count, first_seen,
-		last_seen, created_at, updated_at, updated_by, note, close_note FROM alerts WHERE id = ?`, id).Scan(&a.ID, &rid, &a.RuleName,
-		&a.Severity, &a.GroupBy, &a.GroupValue, &a.Status, &a.Count, &a.FirstSeen, &a.LastSeen, &a.CreatedAt, &a.UpdatedAt, &a.UpdatedBy, &a.Note, &a.CloseNote)
+		last_seen, created_at, updated_at, updated_by, note, close_note, block_outcome FROM alerts WHERE id = ?`, id).Scan(&a.ID, &rid, &a.RuleName,
+		&a.Severity, &a.GroupBy, &a.GroupValue, &a.Status, &a.Count, &a.FirstSeen, &a.LastSeen, &a.CreatedAt, &a.UpdatedAt, &a.UpdatedBy, &a.Note, &a.CloseNote, &a.BlockOutcome)
 	if rid.Valid {
 		a.RuleID = &rid.Int64
 	}
@@ -1039,8 +1051,8 @@ func (r *Repository) GetAlert(ctx context.Context, id int64) (*Alert, []AlertAct
 	var a Alert
 	var rid sql.NullInt64
 	err := r.db.Read.QueryRowContext(ctx, `SELECT id, rule_id, rule_name, severity, group_by, group_value, status, count, first_seen,
-		last_seen, created_at, updated_at, updated_by, note, close_note FROM alerts WHERE id = ?`, id).Scan(&a.ID, &rid, &a.RuleName,
-		&a.Severity, &a.GroupBy, &a.GroupValue, &a.Status, &a.Count, &a.FirstSeen, &a.LastSeen, &a.CreatedAt, &a.UpdatedAt, &a.UpdatedBy, &a.Note, &a.CloseNote)
+		last_seen, created_at, updated_at, updated_by, note, close_note, block_outcome FROM alerts WHERE id = ?`, id).Scan(&a.ID, &rid, &a.RuleName,
+		&a.Severity, &a.GroupBy, &a.GroupValue, &a.Status, &a.Count, &a.FirstSeen, &a.LastSeen, &a.CreatedAt, &a.UpdatedAt, &a.UpdatedBy, &a.Note, &a.CloseNote, &a.BlockOutcome)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, ErrAlertNotFound
 	} else if err != nil {
@@ -1117,9 +1129,9 @@ func (r *Repository) RaiseManualAlert(ctx context.Context, a Alert, nowMs int64)
 	var out Alert
 	var rid sql.NullInt64
 	if err := tx.QueryRowContext(ctx, `SELECT id, rule_id, rule_name, severity, group_by, group_value, status, count, first_seen,
-		last_seen, created_at, updated_at, updated_by, note, close_note FROM alerts WHERE id = ?`, id).Scan(&out.ID, &rid, &out.RuleName,
+		last_seen, created_at, updated_at, updated_by, note, close_note, block_outcome FROM alerts WHERE id = ?`, id).Scan(&out.ID, &rid, &out.RuleName,
 		&out.Severity, &out.GroupBy, &out.GroupValue, &out.Status, &out.Count, &out.FirstSeen, &out.LastSeen, &out.CreatedAt,
-		&out.UpdatedAt, &out.UpdatedBy, &out.Note, &out.CloseNote); err != nil {
+		&out.UpdatedAt, &out.UpdatedBy, &out.Note, &out.CloseNote, &out.BlockOutcome); err != nil {
 		return nil, false, err
 	}
 	return &out, created, tx.Commit()
@@ -1129,7 +1141,7 @@ func (r *Repository) RaiseManualAlert(ctx context.Context, a Alert, nowMs int64)
 // largest) first, at most limit of them, and how many there were in all, by severity and by status.
 func (r *Repository) AlertsInRange(ctx context.Context, fromMs, toMs int64, limit int) (list []Alert, total int64, bySeverity map[int]int64, byStatus map[string]int64, err error) {
 	rows, err := r.db.Read.QueryContext(ctx, `SELECT id, rule_id, rule_name, severity, group_by, group_value, status, count, first_seen,
-		last_seen, created_at, updated_at, updated_by, note, close_note FROM alerts WHERE created_at >= ? AND created_at < ?
+		last_seen, created_at, updated_at, updated_by, note, close_note, block_outcome FROM alerts WHERE created_at >= ? AND created_at < ?
 		ORDER BY severity DESC, count DESC, id DESC LIMIT ?`, fromMs, toMs, limit)
 	if err != nil {
 		return nil, 0, nil, nil, fmt.Errorf("alerts in range: %w", err)
@@ -1140,7 +1152,7 @@ func (r *Repository) AlertsInRange(ctx context.Context, fromMs, toMs int64, limi
 		var a Alert
 		var rid sql.NullInt64
 		if err := rows.Scan(&a.ID, &rid, &a.RuleName, &a.Severity, &a.GroupBy, &a.GroupValue, &a.Status, &a.Count,
-			&a.FirstSeen, &a.LastSeen, &a.CreatedAt, &a.UpdatedAt, &a.UpdatedBy, &a.Note, &a.CloseNote); err != nil {
+			&a.FirstSeen, &a.LastSeen, &a.CreatedAt, &a.UpdatedAt, &a.UpdatedBy, &a.Note, &a.CloseNote, &a.BlockOutcome); err != nil {
 			return nil, 0, nil, nil, err
 		}
 		if rid.Valid {

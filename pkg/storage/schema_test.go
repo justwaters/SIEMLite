@@ -151,7 +151,7 @@ func TestUpgradeToV7(t *testing.T) {
 		`ALTER TABLE users DROP COLUMN disabled`,
 		`ALTER TABLE users DROP COLUMN display_name`,
 		`ALTER TABLE alert_rules DROP COLUMN kind`,
-		`ALTER TABLE alerts DROP COLUMN close_note`, `ALTER TABLE alerts DROP COLUMN closed_seq`, `ALTER TABLE alerts DROP COLUMN note`,
+		`ALTER TABLE alerts DROP COLUMN block_outcome`, `ALTER TABLE alert_rules DROP COLUMN block_list_id`, `ALTER TABLE alerts DROP COLUMN close_note`, `ALTER TABLE alerts DROP COLUMN closed_seq`, `ALTER TABLE alerts DROP COLUMN note`,
 		`PRAGMA user_version = 6`,
 	} {
 		if _, err := db.Write.Exec(stmt); err != nil {
@@ -245,7 +245,7 @@ func TestUpgradeToV14(t *testing.T) {
 	}
 	repo := NewRepository(db)
 	id, _ := repo.CreateExternalUser(ctx, "entra", "oid-1", "john.doe@example.com", "admin", 1)
-	for _, stmt := range []string{`ALTER TABLE users DROP COLUMN display_name`, `ALTER TABLE alert_rules DROP COLUMN kind`, `ALTER TABLE alerts DROP COLUMN close_note`, `ALTER TABLE alerts DROP COLUMN closed_seq`, `ALTER TABLE alerts DROP COLUMN note`, `PRAGMA user_version = 13`} {
+	for _, stmt := range []string{`ALTER TABLE users DROP COLUMN display_name`, `ALTER TABLE alert_rules DROP COLUMN kind`, `ALTER TABLE alerts DROP COLUMN block_outcome`, `ALTER TABLE alert_rules DROP COLUMN block_list_id`, `ALTER TABLE alerts DROP COLUMN close_note`, `ALTER TABLE alerts DROP COLUMN closed_seq`, `ALTER TABLE alerts DROP COLUMN note`, `PRAGMA user_version = 13`} {
 		if _, err := db.Write.Exec(stmt); err != nil {
 			t.Fatal(stmt, err)
 		}
@@ -279,7 +279,7 @@ func TestUpgradeToV25AddsCloseNote(t *testing.T) {
 	for _, stmt := range []string{
 		`INSERT INTO alerts (rule_name, severity, group_by, group_value, status, count, first_seen, last_seen, created_at, updated_at, updated_by)
 			VALUES ('old', 3, '', '', 'closed', 1, 1, 1, 1, 1, 'jd')`,
-		`ALTER TABLE alerts DROP COLUMN close_note`,
+		`ALTER TABLE alerts DROP COLUMN block_outcome`, `ALTER TABLE alert_rules DROP COLUMN block_list_id`, `ALTER TABLE alerts DROP COLUMN close_note`,
 		`PRAGMA user_version = 24`,
 	} {
 		if _, err := db.Write.Exec(stmt); err != nil {

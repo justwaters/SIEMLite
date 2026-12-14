@@ -312,6 +312,7 @@ means all of them apply, and quotes hold a value with spaces:
 | `category=3` · `country=NL,DE` · `asn=AS15169` | the category, a country on either address, or an autonomous system on either address |
 | `threat=true` | it matched a threat intel list |
 | `cve=true` · `cve=CVE-2021-44228` | it shows an attempt on a [known exploited vulnerability](#known-exploited-vulnerabilities), any or one of those |
+| `blocked=true` · `blocked=false` | its source or destination address is blocked right now on a [block list](#block-lists) (a manual list's ranges included); `false`: neither is |
 | `action=login` | a field the parser picked out, named `action`, has that value (or, for a list, has it among its items) |
 
 So `failed src_ip=192.168.48.20,192.168.48.21 severity=high` finds the failed events from either address that are rated
@@ -352,7 +353,7 @@ structured data) is not kept: if you need it, give that source a custom parser.
 | `GET /api/v1/ip-report?ip=1.2.3.4&amount=24&unit=hours` | any signed-in user | What the logs hold for one address over the last `amount` `minutes`, `hours` or `days` (up to 90 days): events per time bucket, per source and per severity, from the sources the caller may see. |
 | `GET /api/v1/suggest?field=user&prefix=al` | any signed-in user | Up to five values of a search field (`source`, `ip`, `src_ip`, `dst_ip`, `user`, `host`, `program`, `country`) that start with the prefix, from the sources the caller may see. |
 | `PATCH /api/v1/alerts/{id}` | same | Acknowledge, close or reopen: `{"status": "acknowledged"}`. Closing needs a note: `{"status": "closed", "note": "Test traffic from the pen test."}` (3 to 1000 characters, no control characters apart from newlines); without one the answer is `400` "Say why you're closing this alert." The closed alert's JSON has `close_note` (and `updated_by` says who closed it); the note is also in the `alert.closed` audit entry. Acknowledging may carry a note too (3 to 1000 characters, or none); reopening needs none. Reopening or acknowledging clears `close_note` from the alert, but every action stays in the alert's `actions` and in the audit log. |
-| `GET /api/v1/rules`, `POST /api/v1/rules`, `PUT`/`DELETE /api/v1/rules/{id}` | any signed-in user (list), admin | Alert rules: `{"name", "description", "enabled", "severity", "query", "min_severity", "threat_only", "source_id", "group_by", "threshold", "window_minutes", "kind"}`. `kind` is `match` (the default), or `volume_over` / `volume_under` to alert when the source in `source_id` (required) sends more than / fewer than `threshold` events in `window_minutes`; those ignore `query`, `min_severity`, `threat_only` and `group_by`. |
+| `GET /api/v1/rules`, `POST /api/v1/rules`, `PUT`/`DELETE /api/v1/rules/{id}` | any signed-in user (list), admin | Alert rules: `{"name", "description", "enabled", "severity", "query", "min_severity", "threat_only", "source_id", "group_by", "threshold", "window_minutes", "kind", "block_list_id"}`. `block_list_id` (a dynamic [block list](#block-lists)) is only for `match` rules grouped by `src_ip` or `dst_ip`: each alert the rule opens strikes the address there. `kind` is `match` (the default), or `volume_over` / `volume_under` to alert when the source in `source_id` (required) sends more than / fewer than `threshold` events in `window_minutes`; those ignore `query`, `min_severity`, `threat_only` and `group_by`. |
 | `GET /api/v1/system` | admin | Database size and version, uptime, backups folder and free space. |
 | `GET`/`PUT /api/v1/system/tls`, `POST /api/v1/system/tls/check` | admin | The HTTPS certificate: `{"mode": "self-signed"/"letsencrypt", "domain"}`; the reply describes the certificates, whether one is being obtained, the last error and what the domain resolves to. The check (`{"domain"}`) says whether that name on port 443 reaches this SIEMLite. |
 | `GET /.well-known/siemlite-check/{token}` | public | Answers the check above with its one-time token. |
@@ -365,6 +366,12 @@ structured data) is not kept: if you need it, give that source a custom parser.
 | `GET`/`DELETE /api/v1/backups/{name}`, `POST /api/v1/backups/{name}/restore` | admin | Download or delete a backup; restore it (SIEMLite restarts). |
 | `GET /api/v1/intel/cve`, `PUT .../intel/cve/settings`, `POST .../intel/cve/refresh`, `POST .../intel/cve/{id}/lookup/{nvd,osv}` | admin | The [CVE List](#known-exploited-vulnerabilities): `?q=` (words in the id, vendor, product or name), `?seen=1` (only CVEs attempted here), `limit` (up to 500), `offset`; answers `{"state", "seen", "items", "total"}`, highest EPSS first, each item with its attempts and any fetched `lookups`. Switching the daily download on or off (`{"enabled": true}`), a download now (`202`), and fetching a CVE's NVD or OSV record (kept, and returned as `{"data", "fetched_at"}`; NVD allows about 5 lookups every 30 seconds). |
 | `GET`/`PUT /api/v1/intel/feeds`, `POST .../intel/feeds/refresh` | admin | The [threat feeds](#threat-intel) on offer with their state, choosing them (`{"feeds": ["feodo", "ipsum3"]}`), and a download now (`202`). |
+| `GET`/`POST /api/v1/intel/blocklists`, `PATCH`/`DELETE .../blocklists/{id}` | admin | The [block lists](#block-lists): list them (`{"lists", "defaults"}`, each with `active` and `total` entries, `last_fetch_at` and `last_fetch_ip`), create one (`{"name", "kind": "dynamic"/"manual", "min_severity", "ladder", "max_entries"}`; `ladder` is five durations in seconds, levels 1 to 5, none shorter than the one before; answers `201` with `{"list", "url_path"}`, the only time the feed URL is given), change its name, minimum severity, ladder or cap (only the fields sent; a manual list has no minimum severity or ladder), and delete it (rules that named it lose it). |
+| `POST /api/v1/intel/blocklists/{id}/token` | admin | A new feed URL for the list, returned once as `{"url_path"}`; the old URL stops working at once. |
+| `GET`/`POST`/`DELETE /api/v1/intel/blocklists/{id}/entries` | admin | A page of the list's entries (`?q=` part of an address or note, `?active=1` only those blocked now, `limit` up to 500, `offset`; each with its `level`, `blocked_until`, `active`, `resets_at` and up to 20 `strikes`). `POST` on a dynamic list strikes one address by hand (`{"ip", "note"}`; `409` with the reason when it isn't blocked); on a manual list it adds addresses and ranges as text (`{"values": "203.0.113.7, 198.51.100.0/24", "note"}`, all or nothing: `400` naming what can't be blocked). `DELETE ?value=` removes one from a manual list. |
+| `POST /api/v1/intel/blocklists/{id}/unblock`, `.../forget`, `.../pin` | admin | On a dynamic list: end an address's block now, keeping its level (`{"ip"}`); delete it with its level (`{"ip"}`); move it to a manual list (`{"ip", "to": <manual list id>}`). |
+| `GET /api/v1/blocklist-status?ip=203.0.113.7` | any signed-in user | Where an address stands on each block list: `{"ip", "lists": [{"list_id", "list_name", "kind", "value", "level", "active", "blocked_until", "resets_at", "strikes"}]}` (a manual list's range that holds it included). |
+| `GET /api/v1/blocklist/<token>.txt` | the token in the URL | A block list for a firewall to poll: `text/plain`, one address (or, on a manual list, range) per line, nothing else; a dynamic list serves only the addresses blocked right now. No session is needed or used; an unknown token is a plain `404`. Not audited; the list keeps the last fetch time and address. |
 | `GET`/`POST /api/v1/intel/friendly`, `PATCH`/`DELETE .../friendly/{id}`, `POST`/`DELETE .../friendly/{id}/entries` | admin | The friendly address lists: list them with their entries, create (`{"name", "description"}`), rename, delete, add addresses and ranges as text (`{"values": "203.0.113.7, 198.51.100.0/24", "note"}`; anything unreadable refuses the whole request) and remove one (`?value=`). |
 | `GET /api/v1/agents` | admin | The [Agents](#agents) page: workers (with readiness, the tasks they do and this month's use), tasks (worker, on or off, state such as `ready` or `paused` with the reason), masking, budgets with what is used this period, prices, how many values have stand-ins, the services' settings (Ollama, hardware, catalog, which keys are saved) and Alert suggestions' schedule and last look. |
 | `POST /api/v1/agents/workers`, `PUT`/`DELETE .../workers/{id}`, `POST .../workers/test` | admin | Add, change or remove a worker (`{"name", "provider": "local"/"openrouter"/"anthropic"/"google"/"openai"/"nvidia", "model", "thinking": "off"/"low"/"medium"/"high", "scramble"}`); a first worker takes every task that has none, and a removed one leaves its tasks without one. Test a worker's settings without saving (`{"provider", "model", "api_key"}`, the key optional). |
@@ -586,6 +593,59 @@ CVE's EPSS score, whether it is known to be used in ransomware, and CISA's advic
 record (affected open-source packages and the versions that fix them, other ids). What is fetched is kept on the card
 for everyone. Only the CVE id is sent. NVD allows about 5 lookups every 30 seconds without an API key.
 
+## Block lists
+
+The **Block lists** tab on the Intel page (admins) keeps lists of addresses for your firewall to block. Each list has a
+secret URL that serves its addresses as plain text, one per line, and nothing else: point any firewall's external or dynamic
+block list feature at it, the kind that polls a URL of plain-text IPs (Palo Alto external dynamic lists, FortiGate
+threat feeds, pfSense or OPNsense URL table aliases, a MikroTik script that fetches the list). The URL works without
+signing in, so treat it as a password: it is shown once, when the list is made, and **New URL** replaces it (the old one
+stops working at once). Only a hash of it is stored. The list shows when it was last fetched, and from which address.
+Fetches aren't recorded in the audit log, since firewalls poll every few minutes.
+
+There are two kinds of list:
+
+- **Dynamic (3 strikes)** holds single addresses (IPv4 or IPv6), struck by alert rules and by hand. Each address has a
+  level from 1 to 5 and the time its block ends; the URL serves only the addresses blocked right now, so an ended block
+  drops off at the firewall's next poll.
+- **Manual** holds addresses and ranges (`198.51.100.0/24`) you add, with a note. They stay until an admin removes them.
+
+**Strikes.** An alert rule counted for each source or destination IP can **Add the IP to block list** (a dynamic list), in
+the rule's form. When the rule opens an alert, its address gets a strike, unless the alert's severity is below the list's
+**minimum severity** (High by default). A strike while the address is blocked does nothing (the alert says it was already
+blocked). Otherwise the level goes up by one, to at most 5, and the address is blocked for that level's time on the list's
+**ladder**: 1 hour, 1 day, 1 week, 1 month (30 days) and 1 year (365 days) by default, editable per list (no level shorter
+than the one before). Another strike at level 5 blocks for level 5's time again. Blocking an address by hand on the list
+counts as a strike, with your note.
+
+**Decay.** When a block at level N has ended, a strike within level N+1's time (level 5's, for level 5) escalates from
+there; with none, the level is forgotten and the next strike starts again at 1. With the default ladder: a first alert
+blocks an address for an hour; if it strikes again within a day of that hour ending it is blocked for a day (level 2), and if
+nothing happens for that day, it is forgotten. All of this is worked out from the level and the block's end when the list
+is read; a job every minute records ended blocks in the audit log ("The block on Edge firewall for 203.0.113.7 ended") and
+deletes forgotten entries.
+
+**Never blocked**, whatever strikes them (and refused, with the reason, when added by hand): addresses on any
+[friendly list](#threat-intel) (ranges included); private and reserved addresses (`10/8`, `172.16/12`, `192.168/16`,
+`100.64/10`, loopback, link-local, multicast, `0/8`, `240/4`, `fc00::/7`, `fe80::/10`, `::1` and the like; an IPv4-mapped
+IPv6 address counts as its IPv4 address); SIEMLite's own clients: the addresses of admins who used SIEMLite in the last 12
+hours, and of log sources that sent in the last 24 hours (syslog senders and access-token senders; these are remembered in
+memory, so after a restart they count again from their next request). A manual list refuses a range that holds any of these.
+The documentation ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`) can be blocked.
+
+**The cap.** A list holds at most 50,000 blocked addresses by default (changeable per list). A full dynamic list refuses new
+strikes (the alert says so, the audit log records it, and the list shows a warning) until blocks end or the cap is raised.
+
+Every alert from a rule with a block list says what its strike did, in the alert's popup: "Blocked 203.0.113.7 on Edge
+firewall: level 2, until 2026-12-15 13:00 UTC", or "Not blocked on Edge firewall: a friendly address (on Office)", a private
+or reserved address, a log source, a signed-in admin's address, already blocked until ..., the list is full, or the alert's
+severity is below the list's minimum. On a dynamic list an admin can also **Unblock** an address (the block ends now and the
+level stays, so its next strike still escalates; the decay counts from the unblock), **Forget** it (its level goes), or
+**Pin** it to a manual list (it moves there and stays blocked). An address's menu (right-click, or tap) and its IP Report
+show where it stands on each list, with Unblock and Forget for admins, and `blocked=true` in search finds the events from
+or to addresses blocked now. Creating, changing and deleting lists, adding and removing entries, strikes, unblocking,
+forgetting, pinning and new URLs are all in the audit log.
+
 ## Test logs
 
 `loggen` (in [`cmd/loggen`](cmd/loggen/main.go)) sends random, realistic test logs at a steady rate, for trying SIEMLite
@@ -644,6 +704,9 @@ every 10 seconds.
 | Mass ingestion of late logs | 50 or more events more than 30 days old arriving from one source at once (High; the audit events with `action=ingest.late`; see [Keeping events](#keeping-events)) |
 | Improbable travel | the same user signing in from two places too far apart for the time between them (High; see [Improbable travel](#improbable-travel)) |
 | Exploit attempt on a known exploited vulnerability | any event showing an attempt on a vulnerability in CISA's catalog, per source address (High; `cve=true`; see [Known exploited vulnerabilities](#known-exploited-vulnerabilities)) |
+
+A rule counted for each source or destination IP can also **add the IP to a block list**: each alert it opens strikes the
+address on a dynamic [block list](#block-lists) that a firewall polls.
 
 A rule can instead watch **how much one source sends**: choose "A source sends more than a number of events" or "fewer than a
 number of events" when you make a rule, then the source, the number and the time window ("fewer than 1 event in 15 minutes" is

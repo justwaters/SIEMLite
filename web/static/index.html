@@ -742,6 +742,31 @@
   .fr-add { display: grid; grid-template-columns: minmax(200px, 2fr) minmax(140px, 1fr) auto; gap: 12px; align-items: end; }
   .fr-add textarea { min-height: 64px; resize: vertical; }
   @media (max-width: 720px) { .fr-new, .fr-add { grid-template-columns: 1fr; } }
+  .bl-new { display: grid; grid-template-columns: minmax(160px, 2fr) minmax(160px, 1fr) auto; gap: 12px; align-items: end; margin: 14px 0 4px; }
+  .bl-url { border: 1px solid var(--sev-3); border-radius: 10px; padding: 12px 14px; margin-top: 12px; display: grid; gap: 8px; }
+  .bl-url p { margin: 0; font-size: 13.5px; }
+  .bl-url-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; }
+  .bl-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--ink-2); }
+  .bl-meta .bl-full { color: var(--sev-5); font-weight: 600; }
+  .bl-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .bl-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 14px; border: 1px solid var(--rule); border-radius: 10px; padding: 12px; }
+  .bl-settings .bl-ladder { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, minmax(70px, 1fr)); gap: 8px; }
+  .bl-settings .bl-wide { grid-column: 1 / -1; }
+  .bl-filter { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+  .bl-filter .input { max-width: 240px; }
+  .bl-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .bl-table th, .bl-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  .bl-table th { font-weight: 600; color: var(--ink-2); font-size: 12.5px; }
+  .bl-table td.acts { white-space: nowrap; }
+  .bl-table td.acts .btn { margin: 0 4px 4px 0; }
+  .bl-table details summary { cursor: pointer; color: var(--ink-2); }
+  .bl-table details ul { margin: 4px 0 0; padding-left: 18px; }
+  .bl-on { color: var(--sev-5); font-weight: 600; }
+  .bl-status { display: grid; gap: 8px; }
+  .bl-status-row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 13.5px; }
+  .ctx-menu .ctx-block { padding: 4px 12px; font-size: 12.5px; color: var(--ink-2); max-width: 320px; }
+  .ctx-menu .ctx-block b { color: var(--sev-5); }
+  @media (max-width: 720px) { .bl-new, .bl-url-row { grid-template-columns: 1fr; } .bl-settings .bl-ladder { grid-template-columns: repeat(2, 1fr); } }
   .tf-list { display: grid; gap: 10px; margin: 12px 0; }
   .tf-item { border: 1px solid var(--rule); border-radius: 10px; padding: 10px 14px; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; align-items: start; }
   .tf-item input { margin-top: 4px; }
@@ -1378,6 +1403,7 @@
         <div class="seg intel-tabs" role="tablist" aria-label="Intel">
           <button type="button" role="tab" id="itab-feeds" data-tab="feeds" aria-controls="ipane-feeds">Threat Feeds</button>
           <button type="button" role="tab" id="itab-friendlies" data-tab="friendlies" aria-controls="ipane-friendlies">Friendlies</button>
+          <button type="button" role="tab" id="itab-blocklists" data-tab="blocklists" aria-controls="ipane-blocklists">Block lists</button>
           <button type="button" role="tab" id="itab-cve" data-tab="cve" aria-controls="ipane-cve">CVE List</button>
         </div>
       </div>
@@ -1402,6 +1428,24 @@
         </form>
         <p class="notice" id="fr-msg" role="status" hidden></p>
         <div id="fr-lists" class="fr-lists"></div>
+      </section>
+      <section class="panel" id="ipane-blocklists" role="tabpanel" aria-labelledby="bl-title" hidden>
+        <h2 id="bl-title">Block lists</h2>
+        <p class="hint">Addresses for your firewall to block. Each list has a secret URL that serves its addresses as plain text, one per line, for a firewall&rsquo;s external or dynamic block list to poll. A <b>dynamic</b> list is filled by alert rules (and by hand) with three strikes: every strike blocks the address for longer, and the level is forgotten after a quiet spell. A <b>manual</b> list holds addresses and ranges you add, until you remove them. Friendly, private and reserved addresses, your log sources and signed-in admins are never blocked.</p>
+        <form class="bl-new" id="bl-new">
+          <label class="field-label">List name <input class="input" id="bl-name" maxlength="60" required placeholder="Edge firewall"></label>
+          <label class="field-label">Kind <select class="select" id="bl-kind">
+            <option value="dynamic">Dynamic (3 strikes)</option>
+            <option value="manual">Manual</option>
+          </select></label>
+          <button class="btn btn-primary" type="submit">Create list</button>
+        </form>
+        <p class="notice" id="bl-msg" role="status" hidden></p>
+        <div class="bl-url" id="bl-url" hidden>
+          <p><b id="bl-url-title">The feed URL</b>. Copy it now: it is shown only once. Make a new one if it is lost or leaked; the old one then stops working.</p>
+          <div class="bl-url-row"><input class="input mono" id="bl-url-text" readonly aria-label="Feed URL"><button class="btn" type="button" id="bl-url-copy">Copy</button><button class="btn" type="button" id="bl-url-done">Done</button></div>
+        </div>
+        <div id="bl-lists" class="fr-lists"></div>
       </section>
       <section class="panel" id="ipane-cve" role="tabpanel" aria-labelledby="cve-title" hidden>
         <h2 id="cve-title">Known exploited vulnerabilities</h2>
@@ -1824,6 +1868,11 @@
         <div class="panel-head"><h2 id="ipr-line-title">Events over time</h2><span class="muted" id="ipr-total"></span></div>
         <div class="chart" id="ipr-line"></div>
       </div>
+      <div class="panel" id="ipr-block-panel" hidden>
+        <div class="panel-head"><h2>Block lists</h2></div>
+        <div id="ipr-block"></div>
+        <p class="notice" id="ipr-block-msg" role="status" hidden></p>
+      </div>
       <div class="ipr-grid">
         <div class="panel"><div class="panel-head"><h2>Events by source</h2></div><div id="ipr-pie"></div></div>
         <div class="panel"><div class="panel-head"><h2>Events by severity</h2></div><div class="chart" id="ipr-bars"></div></div>
@@ -2244,6 +2293,8 @@
         <option value="user">Each user</option><option value="host">Each host</option><option value="source">Each source</option><option value="">All events together</option>
       </select></label>
     </div>
+    <label class="field-label" id="r-block-label" data-match hidden>Add the IP to block list <select class="select" id="r-block"></select>
+      <span class="hint" id="r-block-hint">Each alert this rule opens strikes the address on the list.</span></label>
     <label class="check"><input type="checkbox" id="r-enabled" checked> Rule is on</label>
     <p class="notice bad" id="r-err" role="alert" hidden></p>
     <div class="dialog-actions">
@@ -3000,7 +3051,9 @@ function openIPReport(params) {
   $("ipr-amount").value = params.get("amount") || "24";
   $("ipr-unit").value = unit;
   $("ipr-events").href = "#/database?q=" + encodeURIComponent("ip=" + ip);
+  $("ipr-block-panel").hidden = true; notice($("ipr-block-msg"), "");
   loadIPReport();
+  loadIPBlocks(ip);
 }
 async function loadIPReport() {
   const ip = $("ipr-ip").textContent, unit = $("ipr-unit").value, amount = Number($("ipr-amount").value);
@@ -3842,8 +3895,8 @@ if ("IntersectionObserver" in window) new IntersectionObserver((entries) => { if
 const SEARCH_FIELDS = [["ip", "either address"], ["src_ip", "source address"], ["dst_ip", "destination address"], ["user", "user name"],
   ["host", "reporting device"], ["program", "program or product"], ["source", "log source"], ["severity", "info to fatal"],
   ["category", "category number"], ["country", "two-letter code"], ["asn", "AS number"], ["threat", "true or false"],
-  ["cve", "true, or a CVE id"]];
-const SEARCH_FIXED = { severity: ["info", "low", "medium", "high", "critical", "fatal"], threat: ["true", "false"], cve: ["true"] };
+  ["cve", "true, or a CVE id"], ["blocked", "on a block list now"]];
+const SEARCH_FIXED = { severity: ["info", "low", "medium", "high", "critical", "fatal"], threat: ["true", "false"], cve: ["true"], blocked: ["true", "false"] };
 const SEARCH_LOOKUP = new Set(["ip", "src_ip", "dst_ip", "user", "host", "program", "source", "country"]);
 const SUGGEST_MAX = 5;
 // searchToken finds the word the caret is in (words are split on spaces outside quotes), and where
@@ -4056,6 +4109,7 @@ function openIPMenu(ip, from, x, y, search) {
   m.addEventListener("contextmenu", (e) => e.preventDefault());
   document.body.append(m);
   ipMenuEl = m; ipMenuFrom = from;
+  ipMenuBlocks(ip, m, items);
   const w = m.offsetWidth, h = m.offsetHeight;
   m.style.left = Math.max(4, x + w + 4 > innerWidth ? x - w : x) + "px";
   m.style.top = Math.max(4, y + h + 4 > innerHeight ? y - h : y) + "px";
@@ -4064,6 +4118,33 @@ function openIPMenu(ip, from, x, y, search) {
   // Focus the first item for the keyboard; a tap shouldn't paint it as selected.
   items[0].focus({ focusVisible: !search });
 }
+// ipMenuBlocks adds the address's standing on each block list to its menu, with Unblock and Forget for admins.
+async function ipMenuBlocks(ip, m, items) {
+  let r;
+  try { r = await apiJSON("/api/v1/blocklist-status?ip=" + encodeURIComponent(ip)); } catch { return; }
+  if (ipMenuEl !== m || !r.lists.length) return;
+  for (const s of r.lists) {
+    m.append(el("div", { className: "ctx-block" }, s.active ? el("b", { textContent: "Blocked " }) : "", blockStatusText(s)));
+    if (!isAdmin || s.kind !== "dynamic") continue;
+    const go = (what, label) => {
+      const b = el("button", { type: "button", role: "menuitem", tabIndex: -1, textContent: `${label} on ${s.list_name}` });
+      b.onclick = async () => {
+        closeIPMenu(true);
+        // The result shows where the address is: on its IP Report (opened when it isn't the page already).
+        try { await blockAction(s, what, s.value); } catch (err) { iprBlockNote = err.message; }
+        if (!$("view-ip-report").hidden && $("ipr-ip").textContent === ip) { loadIPBlocks(ip); if (iprBlockNote) notice($("ipr-block-msg"), iprBlockNote); iprBlockNote = ""; }
+        else location.hash = "#/ip-report?ip=" + encodeURIComponent(ip);
+      };
+      items.push(b); m.append(b);
+    };
+    if (s.active) go("unblock", "Unblock");
+    go("forget", "Forget");
+  }
+  // Keep the grown menu inside the window.
+  const r2 = m.getBoundingClientRect();
+  if (r2.bottom > innerHeight - 4) m.style.top = Math.max(4, innerHeight - 4 - r2.height) + "px";
+}
+let iprBlockNote = "";
 // ipMenuOn gives any element holding an address the menu: right-click at the pointer, ContextMenu or Shift+F10 beside the element,
 // and on a touch screen a tap (a link's own search becomes the menu's first item).
 function ipMenuOn(node, ip) {
@@ -5306,14 +5387,23 @@ function ruleSentence(r) {
   conds.forEach((c, i) => out.append(i ? ", " : " ", c));
   if (r.threshold > 1) out.append(` within ${r.window_minutes} min`);
   if (r.group_by) out.append(` from the same ${GROUP_LABEL[r.group_by]}`);
+  if (r.block_list_id) {
+    const bl = blListsCache.find((x) => x.id === r.block_list_id);
+    out.append(`; strikes the address on ${bl ? "the block list " + bl.name : "a block list"}`);
+  }
   return out;
 }
+let blListsCache = []; // the block lists, for the rule editor (admins)
 async function loadAlertsView() {
   const my = ++alertsSeq;
   for (const b of document.querySelectorAll("[data-atab]")) b.setAttribute("aria-pressed", String(b.dataset.atab === alertTab));
   const rules = alertTab === "rules";
   $("alerts-wrap").hidden = rules; $("rules-wrap").hidden = !rules;
-  if (rules) { await loadSources(); if (my !== alertsSeq) return; renderRules(); }
+  if (rules) {
+    await loadSources();
+    if (isAdmin) { try { blListsCache = (await apiJSON("/api/v1/intel/blocklists")).lists; } catch { blListsCache = []; } }
+    if (my !== alertsSeq) return; renderRules();
+  }
   let data;
   try { data = await apiJSON("/api/v1/alerts?status=" + (rules ? "open" : alertTab)); }
   catch (err) { if (my === alertsSeq) notice($("alerts-msg"), err.message); return; }
@@ -5382,6 +5472,7 @@ function renderAlertPopup(a, actions, explanation) {
   fact("First seen", alertWhen(a.first_seen));
   fact("Last seen", alertWhen(a.last_seen));
   if (rule) fact("Rule", ruleSentence(rule));
+  if (a.block_outcome) fact("Block list", el("span", { className: a.block_outcome.startsWith("Blocked") ? "bl-on" : "", textContent: a.block_outcome }));
 
   const history = el("section", { className: "pop-section", "aria-label": "What happened to this alert" }, el("h3", { textContent: "Handling" }));
   if (!actions.length) history.append(el("p", { className: "muted", textContent: "Nobody has acknowledged or closed this alert." }));
@@ -5525,8 +5616,15 @@ function ruleDialog(r) {
     }
     $("r-query").closest("label").firstChild.textContent = isTravelRule(r) ? "Events that count as a successful sign-in " : "Events that match the search ";
     for (const n of [$("r-window"), $("r-group"), $("r-kind")]) n.closest("label").hidden = isTravelRule(r) || (n.id === "r-group" && k !== "match");
+    // Only an address can be blocked: the option shows for rules counted for each source or destination IP.
+    $("r-block-label").hidden = k !== "match" || isTravelRule(r) || !["src_ip", "dst_ip"].includes($("r-group").value);
     fillSources();
   };
+  const dynLists = blListsCache.filter((x) => x.kind === "dynamic");
+  $("r-block").replaceChildren(el("option", { value: "", textContent: dynLists.length ? "No block list" : "No dynamic block lists yet" }),
+    ...dynLists.map((x) => el("option", { value: String(x.id), textContent: `${x.name} (alerts of ${SEV[x.min_severity].toLowerCase()} severity or more)`, selected: x.id === r.block_list_id })));
+  $("r-block").disabled = !dynLists.length;
+  $("r-group").onchange = showKind;
   $("r-kind").onchange = showKind;
   $("r-same").onchange = showKind;
   $("r-threat").checked = !!r.threat_only; $("r-threshold").value = String(r.threshold); $("r-window").value = String(r.window_minutes);
@@ -5546,6 +5644,7 @@ function ruleDialog(r) {
       threshold: Number($("r-threshold").value), window_minutes: Number($("r-window").value), enabled: $("r-enabled").checked };
     if ($("r-minsev").value && body.kind === "match") body.min_severity = Number($("r-minsev").value);
     if ($("r-source").value && !repeat) body.source_id = Number($("r-source").value);
+    if (!$("r-block-label").hidden && $("r-block").value) body.block_list_id = Number($("r-block").value);
     try {
       await apiJSON(editing ? "/api/v1/rules/" + r.id : "/api/v1/rules", { method: editing ? "PUT" : "POST", json: body });
       d.close();
@@ -5557,7 +5656,11 @@ function ruleDialog(r) {
   };
   d.showModal(); $("r-name").focus();
 }
-$("add-rule").onclick = async () => { await loadSources(); ruleDialog(null); };
+$("add-rule").onclick = async () => {
+  await loadSources();
+  try { blListsCache = (await apiJSON("/api/v1/intel/blocklists")).lists; } catch { blListsCache = []; }
+  ruleDialog(null);
+};
 async function deleteRule(r) {
   if (!(await confirmAction(`Delete the rule ${r.name}?`, "It stops raising alerts. Alerts it already raised are kept.", "Delete rule"))) return;
   try { await apiJSON("/api/v1/rules/" + r.id, { method: "DELETE" }); rulesCache = await apiJSON("/api/v1/rules"); renderRules(); notice($("alerts-msg"), `Deleted the rule ${r.name}.`, true); }
@@ -6257,7 +6360,7 @@ async function openIngestOverview() {
 
 // --- Intel ---
 let feedTimer = 0, tfDirty = false;
-const INTEL_TABS = ["feeds", "friendlies", "cve"];
+const INTEL_TABS = ["feeds", "friendlies", "blocklists", "cve"];
 async function openIntel(tab, params) {
   if (!INTEL_TABS.includes(tab)) tab = "feeds";
   notice($("intel-msg"), ""); clearTimeout(feedTimer);
@@ -6268,6 +6371,7 @@ async function openIntel(tab, params) {
   }
   if (tab === "feeds") { tfDirty = false; await loadFeeds(); }
   else if (tab === "friendlies") await loadFriendly();
+  else if (tab === "blocklists") { $("bl-url").hidden = true; await loadBlockLists(); }
   else if (tab === "cve") { $("cve-q").value = params?.get("q") || ""; await loadCVEs(); }
 }
 for (const b of document.querySelectorAll("#view-intel .intel-tabs button")) b.onclick = () => { location.hash = "#/intel/" + b.dataset.tab; };
@@ -6495,6 +6599,239 @@ $("fr-new").onsubmit = async (ev) => {
     await loadFriendly();
   } catch (err) { notice($("fr-msg"), err.message); }
 };
+
+// --- Block lists (Intel) ---
+// Lists a firewall polls by a secret URL. Dynamic lists are struck by alert rules and by hand (three
+// strikes, with a ladder of block times); manual lists hold what an admin adds. The URL is shown once,
+// when a list is made or given a new one.
+const BL_PAGE = 50;
+let blSeq = 0;
+const blView = new Map(); // list id -> { q, active, limit }
+const durShort = (s) => (s % 86400 === 0 ? `${s / 86400}d` : s % 3600 === 0 ? `${s / 3600}h` : `${Math.round(s / 60)}m`);
+const durLong = (s) => {
+  const [n, u] = s % 86400 === 0 ? [s / 86400, "day"] : s % 3600 === 0 ? [s / 3600, "hour"] : [Math.round(s / 60), "minute"];
+  return `${nf.format(n)} ${u}${n === 1 ? "" : "s"}`;
+};
+// parseDur reads "90m", "6h", "7d", "2w" or a bare number of hours, as seconds (NaN when unreadable).
+function parseDur(t) {
+  const m = /^\s*(\d+)\s*([mhdw]?)\s*$/i.exec(t || "");
+  return m ? Number(m[1]) * { m: 60, h: 3600, d: 86400, w: 604800, "": 3600 }[m[2].toLowerCase()] : NaN;
+}
+function showFeedURL(name, path) {
+  $("bl-url-title").textContent = `The feed URL for ${name}`;
+  $("bl-url-text").value = location.origin + path;
+  $("bl-url-copy").textContent = "Copy";
+  $("bl-url").hidden = false;
+  $("bl-url-text").focus(); $("bl-url-text").select();
+}
+$("bl-url-copy").onclick = () => copyText($("bl-url-copy"), $("bl-url-text").value, $("bl-url-text"));
+$("bl-url-done").onclick = () => { $("bl-url").hidden = true; $("bl-url-text").value = ""; };
+async function loadBlockLists() {
+  const my = ++blSeq;
+  let r;
+  try { r = await apiJSON("/api/v1/intel/blocklists"); } catch (err) { if (my === blSeq) notice($("bl-msg"), err.message); return; }
+  if (my !== blSeq || $("ipane-blocklists").hidden) return;
+  $("bl-lists").replaceChildren(...(r.lists.length ? r.lists.map((l) => blockCard(l, r.lists))
+    : [el("p", { className: "hint", textContent: "No block lists yet. Create one above, then point your firewall at its URL." })]));
+}
+$("bl-new").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const name = $("bl-name").value.trim();
+  try {
+    const r = await apiJSON("/api/v1/intel/blocklists", { method: "POST", json: { name, kind: $("bl-kind").value } });
+    notice($("bl-msg"), `Created ${r.list.name}.`, true);
+    $("bl-name").value = "";
+    await loadBlockLists();
+    showFeedURL(r.list.name, r.url_path);
+  } catch (err) { notice($("bl-msg"), err.message); }
+};
+function blockSettings(l, card, msg) {
+  const name = el("input", { className: "input", maxLength: 60, value: l.name, "aria-label": "List name" });
+  const cap = el("input", { className: "input", type: "number", min: 1, value: String(l.max_entries), "aria-label": "Most addresses blocked at once" });
+  const kids = [el("label", { className: "field-label" }, "Name ", name)];
+  let minsev, steps = [];
+  if (l.kind === "dynamic") {
+    minsev = el("select", { className: "select", "aria-label": "Minimum alert severity" },
+      ...[1, 2, 3, 4, 5, 6].map((n) => el("option", { value: String(n), textContent: SEV[n], selected: n === l.min_severity })));
+    kids.push(el("label", { className: "field-label" }, "Alerts of at least ", minsev));
+    steps = l.ladder.map((s, i) => el("input", { className: "input mono", value: durShort(s), "aria-label": `Level ${i + 1} blocks for`, size: 5 }));
+    kids.push(el("div", { className: "bl-ladder" }, ...steps.map((inp, i) => el("label", { className: "field-label" }, `Level ${i + 1} `, inp))),
+      el("p", { className: "hint bl-wide", textContent: "How long each level blocks: 90m, 6h, 7d or 2w. Each level must block at least as long as the one before. After a block ends, a strike within the next level's time escalates; with none, the level is forgotten." }));
+  }
+  kids.push(el("label", { className: "field-label" }, "Most addresses blocked at once ", cap));
+  const save = el("button", { className: "btn btn-primary", type: "button", textContent: "Save" });
+  const cancel = el("button", { className: "btn", type: "button", textContent: "Cancel" });
+  const box = el("div", { className: "bl-settings" }, ...kids, el("div", { className: "bl-actions bl-wide" }, save, cancel));
+  cancel.onclick = () => box.remove();
+  save.onclick = async () => {
+    const body = { name: name.value, max_entries: Number(cap.value) };
+    if (l.kind === "dynamic") {
+      body.min_severity = Number(minsev.value);
+      body.ladder = steps.map((x) => parseDur(x.value));
+      const bad = body.ladder.findIndex((v) => !Number.isFinite(v));
+      if (bad >= 0) { notice(msg, `Level ${bad + 1}: write a time such as 90m, 6h, 7d or 2w.`); return; }
+    }
+    try {
+      await apiJSON(`/api/v1/intel/blocklists/${l.id}`, { method: "PATCH", json: body });
+      notice($("bl-msg"), `Saved ${body.name}.`, true);
+      await loadBlockLists();
+    } catch (err) { notice(msg, err.message); }
+  };
+  return box;
+}
+function blockCard(l, all) {
+  const msg = el("p", { className: "notice", role: "status", hidden: true });
+  const dyn = l.kind === "dynamic";
+  const full = dyn && l.active >= l.max_entries;
+  const meta = el("div", { className: "bl-meta" },
+    el("span", { textContent: dyn ? `${nf.format(l.active)} blocked now, ${nf.format(l.total)} remembered` : `${nf.format(l.total)} ${l.total === 1 ? "entry" : "entries"}` }),
+    dyn ? el("span", { textContent: `Alerts of ${SEV[l.min_severity].toLowerCase()} severity or more · ladder ${l.ladder.map(durShort).join(", ")} · up to ${nf.format(l.max_entries)}` }) : "",
+    el("span", { textContent: l.last_fetch_at ? `Last fetched ${alertWhen(l.last_fetch_at)} from ${l.last_fetch_ip}` : "Not fetched yet" }),
+    full ? el("span", { className: "bl-full", textContent: "Full: new strikes are refused until blocks end or the cap is raised." }) : "");
+  const token = el("button", { className: "btn btn-small", type: "button", textContent: "New URL" });
+  token.onclick = async () => {
+    if (!await confirmAction(`Make a new URL for ${l.name}?`, "The current URL stops working at once: update your firewall with the new one.", "Make new URL")) return;
+    try { const r = await apiJSON(`/api/v1/intel/blocklists/${l.id}/token`, { method: "POST" }); showFeedURL(l.name, r.url_path); }
+    catch (err) { notice(msg, err.message); }
+  };
+  const settings = el("button", { className: "btn btn-small", type: "button", textContent: "Settings" });
+  const del = el("button", { className: "btn btn-small btn-danger", type: "button", textContent: "Delete list" });
+  del.onclick = async () => {
+    if (!await confirmAction(`Delete ${l.name}?`, "Its addresses are no longer served to firewalls, and alert rules stop adding to it.", "Delete list")) return;
+    try { await apiJSON(`/api/v1/intel/blocklists/${l.id}`, { method: "DELETE" }); notice($("bl-msg"), `Deleted ${l.name}.`, true); await loadBlockLists(); }
+    catch (err) { notice(msg, err.message); }
+  };
+  const holder = el("div");
+  settings.onclick = () => { if (!holder.firstChild) holder.append(blockSettings(l, card, msg)); };
+
+  // Adding: one address struck by hand on a dynamic list; addresses and ranges on a manual one.
+  const input = dyn ? el("input", { className: "input mono", "aria-label": `Address to block on ${l.name}`, placeholder: "203.0.113.7" })
+    : el("textarea", { className: "input mono", rows: 2, "aria-label": `Addresses to add to ${l.name}`, placeholder: "203.0.113.7\n198.51.100.0/24", spellcheck: false });
+  const note = el("input", { className: "input", maxLength: 200, "aria-label": `Note for ${l.name}`, placeholder: dyn ? "Why (optional)" : "Note (optional)" });
+  const add = el("button", { className: "btn btn-primary", type: "button", textContent: dyn ? "Block" : "Add" });
+  add.onclick = async () => {
+    add.disabled = true;
+    try {
+      const r = await apiJSON(`/api/v1/intel/blocklists/${l.id}/entries`, { method: "POST", json: dyn ? { ip: input.value, note: note.value } : { values: input.value, note: note.value } });
+      notice(msg, dyn ? r.message + "." : `Added ${r.added}.` + (r.already_there ? ` ${r.already_there} ${r.already_there === 1 ? "was" : "were"} already there.` : ""), true);
+      input.value = ""; note.value = "";
+      loadEntries();
+      refreshMeta();
+    } catch (err) { notice(msg, err.message); }
+    add.disabled = false;
+  };
+
+  const st = blView.get(l.id) || { q: "", active: false, limit: BL_PAGE };
+  blView.set(l.id, st);
+  const q = el("input", { className: "input", type: "search", value: st.q, placeholder: "Find an address or note", "aria-label": `Find in ${l.name}`, maxLength: 100 });
+  const onlyOn = el("input", { type: "checkbox", checked: st.active });
+  const tbody = el("tbody");
+  const table = el("table", { className: "bl-table" }, el("thead", {}, el("tr", {}, ...(dyn ? ["Address", "Level", "Status", "Strikes", ""] : ["Address or range", "Note", "Added", ""]).map((h) => el("th", { textContent: h })))), tbody);
+  const count = el("span", { className: "muted" });
+  const more = el("button", { className: "btn btn-small", type: "button", textContent: "Show more", hidden: true });
+  more.onclick = () => { st.limit += BL_PAGE; loadEntries(); };
+  let qTimer;
+  q.oninput = () => { clearTimeout(qTimer); qTimer = setTimeout(() => { st.q = q.value.trim(); st.limit = BL_PAGE; loadEntries(); }, 250); };
+  onlyOn.onchange = () => { st.active = onlyOn.checked; st.limit = BL_PAGE; loadEntries(); };
+  const manuals = all.filter((x) => x.kind === "manual");
+  const act = async (path, body, done) => {
+    try { await apiJSON(`/api/v1/intel/blocklists/${l.id}/${path}`, { method: "POST", json: body }); notice(msg, done, true); loadEntries(); refreshMeta(); }
+    catch (err) { notice(msg, err.message); }
+  };
+  const strikeLine = (s) => `${alertWhen(s.at)}: level ${s.level}` + (s.rule_name ? ` from the alert rule ${s.rule_name}` + (s.alert_id ? ` (alert ${s.alert_id})` : "") : "")
+    + (s.by ? ` by ${s.by}` : "") + (s.note ? ` — ${s.note}` : "");
+  function row(e) {
+    if (!dyn) {
+      const rm = el("button", { className: "btn btn-small", type: "button", textContent: "Remove" });
+      rm.onclick = async () => {
+        try { await apiJSON(`/api/v1/intel/blocklists/${l.id}/entries?value=${encodeURIComponent(e.value)}`, { method: "DELETE" }); notice(msg, `Removed ${e.value}.`, true); loadEntries(); refreshMeta(); }
+        catch (err) { notice(msg, err.message); }
+      };
+      return el("tr", {}, el("td", { className: "mono" }, e.value.includes("/") ? e.value : ipPlain(e.value)), el("td", { textContent: e.note || "" }),
+        el("td", { textContent: `${shortDate(e.added_at)}${e.added_by ? " by " + e.added_by : ""}` }), el("td", { className: "acts" }, rm));
+    }
+    const acts = [];
+    if (e.active) acts.push(el("button", { className: "btn btn-small", type: "button", textContent: "Unblock", onclick: () => act("unblock", { ip: e.value }, `Unblocked ${e.value}; it keeps level ${e.level}.`) }));
+    acts.push(el("button", { className: "btn btn-small", type: "button", textContent: "Forget", onclick: () => act("forget", { ip: e.value }, `Forgot ${e.value}.`) }));
+    if (manuals.length) {
+      const pick = el("select", { className: "select", "aria-label": `Manual list to pin ${e.value} to` }, ...manuals.map((m) => el("option", { value: String(m.id), textContent: m.name })));
+      const pin = el("button", { className: "btn btn-small", type: "button", textContent: "Pin" });
+      pin.title = "Move it to a manual list, where it stays blocked until removed";
+      pin.onclick = async () => {
+        const to = pick.selectedOptions[0].textContent;
+        try {
+          await apiJSON(`/api/v1/intel/blocklists/${l.id}/pin`, { method: "POST", json: { ip: e.value, to: Number(pick.value) } });
+          notice($("bl-msg"), `Pinned ${e.value} to ${to}.`, true);
+          await loadBlockLists(); // both lists change
+        } catch (err) { notice(msg, err.message); }
+      };
+      acts.push(el("span", { className: "bl-pin" }, pick, " ", pin));
+    }
+    const status = e.active ? el("span", {}, el("span", { className: "bl-on", textContent: "Blocked" }), ` until ${alertWhen(e.blocked_until)}`)
+      : el("span", { textContent: `Not blocked since ${alertWhen(e.blocked_until)}; level resets ${alertWhen(e.resets_at)} without another strike` });
+    const strikes = (e.strikes || []);
+    return el("tr", { dataset: { value: e.value } }, el("td", { className: "mono" }, ipPlain(e.value)), el("td", { textContent: String(e.level) }), el("td", {}, status),
+      el("td", {}, strikes.length ? el("details", {}, el("summary", { textContent: `${strikes.length} ${strikes.length === 1 ? "strike" : "strikes"}` }),
+        el("ul", {}, ...strikes.map((s) => el("li", { textContent: strikeLine(s) })))) : ""),
+      el("td", { className: "acts" }, ...acts));
+  }
+  let entSeq = 0;
+  async function loadEntries() {
+    const my = ++entSeq;
+    const qs = `limit=${st.limit}` + (st.q ? "&q=" + encodeURIComponent(st.q) : "") + (st.active ? "&active=1" : "");
+    let r;
+    try { r = await apiJSON(`/api/v1/intel/blocklists/${l.id}/entries?${qs}`); } catch (err) { if (my === entSeq) notice(msg, err.message); return; }
+    if (my !== entSeq) return;
+    tbody.replaceChildren(...(r.entries.length ? r.entries.map(row)
+      : [el("tr", {}, el("td", { colSpan: dyn ? 5 : 4, className: "muted", textContent: st.q || st.active ? "Nothing matches." : dyn ? "Nothing struck yet. Choose this list in an alert rule, or block an address below." : "Empty. Add addresses below." }))]));
+    count.textContent = `${nf.format(r.total)} ${r.total === 1 ? "entry" : "entries"}`;
+    more.hidden = r.entries.length >= r.total;
+  }
+  async function refreshMeta() {
+    try { const r = await apiJSON(`/api/v1/intel/blocklists/${l.id}/entries?limit=1`); const fresh = blockCard(r.list, all); card.replaceWith(fresh); notice(fresh.querySelector(".notice"), msg.textContent, !msg.classList.contains("bad")); }
+    catch {}
+  }
+  const card = el("div", { className: "fr-list bl-list", dataset: { list: l.name } },
+    el("div", { className: "fr-head" }, el("h3", { textContent: l.name }), el("span", { className: "pill", textContent: dyn ? "Dynamic" : "Manual" }),
+      el("span", { className: "spacer" }), el("div", { className: "bl-actions" }, settings, token, del)),
+    meta, holder,
+    el("div", { className: "bl-filter" }, q, dyn ? el("label", { className: "check" }, onlyOn, "Only blocked now") : "", count),
+    el("div", { className: "table-wrap" }, table), el("div", {}, more),
+    el("div", { className: "fr-add" }, input, note, add), msg);
+  loadEntries();
+  return card;
+}
+
+// blockStatusLines says where an address stands on each block list, for the IP Report and the address menu.
+function blockStatusText(s) {
+  if (s.kind === "manual") return `${s.list_name}: blocked` + (s.value.includes("/") ? ` (in ${s.value})` : "") + (s.note ? ` — ${s.note}` : "");
+  return s.active ? `${s.list_name}: level ${s.level}, blocked until ${alertWhen(s.blocked_until)}`
+    : `${s.list_name}: level ${s.level}, last blocked until ${alertWhen(s.blocked_until)}`;
+}
+async function blockAction(s, what, ip) {
+  await apiJSON(`/api/v1/intel/blocklists/${s.list_id}/${what}`, { method: "POST", json: { ip } });
+}
+async function loadIPBlocks(ip) {
+  const box = $("ipr-block");
+  let r;
+  try { r = await apiJSON("/api/v1/blocklist-status?ip=" + encodeURIComponent(ip)); } catch (err) { notice($("ipr-block-msg"), err.message); return; }
+  if ($("ipr-ip").textContent !== ip) return;
+  $("ipr-block-panel").hidden = false;
+  if (iprBlockNote) { notice($("ipr-block-msg"), iprBlockNote); iprBlockNote = ""; }
+  if (!r.lists.length) { box.replaceChildren(el("p", { className: "hint", textContent: `${ip} isn't on any block list.` })); return; }
+  box.replaceChildren(el("div", { className: "bl-status" }, ...r.lists.map((s) => {
+    const kids = [el("span", { className: s.active ? "bl-on" : "", textContent: s.active ? "Blocked" : "Not blocked" }), el("span", { textContent: blockStatusText(s) })];
+    if (isAdmin && s.kind === "dynamic") {
+      const go = (what, done) => async () => {
+        try { await blockAction(s, what, s.value); notice($("ipr-block-msg"), done, true); loadIPBlocks(ip); }
+        catch (err) { notice($("ipr-block-msg"), err.message); }
+      };
+      if (s.active) kids.push(el("button", { className: "btn btn-small", type: "button", textContent: "Unblock", onclick: go("unblock", `Unblocked on ${s.list_name}; it keeps level ${s.level}.`) }));
+      kids.push(el("button", { className: "btn btn-small", type: "button", textContent: "Forget", onclick: go("forget", `Forgot it on ${s.list_name}.`) }));
+    }
+    return el("div", { className: "bl-status-row" }, ...kids);
+  })));
+}
 
 // --- Agents ---
 // Workers (models with their settings), the tasks they do, and the install-wide scrambling and budgets.

@@ -1294,6 +1294,159 @@ def main(binary, loggen):
                     break
                 time.sleep(1)
             check(alert is not None and alert.get("group_value") == "203.0.113.99", "the built-in rule raises an alert for the attacking address")
+
+            # Block lists: a dynamic list struck by an alert rule and by hand, a manual list, the feed URLs a
+            # firewall polls, unblock, forget and pin, the address menu and IP Report, and blocked=true.
+            page.goto(url + "#/intel/blocklists")
+            page.wait_for_selector("#bl-name")
+            check(page.get_attribute("#itab-blocklists", "aria-selected") == "true", "the Block lists tab has its own address")
+            feeds = {}
+            for nm, kind in (("Edge firewall", "dynamic"), ("Pinned", "manual")):
+                page.fill("#bl-name", nm)
+                page.select_option("#bl-kind", kind)
+                page.click('#bl-new button[type="submit"]')
+                page.locator("#bl-url-title", has_text=nm).wait_for()
+                feeds[nm] = page.input_value("#bl-url-text")
+                page.click("#bl-url-done")
+                page.wait_for_selector(f'.bl-list[data-list="{nm}"]')
+            check(all(re.search(r"/api/v1/blocklist/bl_[A-Za-z0-9_-]{43}\.txt$", u) for u in feeds.values()), f"a new list shows its feed URL once ({list(feeds.values())[0][-60:]})")
+            r = page.request.get(feeds["Edge firewall"])
+            check(r.status == 200 and r.text() == "" and r.headers.get("content-type", "").startswith("text/plain"), "an empty list's feed is empty plain text")
+            check(page.request.get(url + "api/v1/blocklist/bl_" + "A" * 43 + ".txt").status == 404, "an unknown feed token is a 404")
+            # A rule that strikes the address it is counted for.
+            page.goto(url + "#/alerts?tab=rules")
+            page.wait_for_selector("#rules-body tr")
+            page.click("#add-rule")
+            page.wait_for_selector("#dlg-rule[open]")
+            page.wait_for_selector('#r-block option:has-text("Edge firewall")', state="attached")
+            check(page.is_visible("#r-block") and page.locator('#r-block option:has-text("Pinned")').count() == 0,
+                  "a rule counted for each source IP offers the dynamic block lists")
+            page.select_option("#r-group", "user")
+            check(not page.is_visible("#r-block"), "a rule counted for each user doesn't offer a block list")
+            page.select_option("#r-group", "src_ip")
+            page.fill("#r-name", "Block test probe")
+            page.select_option("#r-severity", "4")
+            page.fill("#r-query", "blocktestprobe")
+            page.fill("#r-threshold", "1")
+            page.select_option("#r-block", value=page.eval_on_selector("#r-block", 'el => [...el.options].find((o) => o.text.startsWith("Edge firewall")).value'))
+            page.click("#r-save")
+            row = page.locator("#rules-body tr", has_text="Block test probe")
+            row.wait_for()
+            check("strikes the address on the block list Edge firewall" in row.inner_text(), "the rule list says the rule strikes the block list")
+            r = page.request.post(url + "api/v1/logs?source=nginx", headers={"Origin": origin, "Content-Type": "text/plain"},
+                                  data='203.0.113.45 - - [10/Dec/2026:10:00:00 +0000] "GET /blocktestprobe HTTP/1.1" 404 0 "-" "curl"\n')
+            check(r.status in (200, 202), f"a probe is sent as a log line ({r.status})")
+            alert = None
+            for _ in range(40):
+                body = page.request.get(url + "api/v1/alerts?status=open").json()
+                alert = next((a for a in body.get("alerts", []) if a.get("rule_name") == "Block test probe"), None)
+                if alert and alert.get("block_outcome"):
+                    break
+                time.sleep(1)
+            outcome = (alert or {}).get("block_outcome", "")
+            check(outcome.startswith("Blocked 203.0.113.45 on Edge firewall: level 1, until "), f"the alert strikes its address on the list ({outcome!r})")
+            page.goto(url + "#/alerts")
+            page.locator("#alerts-body tr", has_text="Block test probe").first.click()
+            page.wait_for_selector("#dlg-alert[open]")
+            check("Blocked 203.0.113.45 on Edge firewall" in page.inner_text("#alert-pop"), "the alert's popup says what was blocked")
+            page.keyboard.press("Escape")
+            page.wait_for_selector("#dlg-alert", state="hidden")
+            # By hand: block another address, with a note.
+            page.goto(url + "#/intel/blocklists")
+            edge = page.locator('.bl-list[data-list="Edge firewall"]')
+            edge.locator('tr[data-value="203.0.113.45"]').wait_for()
+            check("Blocked" in edge.locator('tr[data-value="203.0.113.45"]').inner_text() and edge.locator('tr[data-value="203.0.113.45"] td').nth(1).inner_text() == "1",
+                  "the struck address is listed at level 1, blocked")
+            edge.locator(".fr-add input").first.fill("198.51.100.66")
+            edge.locator(".fr-add input").nth(1).fill("seen scanning")
+            edge.locator(".fr-add button").click()
+            edge = page.locator('.bl-list[data-list="Edge firewall"]')
+            edge.locator('tr[data-value="198.51.100.66"]').wait_for()
+            row66 = edge.locator('tr[data-value="198.51.100.66"]')
+            check("Blocked until" in row66.inner_text().replace("\n", " ") and row66.locator("td").nth(1).inner_text() == "1", "blocking by hand lists the address at level 1 with its end")
+            row66.locator("summary").click()
+            check("by admin" in row66.inner_text() and "seen scanning" in row66.inner_text(), "the strike history shows who blocked it and why")
+            edge.locator(".fr-add input").first.fill("10.1.2.3")
+            edge.locator(".fr-add button").click()
+            edge.locator(".notice.bad").wait_for()
+            check("private or reserved" in edge.locator(".notice.bad").inner_text(), "a private address is refused with the reason")
+            errors[:] = [e for e in errors if "status of 409" not in e]  # the refusal is logged to the console
+            lines = sorted(page.request.get(feeds["Edge firewall"]).text().split())
+            check(lines == ["198.51.100.66", "203.0.113.45"], f"the feed serves the blocked addresses, one per line ({lines})")
+            edge = page.locator('.bl-list[data-list="Edge firewall"]')
+            check("Last fetched" in edge.locator(".bl-meta").inner_text() and "127.0.0.1" in edge.locator(".bl-meta").inner_text(), "the list shows when and from where it was last fetched")
+            # Unblock keeps the level; forget drops it.
+            edge.locator('tr[data-value="198.51.100.66"]').get_by_role("button", name="Unblock").click()
+            edge = page.locator('.bl-list[data-list="Edge firewall"]')
+            edge.locator('tr[data-value="198.51.100.66"]:has-text("Not blocked since")').wait_for()
+            check(page.request.get(feeds["Edge firewall"]).text().split() == ["203.0.113.45"], "an unblocked address leaves the feed")
+            edge.locator('tr[data-value="198.51.100.66"]').get_by_role("button", name="Forget").click()
+            page.locator('.bl-list[data-list="Edge firewall"] tr[data-value="198.51.100.66"]').wait_for(state="detached")
+            check(True, "a forgotten address leaves the list")
+            # blocked=true finds the blocked address's events.
+            page.goto(url + "#/database?q=" + urllib.parse.quote("blocked=true"))
+            ips = set()
+            for _ in range(50):
+                page.wait_for_selector("tr.ev")  # the earlier results stay up until the new ones arrive
+                rows = page.locator("tr.ev").all_inner_texts()
+                if rows and all("203.0.113.45" in t for t in rows):
+                    break
+                time.sleep(0.2)
+            check(page.input_value("#q") == "blocked=true" and rows and all("203.0.113.45" in t for t in rows),
+                  f"blocked=true finds the blocked address's events ({len(rows)} rows)")
+            # The address menu and IP Report show where it stands, with Unblock for admins.
+            page.locator("tr.ev a.ip-link", has_text="203.0.113.45").first.click(button="right")
+            page.locator(".ctx-menu .ctx-block").first.wait_for()
+            menu = page.inner_text(".ctx-menu")
+            check("Edge firewall: level 1, blocked until" in menu and page.locator('.ctx-menu button:has-text("Unblock on Edge firewall")').count() == 1,
+                  "the address menu shows the block and offers Unblock")
+            page.keyboard.press("Escape")
+            page.goto(url + "#/ip-report?ip=203.0.113.45")
+            page.locator("#ipr-block .bl-status-row").first.wait_for()
+            check("Edge firewall: level 1, blocked until" in page.inner_text("#ipr-block"), "the IP Report shows the block")
+            page.locator("#ipr-block").get_by_role("button", name="Unblock").click()
+            page.locator("#ipr-block .bl-status-row", has_text="Not blocked").wait_for()
+            check("last blocked until" in page.inner_text("#ipr-block") and page.locator("#ipr-block").get_by_role("button", name="Unblock").count() == 0,
+                  "Unblock on the IP Report ends the block and keeps the level")
+            # Pin it to the manual list: it moves there and stays blocked.
+            page.goto(url + "#/intel/blocklists")
+            edge = page.locator('.bl-list[data-list="Edge firewall"]')
+            edge.locator('tr[data-value="203.0.113.45"]').wait_for()
+            edge.locator('tr[data-value="203.0.113.45"] select').select_option(label="Pinned")
+            edge.locator('tr[data-value="203.0.113.45"]').get_by_role("button", name="Pin").click()
+            page.locator('.bl-list[data-list="Edge firewall"] tr[data-value="203.0.113.45"]').wait_for(state="detached")
+            pinned = page.locator('.bl-list[data-list="Pinned"]')
+            pinned.locator("tr", has_text="203.0.113.45").wait_for()
+            check("Pinned from Edge firewall" in pinned.inner_text(), "pinning moves the address to the manual list with a note")
+            pinned.locator("textarea").fill("192.0.2.0/24\n198.51.100.70")
+            pinned.locator(".fr-add input").fill("known scanners")
+            pinned.locator(".fr-add button").click()
+            page.locator('.bl-list[data-list="Pinned"] tr', has_text="192.0.2.0/24").wait_for()
+            lines = sorted(page.request.get(feeds["Pinned"]).text().split())
+            check(lines == ["192.0.2.0/24", "198.51.100.70", "203.0.113.45"], f"the manual list's feed serves addresses and ranges ({lines})")
+            page.goto(url + "#/ip-report?ip=192.0.2.9")
+            page.locator("#ipr-block .bl-status-row").first.wait_for()
+            check("Pinned: blocked (in 192.0.2.0/24)" in page.inner_text("#ipr-block"), "the IP Report shows an address blocked by a range")
+            # A new URL ends the old one.
+            page.goto(url + "#/intel/blocklists")
+            page.locator('.bl-list[data-list="Pinned"]').get_by_role("button", name="New URL").click()
+            page.click("#c-ok")
+            page.wait_for_selector("#bl-url:not([hidden])")
+            new_url = page.input_value("#bl-url-text")
+            check(new_url != feeds["Pinned"] and page.request.get(feeds["Pinned"]).status == 404 and page.request.get(new_url).status == 200,
+                  "a new URL works and the old one stops")
+            page.click("#bl-url-done")
+            # Leave nothing behind for the later checks: the rule and both lists go.
+            page.goto(url + "#/alerts?tab=rules")
+            page.locator("#rules-body tr", has_text="Block test probe").get_by_role("button", name="Delete").click()
+            page.click("#c-ok")
+            page.locator("#rules-body tr", has_text="Block test probe").wait_for(state="detached")
+            page.goto(url + "#/intel/blocklists")
+            for nm in ("Edge firewall", "Pinned"):
+                page.locator(f'.bl-list[data-list="{nm}"]').get_by_role("button", name="Delete list").click()
+                page.click("#c-ok")
+                page.wait_for_selector(f'.bl-list[data-list="{nm}"]', state="detached")
+            check(page.request.get(new_url).status == 404, "a deleted list's URL is gone")
             page.goto(url + "#/integrations")
             page.wait_for_selector("#int-mcp .integ-toggle")
             # Slack and Teams: off until an address is saved; a wrong address is refused with a reason.

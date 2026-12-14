@@ -239,6 +239,22 @@ func (s *Server) validRule(w http.ResponseWriter, r *http.Request, ru *storage.R
 			return bad("that source doesn't exist")
 		}
 	}
+	if ru.BlockListID != nil {
+		// Only an address can be blocked: the rule must count each source or destination address.
+		if ru.Kind != storage.RuleMatch || (ru.GroupBy != "src_ip" && ru.GroupBy != "dst_ip") {
+			return bad("only a rule counted for each source or destination IP can add the address to a block list")
+		}
+		l, err := s.deps.Repo.GetBlockList(r.Context(), *ru.BlockListID, 0)
+		switch {
+		case errors.Is(err, storage.ErrBlockListNotFound):
+			return bad("that block list doesn't exist")
+		case err != nil:
+			s.internal(w, "read the block list", err)
+			return false
+		case l.Kind != storage.BlockDynamic:
+			return bad(l.Name + " is a manual list: a rule can only add addresses to a dynamic list")
+		}
+	}
 	if ru.Query != "" && (!ru.IsRepeat() || ru.Kind == storage.RuleRepeatSeverity) {
 		if _, err := s.deps.Search.Search(r.Context(), searchProbe(ru.Query)); err != nil {
 			return bad("the search doesn't work: " + err.Error())

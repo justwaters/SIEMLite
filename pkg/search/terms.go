@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"siemlite/pkg/storage"
 )
@@ -22,6 +23,7 @@ import (
 //	category   1-6                  country          two-letter code
 //	cve        true (any attempt on a known exploited vulnerability) or CVE-2021-44228
 //	asn        15169 or AS15169     threat           true: only threat intel matches
+//	blocked    true (either address is blocked on a block list now) or false (neither is)
 var termRe = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_.\-]*)=(.*)$`)
 
 var cveIDRe = regexp.MustCompile(`^CVE-\d{4}-\d{4,7}$`)
@@ -103,6 +105,11 @@ func splitValues(s string) ([]string, error) {
 	return kept, nil
 }
 
+// BlockedLister is what a blocked= term needs: the addresses blocked now (the Repository has it).
+type BlockedLister interface {
+	BlockedCond(ctx context.Context, want bool, nowMs int64) (storage.Cond, error)
+}
+
 // SourceLister is what a source= term needs to turn names into ids.
 type SourceLister interface {
 	ListSources(ctx context.Context) ([]storage.Source, error)
@@ -182,6 +189,26 @@ func ParseTerms(ctx context.Context, sources SourceLister, text string, restrict
 			} else {
 				conds = append(conds, storage.Cond{Field: storage.CondCVE, Values: ids})
 			}
+			continue
+		case "blocked":
+			// blocked=true: either address is blocked on a block list now; blocked=false: neither is.
+			var want bool
+			switch strings.ToLower(vals[0]) {
+			case "true", "1", "yes":
+				want = true
+			case "false", "0", "no":
+			default:
+				return "", nil, false, bad("use true or false")
+			}
+			bl, ok := sources.(BlockedLister)
+			if !ok {
+				return "", nil, false, bad("block lists aren't available here")
+			}
+			c, berr := bl.BlockedCond(ctx, want, time.Now().UnixMilli())
+			if berr != nil {
+				return "", nil, false, berr
+			}
+			conds = append(conds, c)
 			continue
 		case "ip", "src_ip", "dst_ip", "user", "host", "program", "country", "asn", "severity", "category":
 			// checked below

@@ -207,7 +207,14 @@ type Authenticator struct {
 	// lastTouch throttles "last used" writes to one per source per minute.
 	touchMu   sync.Mutex
 	lastTouch map[int64]time.Time
+
+	// seen is told about every request Require lets through (see OnRequest).
+	seen atomic.Pointer[func(*http.Request, *Principal)]
 }
+
+// OnRequest makes fn run for every request Require lets through, with its caller. It must be
+// quick: it runs on every authenticated request.
+func (a *Authenticator) OnRequest(fn func(*http.Request, *Principal)) { a.seen.Store(&fn) }
 
 // New returns an Authenticator.
 func New(repo *storage.Repository, log *slog.Logger) *Authenticator {
@@ -307,6 +314,9 @@ func (a *Authenticator) Require(perm Permission, next http.Handler) http.Handler
 		if p.Kind == KindUser && r.Method != http.MethodGet && r.Method != http.MethodHead && CrossSite(r) {
 			deny(w, http.StatusForbidden, "cross-origin request refused")
 			return
+		}
+		if fn := a.seen.Load(); fn != nil {
+			(*fn)(r, p)
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, p)))
 	})
