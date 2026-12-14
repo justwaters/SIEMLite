@@ -1246,7 +1246,7 @@
       <div id="ingpane-overview" role="tabpanel" aria-labelledby="ingtab-overview">
         <section class="panel" aria-labelledby="ing-ov-title">
           <h2 id="ing-ov-title">What&rsquo;s coming in</h2>
-          <p class="hint">Each source&rsquo;s events over the last 24 hours, when it last sent something, and how its lines are read. A source marked Quiet sent logs before but nothing in the last 24 hours. Choose a source to manage it.</p>
+          <p class="hint">Each source&rsquo;s events over the last 24 hours, when it last sent something, and how its lines are read. A source marked Quiet sent logs in the last 30 days but nothing in the last 24 hours. Choose a source to manage it.</p>
           <div class="table-wrap">
             <table class="data" id="ing-ov-table">
               <thead><tr><th>Source</th><th>Events (24 h)</th><th>Last event</th><th>Parser</th><th>Status</th></tr></thead>
@@ -6228,7 +6228,8 @@ async function openIngest(tab, id, params) {
   }
 }
 for (const b of document.querySelectorAll(".ingest-tabs button")) b.onclick = () => { location.hash = "#/ingest/" + b.dataset.tab; };
-// A source that has sent logs before but none in the last 24 hours is quiet.
+// Counts and last event times come from the events themselves (30 days back), so syslog and
+// uploaded sources have them too. A source that sent within those 30 days but not in the last 24 hours is quiet.
 async function openIngestOverview() {
   const my = ++ingestSeq;
   let list, ov;
@@ -6236,19 +6237,20 @@ async function openIngestOverview() {
   catch (err) { if (my === ingestSeq) notice($("ingest-msg"), err.message); return; }
   if (my !== ingestSeq) return;
   const rows = list.map((s) => {
-    const n = ov.counts[String(s.id)] || 0;
+    const a = ov.sources[String(s.id)] || {};
+    const n = a.count || 0, last = a.last_event_at || 0;
     const parser = s.kind === "internal" ? "Built in" : s.parser_none ? "None" : s.parser_id ? (s.parser_name || "A parser") : "Automatic";
-    return { s, n, parser, quiet: !s.revoked_at && n === 0 && !!s.last_used_at };
+    return { s, n, last, parser, quiet: !s.revoked_at && n === 0 && last > 0 };
   }).sort((a, b) => b.n - a.n || a.s.name.localeCompare(b.s.name));
   $("ing-ov-empty").hidden = rows.length > 0;
   $("ing-ov-table").hidden = rows.length === 0;
-  $("ing-ov-body").replaceChildren(...rows.map(({ s, n, parser, quiet }) => el("tr", { className: s.revoked_at ? "disabled" : "" },
+  $("ing-ov-body").replaceChildren(...rows.map(({ s, n, last, parser, quiet }) => el("tr", { className: s.revoked_at ? "disabled" : "" },
     el("td", {}, el("a", { className: "ing-link", href: `#/ingest/sources?source=${s.id}`, textContent: s.name })),
     el("td", { className: n ? "" : "muted", textContent: n.toLocaleString() }),
-    el("td", { className: "muted", textContent: ago(s.last_used_at), title: s.last_used_at ? new Date(s.last_used_at).toString() : "" }),
+    el("td", { className: "muted", textContent: last ? ago(last) : s.last_used_at || Date.now() - s.created_at > ov.lookback_days * 86400000 ? `More than ${ov.lookback_days} days ago` : "Never", title: last ? new Date(last).toString() : "" }),
     el("td", { className: parser === "Automatic" || parser === "None" || parser === "Built in" ? "muted" : "", textContent: parser }),
     el("td", {}, s.revoked_at ? el("span", { className: "pill", textContent: "Disabled" })
-      : quiet ? el("span", { className: "pill quiet", textContent: "Quiet", title: "Nothing received in the last 24 hours" })
+      : quiet ? el("span", { className: "pill quiet", textContent: "Quiet", title: "Sent logs in the last 30 days, but nothing in the last 24 hours" })
       : n ? el("span", { className: "pill on", textContent: "Receiving" })
       : el("span", { className: "muted", textContent: "No logs yet" })))));
 }

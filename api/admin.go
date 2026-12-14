@@ -142,20 +142,42 @@ func (s *Server) handleListSources(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// handleIngestOverview gives the Ingest page's Overview tab each source's event
-// count for the last 24 hours (the source list itself comes from /api/v1/sources).
+// ingestLookback is how far back the Ingest overview looks for a source's newest event.
+const ingestLookback = 30 * 24 * time.Hour
+
+// handleIngestOverview gives the Ingest page's Overview tab each source's events in
+// the last 24 hours and its newest event (within 30 days), read from the events
+// themselves; the source list comes from /api/v1/sources.
 func (s *Server) handleIngestOverview(w http.ResponseWriter, r *http.Request) {
-	now := time.Now()
-	counts, err := s.deps.Repo.SourceCounts(r.Context(), now.Add(-24*time.Hour).UnixMilli(), now.UnixMilli()+1)
+	list, err := s.deps.Repo.ListSources(r.Context())
 	if err != nil {
 		s.internal(w, "ingest overview", err)
 		return
 	}
-	out := make(map[string]int64, len(counts))
-	for id, n := range counts {
-		out[strconv.FormatInt(id, 10)] = n
+	ids := make([]int64, len(list))
+	for i, src := range list {
+		ids[i] = src.ID
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"hours": 24, "counts": out})
+	now := time.Now()
+	act, err := s.deps.Repo.SourceActivity(r.Context(), ids, now.Add(-24*time.Hour).UnixMilli(), now.UnixMilli()+1, ingestLookback)
+	if err != nil {
+		s.internal(w, "ingest overview", err)
+		return
+	}
+	type entry struct {
+		Count int64  `json:"count"`
+		Last  *int64 `json:"last_event_at"`
+	}
+	out := make(map[string]entry, len(ids))
+	for _, id := range ids {
+		a := act[id]
+		e := entry{Count: a.Count}
+		if a.Last > 0 {
+			e.Last = &a.Last
+		}
+		out[strconv.FormatInt(id, 10)] = e
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"hours": 24, "lookback_days": 30, "sources": out})
 }
 
 func (s *Server) checkParser(ctx context.Context, w http.ResponseWriter, id *int64) bool {

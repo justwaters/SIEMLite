@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"siemlite/pkg/auth"
 	"siemlite/pkg/search"
@@ -162,28 +163,77 @@ func TestMCPSearchSourceIDs(t *testing.T) {
 	}
 }
 
-// The Ingest overview gives each source's events from the last 24 hours, to admins only.
+// The Ingest overview reads each source's 24-hour count and newest event from the
+// events themselves, so a source whose last-used time is never set (syslog, uploads)
+// still shows when it last sent, and one that went quiet is told apart from one that
+// never sent.
 func TestIngestOverview(t *testing.T) {
-	f := newSourceFilterEnv(t)
-	var res struct {
-		Hours  int              `json:"hours"`
-		Counts map[string]int64 `json:"counts"`
+	e := newEnv(t)
+	e.user("root", auth.RoleAdmin)
+	e.user("sam", auth.RoleStandard)
+	root, sam := e.client(), e.client()
+	e.login(root, "root", password)
+	e.login(sam, "sam", password)
+	mk := func(name string) int64 {
+		var res struct {
+			Source storage.Source `json:"source"`
+		}
+		if got := e.call(root, "POST", "/api/v1/sources", map[string]any{"name": name}, &res, nil); got != 201 {
+			t.Fatalf("create %s = %d", name, got)
+		}
+		return res.Source.ID
 	}
-	if got := f.call(f.root, "GET", "/api/v1/ingest/overview", nil, &res, nil); got != 200 {
+	live, quiet, never, old := mk("live"), mk("quiet"), mk("never"), mk("old")
+	now := time.Now()
+	ev := func(id int64, at time.Time) storage.Record {
+		return storage.Record{Timestamp: at.UnixMilli(), CategoryUID: 1, ClassUID: 1001, SeverityID: 1, RawData: "x", SourceID: id}
+	}
+	quietAt, liveAt := now.Add(-3*24*time.Hour), now.Add(-5*time.Minute)
+	if err := e.repo.InsertBatch(context.Background(), []storage.Record{
+		ev(live, now.Add(-2*time.Hour)), ev(live, liveAt), ev(quiet, quietAt.Add(-time.Hour)), ev(quiet, quietAt), ev(old, now.Add(-45*24*time.Hour)),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var res struct {
+		Hours   int `json:"hours"`
+		Sources map[string]struct {
+			Count int64  `json:"count"`
+			Last  *int64 `json:"last_event_at"`
+		} `json:"sources"`
+	}
+	if got := e.call(root, "GET", "/api/v1/ingest/overview", nil, &res, nil); got != 200 {
 		t.Fatalf("overview = %d", got)
 	}
-	if res.Hours != 24 {
-		t.Errorf("hours = %d", res.Hours)
+	get := func(id int64) (int64, int64) {
+		r := res.Sources[fmt.Sprint(id)]
+		if r.Last == nil {
+			return r.Count, 0
+		}
+		return r.Count, *r.Last
 	}
-	for _, id := range f.ids {
-		if n := res.Counts[fmt.Sprint(id)]; n != 1 {
-			t.Errorf("source %d count = %d, want 1 (%v)", id, n, res.Counts)
+	if n, last := get(live); n != 2 || last != liveAt.UnixMilli() {
+		t.Errorf("live = %d events, last %d (want 2, %d)", n, last, liveAt.UnixMilli())
+	}
+	if n, last := get(quiet); n != 0 || last != quietAt.UnixMilli() {
+		t.Errorf("quiet = %d events, last %d (want 0, %d)", n, last, quietAt.UnixMilli())
+	}
+	if n, last := get(never); n != 0 || last != 0 {
+		t.Errorf("never = %d, %d", n, last)
+	}
+	if n, last := get(old); n != 0 || last != 0 {
+		t.Errorf("a source last heard from beyond 30 days = %d, %d (want none)", n, last)
+	}
+	var list []storage.Source
+	e.call(root, "GET", "/api/v1/sources", nil, &list, nil)
+	for _, s := range list {
+		if (s.ID == live || s.ID == quiet) && s.LastUsedAt != nil {
+			t.Errorf("%s has a last-used time, so this doesn't test the events themselves", s.Name)
 		}
 	}
-	if got := f.call(f.sam, "GET", "/api/v1/ingest/overview", nil, nil, nil); got != 403 {
+	if got := e.call(sam, "GET", "/api/v1/ingest/overview", nil, nil, nil); got != 403 {
 		t.Errorf("standard user = %d, want 403", got)
 	}
-	if got := f.call(f.client(), "GET", "/api/v1/ingest/overview", nil, nil, nil); got != 401 {
+	if got := e.call(e.client(), "GET", "/api/v1/ingest/overview", nil, nil, nil); got != 401 {
 		t.Errorf("anonymous = %d, want 401", got)
 	}
 }

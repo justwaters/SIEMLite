@@ -3,10 +3,12 @@ package storage
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"fmt"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Overview summarizes events in a time window for the dashboard.
@@ -228,66 +230,83 @@ func (r *Repository) overviewShard(ctx context.Context, s *shard, startMs, endMs
 	return p, nil
 }
 
-// SourceCounts counts the events of every source between startMs and endMs,
-// keyed by source id (events with no source are counted under 0). Sources with
-// no events in the window are absent.
-func (r *Repository) SourceCounts(ctx context.Context, startMs, endMs int64) (map[int64]int64, error) {
+// SourceActivity is how much one source has sent lately.
+type SourceActivity struct {
+	Count int64 `json:"count"` // events in the window
+	Last  int64 `json:"last"`  // newest event's time (ms), 0 if none within the lookback
+}
+
+// SourceActivity counts each source's events between startMs and endMs and finds
+// its newest event within the lookback before endMs, from the events themselves
+// (so it holds for syslog and uploads too). Sources with no events in the lookback
+// are absent. Both use the covering index idx_events_source (a range for the count,
+// a seek for the newest event), one query per source and day file, newest day first, stopping
+// as soon as a source is found.
+func (r *Repository) SourceActivity(ctx context.Context, ids []int64, startMs, endMs int64, lookback time.Duration) (map[int64]SourceActivity, error) {
 	d := r.db.days
 	d.move.RLock()
 	defer d.move.RUnlock()
-	out := map[int64]int64{}
-	var mu sync.Mutex
-	var firstErr error
-	sem := make(chan struct{}, 4)
-	var wg sync.WaitGroup
+	out := map[int64]SourceActivity{}
 	for _, s := range d.span(startMs, endMs-1) {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func() {
-			defer func() { <-sem; wg.Done() }()
-			part, err := r.sourceCountsShard(ctx, s, startMs, endMs)
-			mu.Lock()
-			defer mu.Unlock()
-			if err != nil {
-				if firstErr == nil {
-					firstErr = err
-				}
-				return
-			}
-			for id, n := range part {
-				out[id] += n
-			}
-		}()
-	}
-	wg.Wait()
-	if firstErr != nil {
-		return nil, fmt.Errorf("source counts: %w", firstErr)
-	}
-	return out, nil
-}
-
-func (r *Repository) sourceCountsShard(ctx context.Context, s *shard, startMs, endMs int64) (map[int64]int64, error) {
-	db, err := s.reader()
-	if err != nil {
-		return nil, err
-	}
-	where := []string{"e.timestamp >= ?", "e.timestamp < ?"}
-	args := []any{startMs, endMs}
-	if lw, la := r.db.days.legacyWhere(s); lw != "" {
-		where, args = append(where, lw), append(args, la...)
-	}
-	rows, err := db.QueryContext(ctx, `SELECT COALESCE(e.source_id, 0), COUNT(*) FROM events e`+whereSQL(where)+` GROUP BY 1`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	part := map[int64]int64{}
-	for rows.Next() {
-		var id, n int64
-		if err := rows.Scan(&id, &n); err != nil {
+		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		part[id] = n
+		db, err := s.reader()
+		if err != nil {
+			return nil, fmt.Errorf("source activity: %w", err)
+		}
+		where := []string{"e.source_id = ?", "e.timestamp >= ?", "e.timestamp < ?"}
+		lw, la := d.legacyWhere(s)
+		if lw != "" {
+			where = append(where, lw)
+		}
+		for _, id := range ids {
+			args := append([]any{id, startMs, endMs}, la...)
+			var n int64
+			var last sql.NullInt64
+			if err := db.QueryRowContext(ctx, `SELECT COUNT(*), MAX(e.timestamp) FROM events e`+whereSQL(where), args...).Scan(&n, &last); err != nil {
+				return nil, fmt.Errorf("source activity: %w", err)
+			}
+			if n > 0 {
+				a := out[id]
+				a.Count += n
+				a.Last = max(a.Last, last.Int64)
+				out[id] = a
+			}
+		}
 	}
-	return part, rows.Err()
+	// Sources quiet for the window: their newest event, if within the lookback.
+	for _, s := range d.span(endMs-lookback.Milliseconds(), endMs-1) {
+		var missing []int64
+		for _, id := range ids {
+			if out[id].Last == 0 {
+				missing = append(missing, id)
+			}
+		}
+		if len(missing) == 0 {
+			break
+		}
+		db, err := s.reader()
+		if err != nil {
+			return nil, fmt.Errorf("source activity: %w", err)
+		}
+		where := []string{"e.source_id = ?", "e.timestamp < ?"}
+		lw, la := d.legacyWhere(s)
+		if lw != "" {
+			where = append(where, lw)
+		}
+		for _, id := range missing {
+			args := append([]any{id, endMs}, la...)
+			var last sql.NullInt64
+			if err := db.QueryRowContext(ctx, `SELECT MAX(e.timestamp) FROM events e`+whereSQL(where), args...).Scan(&last); err != nil {
+				return nil, fmt.Errorf("source activity: %w", err)
+			}
+			if last.Valid && last.Int64 >= endMs-lookback.Milliseconds() {
+				a := out[id]
+				a.Last = last.Int64
+				out[id] = a
+			}
+		}
+	}
+	return out, nil
 }
