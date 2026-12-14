@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -198,5 +199,14 @@ func TestParseCVETerm(t *testing.T) {
 		if _, _, _, err := ParseTerms(ctx, nil, bad, false, nil); err == nil {
 			t.Errorf("%s accepted", bad)
 		}
+	}
+}
+
+// A user limited to some sources can't ask what is blocked.
+func TestBlockedTermRefusedWhenRestricted(t *testing.T) {
+	_, _, _, err := ParseTerms(context.Background(), nil, "failed blocked=true", true, []int64{1})
+	var bad *InvalidQueryError
+	if !errors.As(err, &bad) || !strings.Contains(bad.Reason, "limited to some sources") {
+		t.Errorf("restricted blocked=true: %v", err)
 	}
 }

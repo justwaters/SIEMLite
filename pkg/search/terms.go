@@ -192,6 +192,10 @@ func ParseTerms(ctx context.Context, sources SourceLister, text string, restrict
 			continue
 		case "blocked":
 			// blocked=true: either address is blocked on a block list now; blocked=false: neither is.
+			// A user limited to some sources isn't told what is blocked, as in an IP's block status.
+			if restrict {
+				return "", nil, false, bad("isn't available to users limited to some sources")
+			}
 			var want bool
 			switch strings.ToLower(vals[0]) {
 			case "true", "1", "yes":
