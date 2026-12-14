@@ -687,6 +687,13 @@
   .integ[data-group="discover"] .integ-switch { display: none; }
   .intel-tabs { grid-auto-columns: 1fr; min-width: min(400px, 100%); padding: 2px; }
   .intel-tabs button { font-size: 14px; padding: 6px 16px; }
+  .ing-bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+  .ing-bar h2 { margin: 0; font-size: 20px; }
+  .ing-bar .hint { margin: 4px 0 0; max-width: 70ch; }
+  .ing-link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; text-align: left; }
+  .ing-link:hover, .ing-link:focus-visible { text-decoration: underline; }
+  tr.ing-picked { outline: 2px solid var(--ink); outline-offset: -2px; }
+  .pill.quiet { box-shadow: inset 0 0 0 1px var(--sev-4); color: var(--sev-4); }
   .soon { display: grid; justify-items: center; text-align: center; gap: 6px; padding: 56px 24px; }
   .soon-art { width: 96px; height: 96px; color: var(--ink-2); margin-bottom: 10px; }
   .soon h2 { margin: 0; }
@@ -982,9 +989,8 @@
   <symbol id="i-dash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10m5.3 10V4m5.4 16v-7M20 20v-4"/></symbol>
   <symbol id="i-db" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><ellipse cx="12" cy="6" rx="7.5" ry="2.8"/><path d="M4.5 6v6c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V6M4.5 12v6c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-6"/></symbol>
   <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c1.7.7 2.7 2.4 3 5.2"/></symbol>
-  <symbol id="i-sources" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h7m-7 5h7m-7 5h7"/><path d="M13.5 12h6.5m-3-3 3 3-3 3"/></symbol>
+  <symbol id="i-ingest" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h7m-7 5h7m-7 5h7"/><path d="M13.5 12h6.5m-3-3 3 3-3 3"/></symbol>
   <symbol id="i-agents" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="7" width="14" height="12" rx="3"/><path d="M12 7V4M9 12h.01M15 12h.01M9.5 15.5h5M3 12v2M21 12v2"/></symbol>
-  <symbol id="i-parsers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m8 7-4.5 5L8 17m8-10 4.5 5L16 17M13.5 5l-3 14"/></symbol>
   <symbol id="i-alerts" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></symbol>
   <symbol id="i-intel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 2.5v3m0 13v3M2.5 12h3m13 0h3"/></symbol>
   <symbol id="i-report" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4M10 12h5M10 15.5h5M10 18.5h3"/></symbol>
@@ -1034,9 +1040,8 @@
       <a class="nav-item" href="#/dashboard" data-nav="dashboard"><svg class="icon"><use href="#i-dash"/></svg>Dashboard</a>
       <a class="nav-item" href="#/database" data-nav="database"><svg class="icon"><use href="#i-db"/></svg>Database</a>
       <a class="nav-item alerts-nav" href="#/alerts" data-nav="alerts"><svg class="icon"><use href="#i-alerts"/></svg>Alerts<span class="nav-count" id="nav-alerts" hidden></span></a>
-      <a class="nav-item admin-only" href="#/sources" data-nav="sources"><svg class="icon"><use href="#i-sources"/></svg>Sources</a>
+      <a class="nav-item admin-only" href="#/ingest" data-nav="ingest"><svg class="icon"><use href="#i-ingest"/></svg>Ingest</a>
       <a class="nav-item admin-only" href="#/intel" data-nav="intel"><svg class="icon"><use href="#i-intel"/></svg>Intel</a>
-      <a class="nav-item admin-only" href="#/parsers" data-nav="parsers"><svg class="icon"><use href="#i-parsers"/></svg>Parsers</a>
       <a class="nav-item admin-only" href="#/agents" data-nav="agents"><svg class="icon"><use href="#i-agents"/></svg>Agents</a>
       <div class="admin-only nav-sep" role="separator"></div>
       <a class="nav-item admin-only" href="#/users" data-nav="users"><svg class="icon"><use href="#i-users"/></svg>Users</a>
@@ -1227,22 +1232,143 @@
       </section>
     </section>
 
-    <!-- Sources -->
-    <section id="view-sources" class="page" aria-labelledby="sources-title" hidden>
-      <div class="page-head">
-        <div><h1 id="sources-title">Sources</h1><p>Everywhere logs come from. Applications send logs with an access token; choose a parser to make a source&rsquo;s logs readable.</p></div>
-        <div class="page-actions">
-          <button class="btn" id="add-logs-btn">Add logs</button>
-          <button class="btn btn-primary" id="add-source">Add source</button>
+    <!-- Ingest -->
+    <section id="view-ingest" class="page" aria-labelledby="ingest-title" hidden>
+      <div class="page-head intel-head">
+        <div><h1 id="ingest-title">Ingest</h1><p>What comes in and how it is read: the sources that send logs, and the parsers that make their lines readable.</p></div>
+        <div class="seg intel-tabs ingest-tabs" role="tablist" aria-label="Ingest">
+          <button type="button" role="tab" id="ingtab-overview" data-tab="overview" aria-controls="ingpane-overview">Overview</button>
+          <button type="button" role="tab" id="ingtab-sources" data-tab="sources" aria-controls="ingpane-sources">Sources</button>
+          <button type="button" role="tab" id="ingtab-parsers" data-tab="parsers" aria-controls="ingpane-parsers">Parsers</button>
         </div>
       </div>
-      <div class="table-wrap">
-        <table class="data">
-          <thead><tr><th>Name</th><th>Type</th><th>Parser</th><th>Last used</th><th>Created</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
-          <tbody id="sources-body"></tbody>
-        </table>
+      <p class="notice" id="ingest-msg" role="status" hidden></p>
+      <div id="ingpane-overview" role="tabpanel" aria-labelledby="ingtab-overview">
+        <section class="panel" aria-labelledby="ing-ov-title">
+          <h2 id="ing-ov-title">What&rsquo;s coming in</h2>
+          <p class="hint">Each source&rsquo;s events over the last 24 hours, when it last sent something, and how its lines are read. A source marked Quiet sent logs before but nothing in the last 24 hours. Choose a source to manage it.</p>
+          <div class="table-wrap">
+            <table class="data" id="ing-ov-table">
+              <thead><tr><th>Source</th><th>Events (24 h)</th><th>Last event</th><th>Parser</th><th>Status</th></tr></thead>
+              <tbody id="ing-ov-body"></tbody>
+            </table>
+          </div>
+          <p class="empty-note" id="ing-ov-empty" hidden>No sources yet. <a href="#/ingest/sources">Add a source</a> to start receiving logs.</p>
+        </section>
       </div>
-      <p class="notice" id="sources-msg" role="status" hidden></p>
+      <div id="ingpane-sources" role="tabpanel" aria-labelledby="ingtab-sources" hidden>
+        <div class="ing-bar">
+          <p class="hint">Everywhere logs come from. Applications send logs with an access token; choose a parser to make a source&rsquo;s logs readable.</p>
+          <div class="page-actions">
+            <button class="btn" id="add-logs-btn">Add logs</button>
+            <button class="btn btn-primary" id="add-source">Add source</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr><th>Name</th><th>Type</th><th>Parser</th><th>Last used</th><th>Created</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody id="sources-body"></tbody>
+          </table>
+        </div>
+        <p class="notice" id="sources-msg" role="status" hidden></p>
+      </div>
+      <div id="ingpane-parsers" role="tabpanel" aria-labelledby="ingtab-parsers" hidden>
+        <div id="parsers-list">
+          <div class="ing-bar">
+            <p class="hint">A parser reads a source&rsquo;s log lines and picks out the time, IPs, user, severity and anything else
+          worth keeping. Sources without one are parsed automatically.</p>
+            <div class="page-actions">
+              <label class="btn" for="parser-upload">Upload parser</label>
+              <input type="file" id="parser-upload" accept=".json,application/json" class="visually-hidden">
+              <a class="btn btn-primary" href="#/ingest/parsers/new">New parser</a>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data">
+              <thead><tr><th>Name</th><th>Reads</th><th>Used by</th><th>Updated</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+              <tbody id="parsers-body"></tbody>
+            </table>
+          </div>
+          <p class="notice" id="parsers-msg" role="status" hidden></p>
+        </div>
+        <div id="parser-editor" hidden>
+          <div class="ing-bar">
+            <div><h2 id="parser-title">New parser</h2><p class="hint" id="parser-sub">Paste a few log lines, describe their layout, and check the preview.</p></div>
+            <div class="page-actions">
+              <a class="btn" href="#/ingest/parsers">Cancel</a>
+              <button class="btn" id="pe-export">Export</button>
+              <button class="btn btn-primary" id="pe-save">Save parser</button>
+            </div>
+          </div>
+          <p id="pe-error" class="error" role="alert" hidden></p>
+          <div class="editor">
+            <div class="panel">
+              <h2>How to read the lines</h2>
+              <label class="field-label">Start from a template
+                <select class="select" id="pe-template"><option value="">Choose a template</option></select>
+              </label>
+              <div class="two">
+                <label class="field-label">Name <input class="input" id="pe-name" maxlength="80" required></label>
+                <label class="field-label">Lines are
+                  <select class="select" id="pe-format">
+                    <option value="pattern">Text with a fixed layout</option>
+                    <option value="json">JSON objects</option>
+                    <option value="kv">key=value pairs</option>
+                  </select>
+                </label>
+              </div>
+              <label class="field-label">Description <input class="input" id="pe-desc" maxlength="200" placeholder="What logs this parser is for"></label>
+              <div id="pe-pattern-wrap" class="field-label">
+                <label for="pe-pattern">Pattern</label>
+                <input class="input pattern-input" id="pe-pattern" spellcheck="false" autocomplete="off" placeholder='{src_ip} - {user} [{time}] "{method} {path} {protocol}" {status}'>
+                <p class="hint">Write one line out and put <code>{name}</code> where values change. <code>{}</code> skips text,
+                  and <code>{name:regex}</code> sets exactly what to match, like <code>{status:\d+}</code>.</p>
+              </div>
+              <label class="check"><input type="checkbox" id="pe-strip"> Lines start with a syslog header; read it first</label>
+              <div>
+                <label class="field-label">Severity
+                  <select class="select" id="pe-sev-from">
+                    <option value="auto">Detect from the line</option>
+                    <option value="fixed">Always the same</option>
+                    <option value="field">Decide from a field</option>
+                  </select>
+                </label>
+              </div>
+              <label class="field-label" id="pe-fixed-wrap" hidden>Severity for every line
+                <select class="select" id="pe-fixed"></select>
+              </label>
+              <div id="pe-rules-wrap" class="field-label" hidden>
+                <label for="pe-sev-field">Field</label>
+                <select class="select" id="pe-sev-field"></select>
+                <span>When the value matches (regex), use</span>
+                <div class="rules" id="pe-rules"></div>
+                <div><button type="button" class="btn btn-small" id="pe-add-rule">Add rule</button>
+                  <button type="button" class="btn btn-small" id="pe-reset-rules" title="Replace the rules with the default keyword ratings">Reset</button></div>
+              </div>
+              <div>
+                <h2 style="margin-bottom:8px">Fields</h2>
+                <p class="hint" id="pe-fields-hint">Fields appear here as the preview finds them.</p>
+                <table class="data map-table" id="pe-map" hidden>
+                  <thead><tr><th>Field</th><th>Use as</th></tr></thead><tbody></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="panel">
+              <h2>Sample lines</h2>
+              <label class="visually-hidden" for="pe-samples">Sample lines</label>
+              <textarea id="pe-samples" rows="7" spellcheck="false" placeholder="Paste a few log lines from this source: one per line, or JSON objects as they come"></textarea>
+              <div class="ai-row" id="pe-ai">
+                <button type="button" class="btn" id="pe-draft">Draft a parser</button>
+                <button type="button" class="btn" id="pe-suggest" hidden>Suggest with AI</button>
+                <span class="hint" id="pe-ai-status">SIEMLite reads the sample lines and fills in the parser.</span>
+              </div>
+              <h2>Preview</h2>
+              <p class="hint" id="pe-preview-summary">Add sample lines to see how they&rsquo;re read.</p>
+              <div class="preview" id="pe-preview"></div>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- Intel -->
@@ -1300,104 +1426,6 @@
       </section>
     </section>
 
-    <!-- Parsers -->
-    <section id="view-parsers" class="page" aria-labelledby="parsers-title" hidden>
-      <div class="page-head">
-        <div><h1 id="parsers-title">Parsers</h1><p>A parser reads a source&rsquo;s log lines and picks out the time, IPs, user, severity and anything else
-          worth keeping. Sources without one are parsed automatically.</p></div>
-        <div class="page-actions">
-          <label class="btn" for="parser-upload">Upload parser</label>
-          <input type="file" id="parser-upload" accept=".json,application/json" class="visually-hidden">
-          <a class="btn btn-primary" href="#/parsers/new">New parser</a>
-        </div>
-      </div>
-      <div class="table-wrap">
-        <table class="data">
-          <thead><tr><th>Name</th><th>Reads</th><th>Used by</th><th>Updated</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
-          <tbody id="parsers-body"></tbody>
-        </table>
-      </div>
-      <p class="notice" id="parsers-msg" role="status" hidden></p>
-    </section>
-
-    <!-- Parser editor -->
-    <section id="view-parser" class="page" aria-labelledby="parser-title" hidden>
-      <div class="page-head">
-        <div><h1 id="parser-title">New parser</h1><p id="parser-sub">Paste a few log lines, describe their layout, and check the preview.</p></div>
-        <div class="page-actions">
-          <a class="btn" href="#/parsers">Cancel</a>
-          <button class="btn" id="pe-export">Export</button>
-          <button class="btn btn-primary" id="pe-save">Save parser</button>
-        </div>
-      </div>
-      <p id="pe-error" class="error" role="alert" hidden></p>
-      <div class="editor">
-        <div class="panel">
-          <h2>How to read the lines</h2>
-          <label class="field-label">Start from a template
-            <select class="select" id="pe-template"><option value="">Choose a template</option></select>
-          </label>
-          <div class="two">
-            <label class="field-label">Name <input class="input" id="pe-name" maxlength="80" required></label>
-            <label class="field-label">Lines are
-              <select class="select" id="pe-format">
-                <option value="pattern">Text with a fixed layout</option>
-                <option value="json">JSON objects</option>
-                <option value="kv">key=value pairs</option>
-              </select>
-            </label>
-          </div>
-          <label class="field-label">Description <input class="input" id="pe-desc" maxlength="200" placeholder="What logs this parser is for"></label>
-          <div id="pe-pattern-wrap" class="field-label">
-            <label for="pe-pattern">Pattern</label>
-            <input class="input pattern-input" id="pe-pattern" spellcheck="false" autocomplete="off" placeholder='{src_ip} - {user} [{time}] "{method} {path} {protocol}" {status}'>
-            <p class="hint">Write one line out and put <code>{name}</code> where values change. <code>{}</code> skips text,
-              and <code>{name:regex}</code> sets exactly what to match, like <code>{status:\d+}</code>.</p>
-          </div>
-          <label class="check"><input type="checkbox" id="pe-strip"> Lines start with a syslog header; read it first</label>
-          <div>
-            <label class="field-label">Severity
-              <select class="select" id="pe-sev-from">
-                <option value="auto">Detect from the line</option>
-                <option value="fixed">Always the same</option>
-                <option value="field">Decide from a field</option>
-              </select>
-            </label>
-          </div>
-          <label class="field-label" id="pe-fixed-wrap" hidden>Severity for every line
-            <select class="select" id="pe-fixed"></select>
-          </label>
-          <div id="pe-rules-wrap" class="field-label" hidden>
-            <label for="pe-sev-field">Field</label>
-            <select class="select" id="pe-sev-field"></select>
-            <span>When the value matches (regex), use</span>
-            <div class="rules" id="pe-rules"></div>
-            <div><button type="button" class="btn btn-small" id="pe-add-rule">Add rule</button>
-              <button type="button" class="btn btn-small" id="pe-reset-rules" title="Replace the rules with the default keyword ratings">Reset</button></div>
-          </div>
-          <div>
-            <h2 style="margin-bottom:8px">Fields</h2>
-            <p class="hint" id="pe-fields-hint">Fields appear here as the preview finds them.</p>
-            <table class="data map-table" id="pe-map" hidden>
-              <thead><tr><th>Field</th><th>Use as</th></tr></thead><tbody></tbody>
-            </table>
-          </div>
-        </div>
-        <div class="panel">
-          <h2>Sample lines</h2>
-          <label class="visually-hidden" for="pe-samples">Sample lines</label>
-          <textarea id="pe-samples" rows="7" spellcheck="false" placeholder="Paste a few log lines from this source: one per line, or JSON objects as they come"></textarea>
-          <div class="ai-row" id="pe-ai">
-            <button type="button" class="btn" id="pe-draft">Draft a parser</button>
-            <button type="button" class="btn" id="pe-suggest" hidden>Suggest with AI</button>
-            <span class="hint" id="pe-ai-status">SIEMLite reads the sample lines and fills in the parser.</span>
-          </div>
-          <h2>Preview</h2>
-          <p class="hint" id="pe-preview-summary">Add sample lines to see how they&rsquo;re read.</p>
-          <div class="preview" id="pe-preview"></div>
-        </div>
-      </div>
-    </section>
 
     <!-- Reports -->
     <section id="view-reports" class="page" aria-labelledby="reports-title" hidden>
@@ -2721,27 +2749,25 @@ async function withBusy(form, fn) {
   finally { delete form.dataset.busy; for (const b of btns) b.disabled = false; }
 }
 let routeSeq = 0;
-const VIEWS = ["dashboard", "database", "alerts", "users", "sources", "intel", "parsers", "parser", "reports", "integrations", "system", "security", "account", "ip-report", "agents"];
+const VIEWS = ["dashboard", "database", "alerts", "users", "ingest", "intel", "reports", "integrations", "system", "security", "account", "ip-report", "agents"];
 function route() {
   ++routeSeq;
   // Page-scoped timers stop when the page changes (the health and alert-count timers in start() keep going).
   clearTimeout(backupPoll); clearTimeout(tlsPoll); clearTimeout(agentsPoll); clearTimeout(previewTimer); clearTimeout(feedTimer);
   const [path, query] = location.hash.replace(/^#\/?/, "").split("?");
-  let [view, arg] = path.split("/");
-  if (!VIEWS.includes(view) || view === "parser") view = "dashboard";
-  if (view === "parsers" && arg) view = "parser";
-  if (!isAdmin && ["users", "sources", "intel", "parsers", "parser", "reports", "integrations", "system", "security", "agents"].includes(view)) view = "dashboard";
+  let [view, arg, arg2] = path.split("/");
+  if (!VIEWS.includes(view)) view = "dashboard";
+  if (!isAdmin && ["users", "ingest", "intel", "reports", "integrations", "system", "security", "agents"].includes(view)) view = "dashboard";
   if (view === "alerts" && me.limited) view = "dashboard";
   for (const v of VIEWS) $("view-" + v).hidden = v !== view;
-  const navKey = view === "parser" ? "parsers" : view;
   for (const a of document.querySelectorAll("[data-nav]")) {
-    if (a.dataset.nav === navKey) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    if (a.dataset.nav === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
   setMenu(false);
   const params = new URLSearchParams(query || "");
-  ({ dashboard: openDashboard, database: () => openDatabase(params), users: openUsers, sources: openSources, intel: () => openIntel(arg, params),
-     parsers: openParsers, parser: () => openParserEditor(arg), reports: openReports, integrations: () => openIntegrations(arg), system: openSystem, security: openAudit, account: openAccount, alerts: () => openAlerts(params), "ip-report": () => openIPReport(params), agents: () => openAgents(arg) })[view]();
-  document.title = `${({ dashboard: "Dashboard", database: "Database", users: "Users", sources: "Sources", intel: "Intel", parsers: "Parsers", parser: "Parser", reports: "Reports", integrations: "Integrations", system: "System", security: "Security audit", account: "Account", alerts: "Alerts", "ip-report": "IP Report", agents: "Agents" })[view]} · SIEMLite`;
+  ({ dashboard: openDashboard, database: () => openDatabase(params), users: openUsers, ingest: () => openIngest(arg, arg2, params), intel: () => openIntel(arg, params),
+     reports: openReports, integrations: () => openIntegrations(arg), system: openSystem, security: openAudit, account: openAccount, alerts: () => openAlerts(params), "ip-report": () => openIPReport(params), agents: () => openAgents(arg) })[view]();
+  document.title = `${({ dashboard: "Dashboard", database: "Database", users: "Users", ingest: "Ingest", intel: "Intel", reports: "Reports", integrations: "Integrations", system: "System", security: "Security audit", account: "Account", alerts: "Alerts", "ip-report": "IP Report", agents: "Agents" })[view]} · SIEMLite`;
 }
 window.addEventListener("hashchange", () => { if (me) route(); });
 function setMenu(open) {
@@ -4483,7 +4509,7 @@ async function openSources() {
       };
       if (s.kind === "upload") uploadSourceName = s.name;
       const fresh = s.last_used_at && Date.now() - s.last_used_at < 86400000;
-      return el("tr", { className: s.revoked_at ? "disabled" : "" },
+      return el("tr", { className: s.revoked_at ? "disabled" : "", "data-id": String(s.id) },
         el("td", {}, el("b", { textContent: s.name })),
         el("td", { className: "kind", textContent: KIND[s.kind] + (s.revoked_at ? ", disabled" : "") }),
         el("td", {}, s.kind === "internal" ? el("span", { className: "muted", textContent: "Built in" }) : parserSel),
@@ -4867,7 +4893,7 @@ async function openParsers() {
     el("td", { className: p.used_by ? "" : "muted", textContent: p.used_by ? `${p.used_by} ${p.used_by === 1 ? "source" : "sources"}` : "No sources" }),
     el("td", { className: "muted", textContent: ago(p.updated_at) }),
     el("td", { className: "actions" }, el("div", { className: "row-actions" },
-      el("a", { className: "btn btn-small", href: `#/parsers/${p.id}`, textContent: "Edit" }),
+      el("a", { className: "btn btn-small", href: `#/ingest/parsers/${p.id}`, textContent: "Edit" }),
       el("button", { className: "btn btn-small", textContent: "Export", onclick: () => exportParser(p.id) }),
       el("button", { className: "btn btn-small btn-danger", textContent: "Delete", onclick: () => deleteParser(p) }))))) :
     [el("tr", { className: "empty" }, el("td", { colSpan: 5, textContent: "No parsers yet. Every source is parsed automatically until you add one." }))]));
@@ -4895,7 +4921,7 @@ $("parser-upload").onchange = async (e) => {
   try {
     const def = JSON.parse(await f.text());
     const res = await apiJSON("/api/v1/parsers", { method: "POST", json: def });
-    location.hash = `#/parsers/${res.id}`;
+    location.hash = `#/ingest/parsers/${res.id}`;
   } catch (err) {
     notice($("parsers-msg"), err instanceof SyntaxError ? `${f.name} isn't a parser file (it isn't valid JSON).` : `${f.name} couldn't be added: ${err.message}`);
   }
@@ -4910,7 +4936,7 @@ let editorSeq = 0;
 // Locked while a parser is loading or failed to load: no editing, saving or exporting a blank form.
 function setEditorLocked(locked) {
   pe("save").disabled = pe("export").disabled = locked;
-  document.querySelector("#view-parser .editor").inert = locked;
+  document.querySelector("#parser-editor .editor").inert = locked;
 }
 async function openParserEditor(arg) {
   const my = ++editorSeq;
@@ -5104,8 +5130,8 @@ pe("save").onclick = async () => {
   pe("save").disabled = true;
   try {
     const res = await apiJSON(editId ? `/api/v1/parsers/${editId}` : "/api/v1/parsers", { method: editId ? "PUT" : "POST", json: def });
-    location.hash = "#/parsers";
-    setTimeout(() => notice($("parsers-msg"), `Saved ${res.definition.name}. Choose it for a source on the Sources page.`, true), 50);
+    location.hash = "#/ingest/parsers";
+    setTimeout(() => notice($("parsers-msg"), `Saved ${res.definition.name}. Choose it for a source on the Sources tab.`, true), 50);
   } catch (err) { pe("error").textContent = err.message; pe("error").hidden = false; window.scrollTo(0, 0); }
   finally { pe("save").disabled = false; }
 };
@@ -6175,6 +6201,58 @@ for (const kind of ["slack", "teams"]) {
   };
 }
 
+// --- Ingest ---
+// Overview, Sources and Parsers in one page. The parser editor opens inside the Parsers tab.
+const INGEST_TABS = ["overview", "sources", "parsers"];
+let ingestSeq = 0;
+async function openIngest(tab, id, params) {
+  if (!INGEST_TABS.includes(tab)) tab = "overview";
+  notice($("ingest-msg"), "");
+  for (const t of INGEST_TABS) {
+    $("ingpane-" + t).hidden = t !== tab;
+    const b = $("ingtab-" + t);
+    b.setAttribute("aria-selected", String(t === tab)); b.tabIndex = t === tab ? 0 : -1;
+  }
+  if (tab === "overview") await openIngestOverview();
+  else if (tab === "sources") {
+    await openSources();
+    const want = params?.get("source");
+    const row = want && [...$("sources-body").children].find((r) => r.dataset.id === want);
+    if (row) { row.classList.add("ing-picked"); row.scrollIntoView({ block: "center" }); }
+  } else if (id) {
+    $("parsers-list").hidden = true; $("parser-editor").hidden = false;
+    await openParserEditor(id);
+  } else {
+    $("parsers-list").hidden = false; $("parser-editor").hidden = true;
+    await openParsers();
+  }
+}
+for (const b of document.querySelectorAll(".ingest-tabs button")) b.onclick = () => { location.hash = "#/ingest/" + b.dataset.tab; };
+// A source that has sent logs before but none in the last 24 hours is quiet.
+async function openIngestOverview() {
+  const my = ++ingestSeq;
+  let list, ov;
+  try { [list, ov] = await Promise.all([apiJSON("/api/v1/sources"), apiJSON("/api/v1/ingest/overview")]); }
+  catch (err) { if (my === ingestSeq) notice($("ingest-msg"), err.message); return; }
+  if (my !== ingestSeq) return;
+  const rows = list.map((s) => {
+    const n = ov.counts[String(s.id)] || 0;
+    const parser = s.kind === "internal" ? "Built in" : s.parser_none ? "None" : s.parser_id ? (s.parser_name || "A parser") : "Automatic";
+    return { s, n, parser, quiet: !s.revoked_at && n === 0 && !!s.last_used_at };
+  }).sort((a, b) => b.n - a.n || a.s.name.localeCompare(b.s.name));
+  $("ing-ov-empty").hidden = rows.length > 0;
+  $("ing-ov-table").hidden = rows.length === 0;
+  $("ing-ov-body").replaceChildren(...rows.map(({ s, n, parser, quiet }) => el("tr", { className: s.revoked_at ? "disabled" : "" },
+    el("td", {}, el("a", { className: "ing-link", href: `#/ingest/sources?source=${s.id}`, textContent: s.name })),
+    el("td", { className: n ? "" : "muted", textContent: n.toLocaleString() }),
+    el("td", { className: "muted", textContent: ago(s.last_used_at), title: s.last_used_at ? new Date(s.last_used_at).toString() : "" }),
+    el("td", { className: parser === "Automatic" || parser === "None" || parser === "Built in" ? "muted" : "", textContent: parser }),
+    el("td", {}, s.revoked_at ? el("span", { className: "pill", textContent: "Disabled" })
+      : quiet ? el("span", { className: "pill quiet", textContent: "Quiet", title: "Nothing received in the last 24 hours" })
+      : n ? el("span", { className: "pill on", textContent: "Receiving" })
+      : el("span", { className: "muted", textContent: "No logs yet" })))));
+}
+
 // --- Intel ---
 let feedTimer = 0, tfDirty = false;
 const INTEL_TABS = ["feeds", "friendlies", "cve"];
@@ -6190,7 +6268,7 @@ async function openIntel(tab, params) {
   else if (tab === "friendlies") await loadFriendly();
   else if (tab === "cve") { $("cve-q").value = params?.get("q") || ""; await loadCVEs(); }
 }
-for (const b of document.querySelectorAll(".intel-tabs button")) b.onclick = () => { location.hash = "#/intel/" + b.dataset.tab; };
+for (const b of document.querySelectorAll("#view-intel .intel-tabs button")) b.onclick = () => { location.hash = "#/intel/" + b.dataset.tab; };
 
 // --- CVE List (Intel) ---
 // CISA's known exploited vulnerabilities by EPSS score: the ones attempted here, then

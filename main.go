@@ -649,7 +649,7 @@ func LoggenTokenPath(dbPath string) string {
 // bootstrapLogGenerator sets up, once per database, a "Log generator" parser
 // and an access token source that uses it, and saves the token where loggen
 // finds it, so a new install has test data one command away. The token can
-// only send logs; disable the source (Manage on the Sources page) to turn it
+// only send logs; disable the source (Manage on the Sources tab of the Ingest page) to turn it
 // off. Deleting the source or parser doesn't bring them back.
 func bootstrapLogGenerator(ctx context.Context, repo *storage.Repository, dbPath string) error {
 	if done, err := repo.Setting(ctx, "loggen_setup", ""); err != nil || done != "" {

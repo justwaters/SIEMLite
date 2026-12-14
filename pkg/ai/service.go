@@ -612,7 +612,7 @@ func (s *Service) SetEnabled(ctx context.Context, on bool) error {
 	return s.SetTask(ctx, TaskParser, c.Tasks[TaskParser].Worker, on)
 }
 
-// Status is what the Parsers page needs: whether to offer suggestions.
+// Status is what the Parsers tab needs: whether to offer suggestions.
 type Status struct {
 	Enabled  bool   `json:"enabled"`
 	Ready    bool   `json:"ready"`

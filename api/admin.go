@@ -142,6 +142,22 @@ func (s *Server) handleListSources(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// handleIngestOverview gives the Ingest page's Overview tab each source's event
+// count for the last 24 hours (the source list itself comes from /api/v1/sources).
+func (s *Server) handleIngestOverview(w http.ResponseWriter, r *http.Request) {
+	now := time.Now()
+	counts, err := s.deps.Repo.SourceCounts(r.Context(), now.Add(-24*time.Hour).UnixMilli(), now.UnixMilli()+1)
+	if err != nil {
+		s.internal(w, "ingest overview", err)
+		return
+	}
+	out := make(map[string]int64, len(counts))
+	for id, n := range counts {
+		out[strconv.FormatInt(id, 10)] = n
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"hours": 24, "counts": out})
+}
+
 func (s *Server) checkParser(ctx context.Context, w http.ResponseWriter, id *int64) bool {
 	if id == nil {
 		return true

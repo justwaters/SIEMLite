@@ -1,5 +1,5 @@
 // Package sources decides how lines from each source are parsed: with the
-// parser assigned to the source on the Sources page, or automatically.
+// parser assigned to the source on the Sources tab of the Ingest page, or automatically.
 package sources
 
 import (

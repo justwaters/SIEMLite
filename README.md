@@ -196,8 +196,7 @@ usually within seconds, then who issued it and until when. Or set it from the st
   acknowledge it while you look into it (a reason is optional), then close it with a note saying why (both are kept with the alert and in the audit log). The **Rules** tab lists the rules; admins add, edit and switch them off.
   Users limited to some sources don't see alerts, since a rule looks at every source.
 - **Users** (admins): add people, set their role, limit what they can see, change passwords, and keep the built-in admin account to the server itself.
-- **Sources** (admins): add sources (each gets an access token and ready-to-paste code), see when each source last sent logs, choose how each source's lines are read (Automatic, None or a parser), add logs by hand, and enable, disable or delete a token (Manage).
-- **Parsers** (admins): build, upload, export and edit parsers.
+- **Ingest** (admins): what comes in and how it is read, in three tabs. **Overview** is a summary of every source: its events in the last 24 hours, when it last sent logs, which parser reads it (Automatic, None or a named parser), and a **Quiet** flag for a source that sent logs before but nothing in the last 24 hours; choose a source to open it on the Sources tab. **Sources** is where you add sources (each gets an access token and ready-to-paste code), choose how each source's lines are read, add logs by hand, and enable, disable or delete a token (Manage). **Parsers** is where you build, upload, export and edit parsers; the parser editor opens inside this tab. The tabs live at `#/ingest/overview`, `#/ingest/sources` and `#/ingest/parsers`.
 - **Reports** (admins): a summary of a period (events, threats, alerts) that you preview on the page, download as a PDF, or schedule to be emailed. See [Reports](#reports).
 - **Agents** (admins): the models that do work for SIEMLite (workers), the tasks they do (parser drafting, alert suggestions, explaining alerts), and budgets and scrambling. See [Agents](#agents).
 - **Integrations** (admins): connect SIEMLite to other services. Each integration is a card you set up and then turn on or off: email, Slack, Microsoft Teams, sign-in with Microsoft Entra ID, and Agent access (MCP).
@@ -208,7 +207,7 @@ usually within seconds, then who issued it and until when. Or set it from the st
 
 ### Send logs from an app
 
-On the **Sources** page, choose **Add source**, name it after the app and optionally pick a parser. The next screen,
+On the **Sources** tab of the **Ingest** page, choose **Add source**, name it after the app and optionally pick a parser. The next screen,
 **Connect**, shows the address to send logs to (`<address>/api/v1/logs`), the access token, which is shown once, and a
 snippet that sends a log in curl, Python, Go, JavaScript or React, with the address and token already filled in. The
 address starts as the one in your browser; change it to the address your apps use to reach SIEMLite if that differs.
@@ -268,7 +267,7 @@ Point rsyslog, syslog-ng, firewalls, switches or anything else that speaks syslo
   certificate as the web UI). Each listener is off unless its flag is set.
 - Syslog has no authentication, so only senders on loopback and private networks (10/8, 172.16/12, 192.168/16,
   100.64/10, fc00::/7, link-local) are accepted by default. To choose exactly who may send, open **Manage** on the
-  Syslog source (Sources page) and list the IP addresses or networks, one per line; the change applies at once, and a
+  Syslog source (Sources tab of the Ingest page) and list the IP addresses or networks, one per line; the change applies at once, and a
   list saved there replaces `-syslog-allow 192.0.2.0/24,198.51.100.4`. Refused senders are counted and logged once a minute.
 - The syslog hostname becomes the event's **host** and the app name or tag (`sshd[311]:`) its **source**. The
   sender's address is kept as `device.ip`.
@@ -342,6 +341,7 @@ structured data) is not kept: if you need it, give that source a custom parser.
 | `GET /api/v1/stats?hours=24` | any signed-in user | Dashboard figures for the last 1-2160 hours. |
 | `GET /api/v1/ip/{address}` | any signed-in user | What SIEMLite knows about one address: `private`, `location`, `autonomous_system` and `threat_intel` (the threat lists it is on). It reads no events. |
 | `GET /api/v1/sources` | any signed-in user | Admins get every source; others get the names of the sources they can see. |
+| `GET /api/v1/ingest/overview` | admin | What the Ingest page's Overview tab adds to the source list: `{"hours": 24, "counts": {"<source id>": events in the last 24 hours}}`; sources with no events are absent. |
 | `POST /api/v1/sources/{id}/token` | admin | Give an access token a new token, returned once as `{"source", "token"}`. The old token stops working at once; the source, its settings and its logs stay, and a disabled source stays disabled. `400` for built-in sources, `404` for a missing one. |
 | `POST /api/v1/sources`, `PATCH`/`DELETE /api/v1/sources/{id}` | admin | Create an access token (`{"name", "parser_id", "parser_none"}`), rename, set how its lines are read (`"parser_id": 3` for a parser, `"parser_id": null` for Automatic, `"parser_none": true` for None; not both together), and switch a token on or off (`"enabled": true` or `false`; to disable a token use `PATCH`, not `DELETE`). `DELETE` removes the source and its token for good (it used to revoke the token); it returns `409` naming the alert rules that are scoped to the source, and `400` for built-in sources. Only access tokens can be enabled, disabled or deleted. A source shows `parser_none` and `enabled` in its JSON (`revoked_at` is set while it's disabled). |
 | `GET`/`POST /api/v1/users`, `PATCH`/`DELETE /api/v1/users/{id}`, `POST /api/v1/users/{id}/password` | admin | Manage users: `{"username", "password", "role", "limited", "sources"}`. A limited standard user sees only `sources`. Updates change only the fields sent. |
@@ -409,7 +409,7 @@ still apply, and [threat intel](#threat-intel) still checks the line.
 ## Parsers
 
 A parser tells SIEMLite how to read one source's lines: where the time, IPs, user and severity are, and which other
-values to keep. Choose how a source's lines are read on the Sources page:
+values to keep. Choose how a source's lines are read on the Sources tab of the Ingest page:
 
 - **Automatic** (the default): SIEMLite detects syslog and JSON, addresses, users and severity, as described under
   [Log parsing](#log-parsing).
@@ -417,7 +417,7 @@ values to keep. Choose how a source's lines are read on the Sources page:
   in the API).
 - **A parser** you built, as below.
 
-Build one on the Parsers page: paste a few sample lines, describe them, and the preview shows how each line is read.
+Build one on the Parsers tab of the Ingest page: paste a few sample lines, describe them, and the preview shows how each line is read.
 
 Or let SIEMLite build it: paste the samples and choose **Draft a parser**. It needs no AI model. SIEMLite works out the
 format (JSON, key=value, syslog or free text) and, for JSON and key=value lines, which keys hold what, from both their names
@@ -615,7 +615,7 @@ loggen -eps 1 -to stdout             # just look at the lines
   it, and saves the token as `siemlite-loggen.token` next to the database. loggen reads that file and trusts
   `siemlite.crt`, looking in the current folder and in `/data`, so it needs no options on the same machine. With Docker
   it's in the image: `docker compose exec siemlite loggen -eps 10`. The token can only send logs. To turn it off,
-  choose **Manage** on its row on the Sources page, then **Disable**. While it's disabled loggen keeps retrying and
+  choose **Manage** on its row on the Sources tab of the Ingest page, then **Disable**. While it's disabled loggen keeps retrying and
   carries on by itself once you choose **Enable**. **Delete** removes its token for good; then create a new access
   token with the Log generator parser and give it to loggen with `-token` or `LOGGEN_TOKEN`. The source isn't created
   again.
@@ -1147,7 +1147,7 @@ server's own error if it fails (a wrong password, a port that isn't listening, a
 
 People sign in with a username and password. Manage them on the Users page or from the command line. There are two roles:
 
-- **Admin**: everything, including the Users, Sources, Parsers and System pages.
+- **Admin**: everything, including the Users, Ingest and System pages.
 - **Standard**: the Dashboard and Database. A standard user can be limited to the events from chosen sources; they then
   see only those sources' events, in search and on the dashboard.
 
@@ -1203,7 +1203,7 @@ Changes are in the [audit log](#audit-log) (`system.signin`), and so are refused
 ## Sources
 
 Every event belongs to a source: an **access token** an application sends with, the **Syslog** listener, **Added in
-the UI** (logs pasted or uploaded on the Sources page) or **INTERNAL** (SIEMLite's own audit log). Each shows when it
+the UI** (logs pasted or uploaded on the Sources tab of the Ingest page) or **INTERNAL** (SIEMLite's own audit log). Each shows when it
 was last used, so you can see which are active, and each (except INTERNAL) can have a parser, or be set to Automatic or None. A new install also has a
 **Log generator** token source for [test logs](#test-logs).
 

@@ -19,7 +19,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-PAGES = ["dashboard", "database", "alerts", "users", "sources", "intel", "parsers", "reports", "system"]
+PAGES = ["dashboard", "database", "alerts", "users", "ingest", "intel", "reports", "system"]
 failures = []
 
 
@@ -244,6 +244,58 @@ def main(binary, loggen):
                 page.wait_for_timeout(400)
                 check(page.is_visible(f"#view-{name}"), f"{name} page opens")
 
+            # Ingest: Overview, Sources and Parsers in one admin page, replacing the Sources and Parsers pages.
+            nav = page.locator("#side .nav-item").all_inner_texts()
+            nav = [t.strip() for t in nav]
+            check("Ingest" in nav and "Sources" not in nav and "Parsers" not in nav, f"the sidebar shows Ingest, not Sources or Parsers ({nav})")
+            check(nav.index("Ingest") < nav.index("Intel"), "Ingest sits where Sources used to be, before Intel")
+            page.goto(url + "#/ingest")
+            page.wait_for_selector("#view-ingest:not([hidden])")
+            gen_ov = page.locator("#ing-ov-body tr").filter(has=page.locator("td:first-child", has_text=re.compile(r"^\s*Log generator\s*$"))).first
+            gen_ov.wait_for()
+            cells = [c.strip() for c in gen_ov.locator("td").all_inner_texts()]
+            check(page.get_attribute("#ingtab-overview", "aria-selected") == "true" and not page.is_hidden("#ingpane-overview"), "#/ingest opens the Overview tab")
+            check(page.title() == "Ingest \u00b7 SIEMLite", f"the page title is Ingest ({page.title()})")
+            check(page.get_attribute("a[data-nav=ingest]", "aria-current") == "page", "Ingest is marked as the current page")
+            check(int(cells[1].replace(",", "")) > 0, f"the overview counts the generator's events from the last 24 hours ({cells[1]})")
+            check(cells[2] in ("Just now",) or "ago" in cells[2], f"the overview shows when it last sent ({cells[2]})")
+            check(cells[3] == "Log generator", f"the overview shows the parser it uses ({cells[3]})")
+            check(cells[4] == "Receiving" and page.locator("#ing-ov-body .pill.quiet").count() == 0, f"an active source isn't flagged quiet ({cells[4]})")
+            check(page.locator('#view-ingest [role=tablist] [role=tab]').all_inner_texts() == ["Overview", "Sources", "Parsers"], "the page has Overview, Sources and Parsers tabs")
+            check(page.evaluate("[...document.querySelectorAll('.ingest-tabs [role=tab]')].map(t => t.tabIndex)") == [0, -1, -1], "only the chosen Ingest tab is in the tab order")
+            gen_ov.locator("a").click()
+            page.wait_for_selector("#ingpane-sources:not([hidden])")
+            page.wait_for_selector("#sources-body tr.ing-picked")
+            check(page.url.endswith("#/ingest/sources?source=" + page.locator("#sources-body tr.ing-picked").get_attribute("data-id")) and
+                  "Log generator" in page.locator("#sources-body tr.ing-picked").inner_text(), "choosing a source on the Overview opens it on the Sources tab")
+            page.click("#ingtab-parsers")
+            page.wait_for_selector("#ingpane-parsers:not([hidden]) #parsers-body tr")
+            check(page.url.endswith("#/ingest/parsers") and page.is_hidden("#ingpane-sources") and page.is_visible("#parsers-list"), "the Parsers tab lists the parsers")
+            page.click("#ingtab-sources")
+            page.wait_for_selector("#ingpane-sources:not([hidden]) #sources-body tr")
+            check(page.url.endswith("#/ingest/sources") and page.get_attribute("#ingtab-sources", "aria-selected") == "true", "the Sources tab lists the sources")
+            page.goto(url + "#/ingest/parsers/new")
+            page.wait_for_selector("#ingpane-parsers:not([hidden]) #pe-name")
+            check(page.is_visible("#parser-editor") and page.is_hidden("#parsers-list") and page.get_attribute("#ingtab-parsers", "aria-selected") == "true",
+                  "the parser editor opens inside the Parsers tab")
+            page.goto(url + "#/ingest/overview")
+            page.wait_for_selector("#ingpane-overview:not([hidden])")
+            for old in ("sources", "parsers", "parsers/new"):
+                page.goto(url + "#/" + old)
+                page.wait_for_selector("#view-dashboard:not([hidden])")
+                check(page.is_hidden("#view-ingest"), f"the old #/{old} address lands on the dashboard")
+            # A user who isn't an admin can't see or reach Ingest.
+            made = page.request.post(url + "api/v1/users", data={"username": "sam", "password": password, "role": "standard", "limited": False})
+            check(made.status == 201, f"a standard user is created ({made.status})")
+            sam = session(user="sam")
+            sam.wait_for_selector("#ver:not(:empty)")
+            check(sam.locator("a[data-nav=ingest]").is_hidden(), "a standard user doesn't see Ingest in the sidebar")
+            sam.goto(url + "#/ingest")
+            sam.wait_for_selector("#view-dashboard:not([hidden])")
+            check(sam.is_hidden("#view-ingest"), "a standard user who opens #/ingest lands on the dashboard")
+            check(sam.request.get(url + "api/v1/ingest/overview").status == 403, "the ingest overview API refuses a standard user")
+            sam.context.close()
+
             # The Look selector is on Original until Glass is chosen, then stays on after a reload, and turns off again.
             page.goto(url + "#/account")
             page.wait_for_selector("#view-account:not([hidden])")
@@ -261,8 +313,8 @@ def main(binary, loggen):
 
             # The generator's attacks raise alerts (the engine checks every 10s),
             # and an alert links to its events.
-            page.goto(url + "#/sources")
-            row = page.locator("#view-sources tbody tr").filter(
+            page.goto(url + "#/ingest/sources")
+            row = page.locator("#sources-body tr").filter(
                 has=page.locator("td:first-child", has_text=re.compile(r"^\s*Log generator\s*$"))).first
             row.wait_for()
             sel = row.locator("select")
@@ -271,7 +323,7 @@ def main(binary, loggen):
                   f"the Log generator source is set up with its parser (parser: {chosen!r})")
             # The parser dropdown offers Automatic and None before the parsers,
             # and choosing None sticks across a reload.
-            ui_row = lambda: page.locator("#view-sources tbody tr").filter(
+            ui_row = lambda: page.locator("#sources-body tr").filter(
                 has=page.locator("td:first-child", has_text=re.compile(r"^\s*Added in the UI\s*$"))).first
             ui_sel = ui_row().locator("select")
             options = ui_sel.evaluate("s => [...s.options].map(o => o.text)")
@@ -284,18 +336,18 @@ def main(binary, loggen):
             page.wait_for_selector("#sources-msg:not([hidden])")
             check("no parser" in page.inner_text("#sources-msg"), "choosing None says so")
             page.reload()
-            page.wait_for_selector("#view-sources tbody tr")
+            page.wait_for_selector("#sources-body tr")
             chosen = ui_row().locator("select").evaluate("s => s.options[s.selectedIndex].text")
             check(chosen == "None", f"None is still chosen after a reload ({chosen!r})")
             ui_row().locator("select").select_option(label="Automatic")
             page.wait_for_selector("#sources-msg:not([hidden]):has-text('automatic')")
             page.reload()
-            page.wait_for_selector("#view-sources tbody tr")
+            page.wait_for_selector("#sources-body tr")
             chosen = ui_row().locator("select").evaluate("s => s.options[s.selectedIndex].text")
             check(chosen == "Automatic", f"choosing Automatic again clears it ({chosen!r})")
 
             # An access token is managed in a popup: Enable, Disable, New token or Delete.
-            gen_row = lambda: page.locator("#view-sources tbody tr").filter(
+            gen_row = lambda: page.locator("#sources-body tr").filter(
                 has=page.locator("td:first-child", has_text=re.compile(r"^\s*Log generator\s*$"))).first
             buttons = gen_row().locator("button").all_inner_texts()
             check("Manage" in buttons and "Revoke" not in buttons, f"the Log generator row has Manage and no Revoke ({buttons})")
@@ -346,7 +398,7 @@ def main(binary, loggen):
             page.evaluate("""() => fetch('/api/v1/sources', {method: 'POST', headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({name: 'Throwaway'})})""")
             page.reload()
-            throw_row = lambda: page.locator("#view-sources tbody tr").filter(
+            throw_row = lambda: page.locator("#sources-body tr").filter(
                 has=page.locator("td:first-child", has_text=re.compile(r"^\s*Throwaway\s*$")))
             throw_row().get_by_role("button", name="Manage").click()
             dlg.locator("#manage-delete").click()
@@ -356,7 +408,7 @@ def main(binary, loggen):
 
             # Parser editor: with no sample lines, Draft a parser offers to pull
             # them from a source; No leaves the box empty, Yes fills it and drafts.
-            page.goto(url + "#/parsers/new")
+            page.goto(url + "#/ingest/parsers/new")
             page.wait_for_selector("#pe-draft")
             page.fill("#pe-samples", "")
             page.click("#pe-draft")
@@ -387,8 +439,8 @@ def main(binary, loggen):
             check(page.inner_text("#pe-ai-status").startswith("Drafted"), f"the draft runs on the pulled lines ({page.inner_text('#pe-ai-status')})")
 
             # Add source: the button, the form, then the Connect screen.
-            page.goto(url + "#/sources")
-            page.wait_for_selector("#view-sources tbody tr")
+            page.goto(url + "#/ingest/sources")
+            page.wait_for_selector("#sources-body tr")
             check(page.inner_text("#add-source").strip() == "Add source", "the Sources button reads Add source")
             page.click("#add-source")
             add = page.locator("#dlg-source")
@@ -429,7 +481,7 @@ def main(binary, loggen):
             check(page.evaluate("[...document.querySelectorAll('#t-tabs [role=tab]')].map(t => t.tabIndex)") == [0, -1, -1, -1, -1], "only the chosen tab is in the tab order")
             page.click("#tab-go")
             page.reload()
-            page.wait_for_selector("#view-sources tbody tr")
+            page.wait_for_selector("#sources-body tr")
             check(page.evaluate("localStorage.getItem('siemlite.connect-tab')") == "go", "the chosen tab is remembered")
 
             # Editing the address changes every snippet.
@@ -1503,8 +1555,8 @@ def main(binary, loggen):
                 check(wide <= 0, f"{name} page fits a phone screen (overflow {wide}px)")
 
             # The Connect screen fits a phone, and its code scrolls inside itself.
-            phone.goto(url + "#/sources")
-            phone.wait_for_selector("#view-sources tbody tr")
+            phone.goto(url + "#/ingest/sources")
+            phone.wait_for_selector("#sources-body tr")
             phone.click("#add-source")
             phone.fill("#s-name", "Phone app")
             phone.click("#s-save")

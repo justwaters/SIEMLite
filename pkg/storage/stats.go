@@ -227,3 +227,67 @@ func (r *Repository) overviewShard(ctx context.Context, s *shard, startMs, endMs
 	}
 	return p, nil
 }
+
+// SourceCounts counts the events of every source between startMs and endMs,
+// keyed by source id (events with no source are counted under 0). Sources with
+// no events in the window are absent.
+func (r *Repository) SourceCounts(ctx context.Context, startMs, endMs int64) (map[int64]int64, error) {
+	d := r.db.days
+	d.move.RLock()
+	defer d.move.RUnlock()
+	out := map[int64]int64{}
+	var mu sync.Mutex
+	var firstErr error
+	sem := make(chan struct{}, 4)
+	var wg sync.WaitGroup
+	for _, s := range d.span(startMs, endMs-1) {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			part, err := r.sourceCountsShard(ctx, s, startMs, endMs)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				return
+			}
+			for id, n := range part {
+				out[id] += n
+			}
+		}()
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return nil, fmt.Errorf("source counts: %w", firstErr)
+	}
+	return out, nil
+}
+
+func (r *Repository) sourceCountsShard(ctx context.Context, s *shard, startMs, endMs int64) (map[int64]int64, error) {
+	db, err := s.reader()
+	if err != nil {
+		return nil, err
+	}
+	where := []string{"e.timestamp >= ?", "e.timestamp < ?"}
+	args := []any{startMs, endMs}
+	if lw, la := r.db.days.legacyWhere(s); lw != "" {
+		where, args = append(where, lw), append(args, la...)
+	}
+	rows, err := db.QueryContext(ctx, `SELECT COALESCE(e.source_id, 0), COUNT(*) FROM events e`+whereSQL(where)+` GROUP BY 1`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	part := map[int64]int64{}
+	for rows.Next() {
+		var id, n int64
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		part[id] = n
+	}
+	return part, rows.Err()
+}

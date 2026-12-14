@@ -318,7 +318,7 @@ func siemliteSender(u *url.URL, token, tokenFile, caFile string, insecure bool, 
 			tokenFile = find("siemlite-loggen.token")
 		}
 		if tokenFile == "" {
-			return nil, errors.New("no access token: pass -token or -token-file (SIEMLite writes siemlite-loggen.token next to its database on first start; or create one on the Sources page)")
+			return nil, errors.New("no access token: pass -token or -token-file (SIEMLite writes siemlite-loggen.token next to its database on first start; or create one on the Sources tab of the Ingest page)")
 		}
 		b, err := os.ReadFile(tokenFile)
 		if err != nil {

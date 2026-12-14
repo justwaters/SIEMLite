@@ -161,3 +161,29 @@ func TestMCPSearchSourceIDs(t *testing.T) {
 		t.Error("a non-numeric array was accepted")
 	}
 }
+
+// The Ingest overview gives each source's events from the last 24 hours, to admins only.
+func TestIngestOverview(t *testing.T) {
+	f := newSourceFilterEnv(t)
+	var res struct {
+		Hours  int              `json:"hours"`
+		Counts map[string]int64 `json:"counts"`
+	}
+	if got := f.call(f.root, "GET", "/api/v1/ingest/overview", nil, &res, nil); got != 200 {
+		t.Fatalf("overview = %d", got)
+	}
+	if res.Hours != 24 {
+		t.Errorf("hours = %d", res.Hours)
+	}
+	for _, id := range f.ids {
+		if n := res.Counts[fmt.Sprint(id)]; n != 1 {
+			t.Errorf("source %d count = %d, want 1 (%v)", id, n, res.Counts)
+		}
+	}
+	if got := f.call(f.sam, "GET", "/api/v1/ingest/overview", nil, nil, nil); got != 403 {
+		t.Errorf("standard user = %d, want 403", got)
+	}
+	if got := f.call(f.client(), "GET", "/api/v1/ingest/overview", nil, nil, nil); got != 401 {
+		t.Errorf("anonymous = %d, want 401", got)
+	}
+}

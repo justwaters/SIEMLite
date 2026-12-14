@@ -1,6 +1,6 @@
 package parser
 
-// Templates are ready-made parsers to start from on the Parsers page.
+// Templates are ready-made parsers to start from on the Parsers tab of the Ingest page.
 var Templates = []Definition{
 	{
 		Name:        "Web server access log",

@@ -272,7 +272,7 @@ func (s *Server) allowed(addr netip.Addr) bool {
 	// Log at most once a minute so a flood cannot fill the log.
 	now := time.Now().Unix()
 	if last := s.lastDenyLog.Load(); now-last >= 60 && s.lastDenyLog.CompareAndSwap(last, now) {
-		s.cfg.Logger.Warn("syslog sender not in allowlist; dropping (see Manage on the Syslog source)", "sender", addr)
+		s.cfg.Logger.Warn("syslog sender not in allowlist; dropping (see Manage on the Syslog source, on the Sources tab of the Ingest page)", "sender", addr)
 	}
 	return false
 }

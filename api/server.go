@@ -197,6 +197,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/suggest", a.Require(auth.PermSearch, http.HandlerFunc(s.handleSuggest)))
 	mux.Handle("GET /api/v1/ip/{ip}", a.Require(auth.PermSearch, http.HandlerFunc(s.handleIPInfo)))
 	admin := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, a.Require(auth.PermAdmin, h)) }
+	admin("GET /api/v1/ingest/overview", s.handleIngestOverview)
 	admin("POST /api/v1/sources", s.handleCreateSource)
 	admin("PATCH /api/v1/sources/{id}", s.handleUpdateSource)
 	admin("POST /api/v1/sources/{id}/token", s.handleRotateSourceKey)

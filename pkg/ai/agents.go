@@ -22,7 +22,7 @@ import (
 
 // The tasks.
 const (
-	TaskParser  = "parser"  // parser drafting, from the Parsers page
+	TaskParser  = "parser"  // parser drafting, from the Parsers tab of the Ingest page
 	TaskAlerts  = "alerts"  // alert suggestions, on a schedule
 	TaskExplain = "explain" // explaining an alert, from its popup
 )
@@ -36,7 +36,7 @@ type TaskInfo struct {
 
 // TaskList is every task, in the page's order.
 var TaskList = []TaskInfo{
-	{TaskParser, "Parser drafting", "Suggests a parser from sample log lines, from the Suggest with AI button on the Parsers page."},
+	{TaskParser, "Parser drafting", "Suggests a parser from sample log lines, from the Suggest with AI button on the Parsers tab of the Ingest page."},
 	{TaskAlerts, "Alert suggestions", "Now and then reads a summary of recent logs and proposes alert rules for you to accept."},
 	{TaskExplain, "Alert explainer", "Adds Explain this alert to an alert's popup: what happened, why the rule fired and what to check first."},
 }
