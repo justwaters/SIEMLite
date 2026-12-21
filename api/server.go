@@ -557,9 +557,10 @@ func decodeEvents(body []byte, max int) (events []ocsf.Event, tooMany bool, err 
 	return events, false, nil
 }
 
-// countLines counts the lines in b that handleLogs would parse: those that aren't blank.
-func countLines(b []byte) int {
-	n := 0
+// nonBlankLines returns the lines of b that aren't blank, without the newline, or ok=false as soon
+// as there are more than max of them. Blank lines cost nothing: they are skipped as they are read,
+// so a body of newlines can't make the handler allocate for each one.
+func nonBlankLines(b []byte, max int) (lines [][]byte, ok bool) {
 	for len(b) > 0 {
 		line := b
 		if i := bytes.IndexByte(b, '\n'); i >= 0 {
@@ -567,11 +568,15 @@ func countLines(b []byte) int {
 		} else {
 			b = nil
 		}
-		if len(bytes.TrimSpace(line)) > 0 {
-			n++
+		if len(bytes.TrimSpace(line)) == 0 {
+			continue
 		}
+		if len(lines) == max {
+			return nil, false
+		}
+		lines = append(lines, line)
 	}
-	return n
+	return lines, true
 }
 
 // handleLogs stores raw log text: one log per line. Syslog, JSON lines and
@@ -614,11 +619,11 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 			lines[i] = []byte(o)
 		}
 	} else {
-		if countLines(body) > maxLogLines {
+		var ok bool
+		if lines, ok = nonBlankLines(body, maxLogLines); !ok {
 			writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("at most %d lines per request", maxLogLines))
 			return
 		}
-		lines = bytes.Split(body, []byte("\n"))
 	}
 	events := make([]*ocsf.Event, 0, len(lines))
 	extras := make([]map[string]string, 0, len(lines))
