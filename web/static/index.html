@@ -3761,6 +3761,7 @@ const srcSel = (() => {
 const FILTERS = { "f-source": "source", "f-severity": "severity", "f-category": "category", "f-src_ip": "src_ip", "f-dst_ip": "dst_ip",
                   "f-user": "user", "f-program": "program", "f-host": "host", "f-country": "country" };
 const PAGE = 100; // events loaded at a time
+const SEARCH_DEPTH = 10000; // the server reads no deeper than this many events (offset plus limit)
 let offset = 0, shown = new Set(), searchSeq = 0, moreBusy = false, activeQuery = "";
 async function openDatabase(params) {
   await fillSourceFilter();
@@ -3853,11 +3854,12 @@ async function runSearch() {
       : "No events match. Widen the dates or remove a filter.";
     body.replaceChildren(el("tr", { className: "empty" }, el("td", { colSpan: 7, textContent: msg })));
   } else body.replaceChildren(...data.events.map(renderRow));
-  showCount(data, data.count === PAGE);
+  showCount(data, data.count === PAGE && offset + PAGE <= SEARCH_DEPTH);
 }
 function showCount(data, more) {
   $("summary").textContent = shown.size
     ? `${more ? "Showing " : ""}${nf.format(shown.size)} ${shown.size === 1 ? "event" : "events"}, found in ${data.took_ms.toFixed(1)} ms`
+      + (!more && offset + PAGE > SEARCH_DEPTH && data.count === PAGE ? `. That is as deep as a search reads: narrow it with dates or a filter.` : "")
     : `Nothing found in ${data.took_ms.toFixed(1)} ms`;
   $("more-wrap").hidden = !more;
   $("more").disabled = false; $("more").textContent = "Show more events";
@@ -3877,7 +3879,7 @@ async function showMore() {
     for (const ev of fresh) shown.add(ev.id);
     offset += data.events.length;
     $("results").append(...fresh.map(renderRow));
-    showCount(data, data.count === PAGE);
+    showCount(data, data.count === PAGE && offset + PAGE <= SEARCH_DEPTH);
   } catch (err) {
     if (seq === searchSeq) { $("db-error").textContent = err.message; $("db-error").hidden = false; $("more").disabled = false; $("more").textContent = "Show more events"; }
   } finally { moreBusy = false; }
