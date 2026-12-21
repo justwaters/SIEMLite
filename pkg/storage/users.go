@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 var (
@@ -23,7 +24,8 @@ type User struct {
 	Role      string `json:"role"`
 	CreatedAt int64  `json:"created_at"`
 	// Limited users see only events from Sources (possibly none). Admins and
-	// unlimited standard users see everything.
+	// unlimited standard users see everything; an admin's limit is ignored, and
+	// kept for if they are made Standard again.
 	Limited bool    `json:"limited"`
 	Sources []int64 `json:"sources"`
 	// AuthProvider is "local" (a password) or the integration that signs the
@@ -168,8 +170,10 @@ func (r *Repository) GetUser(ctx context.Context, id int64) (*User, error) {
 }
 
 // UpdateUserAccess sets a user's role, whether they are limited to some
-// sources, and which. Admins always see everything, so their limit and
-// source list are cleared. It refuses to demote the last admin.
+// sources, and which. Admins always see everything, but their limit and source
+// list are kept as given (ignored while they are an admin), so someone made an
+// admin and later made Standard again gets back the limit they had, not access
+// to every source. It refuses to demote the last admin.
 func (r *Repository) UpdateUserAccess(ctx context.Context, id int64, role string, limited bool, sources []int64) error {
 	tx, err := r.db.Write.BeginTx(ctx, nil)
 	if err != nil {
@@ -188,7 +192,6 @@ func (r *Repository) UpdateUserAccess(ctx context.Context, id int64, role string
 			return err
 		}
 	}
-	limited = limited && role != "admin"
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET role = ?, limited = ? WHERE id = ?`, role, limited, id); err != nil {
 		return fmt.Errorf("set role: %w", err)
 	}
@@ -223,16 +226,20 @@ func lastAdminCheck(ctx context.Context, tx *sql.Tx) error {
 }
 
 // DeleteUserByID removes a user (sessions and source limits cascade). It
-// refuses to delete the last admin.
-func (r *Repository) DeleteUserByID(ctx context.Context, id int64) error {
+// refuses to delete the last admin. An account that signs in through a
+// provider (Microsoft) is remembered as removed, by the provider's id for the
+// person, so signing in again doesn't make them a new account; by is who
+// removed it. AllowRemovedAccount lets them back.
+func (r *Repository) DeleteUserByID(ctx context.Context, id int64, by string) error {
 	tx, err := r.db.Write.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	var role string
+	var role, provider, externalID, username, displayName string
 	var disabled bool
-	if err := tx.QueryRowContext(ctx, `SELECT role, disabled FROM users WHERE id = ?`, id).Scan(&role, &disabled); errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRowContext(ctx, `SELECT role, disabled, auth_provider, external_id, username, display_name FROM users WHERE id = ?`, id).
+		Scan(&role, &disabled, &provider, &externalID, &username, &displayName); errors.Is(err, sql.ErrNoRows) {
 		return ErrUserNotFound
 	} else if err != nil {
 		return fmt.Errorf("get user: %w", err)
@@ -245,7 +252,69 @@ func (r *Repository) DeleteUserByID(ctx context.Context, id int64) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, id); err != nil {
 		return fmt.Errorf("delete user: %w", err)
 	}
+	if provider != ProviderLocal && externalID != "" {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO removed_accounts (auth_provider, external_id, username, display_name, removed_by, removed_at)
+			VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (auth_provider, external_id) DO UPDATE SET username = excluded.username,
+			display_name = excluded.display_name, removed_by = excluded.removed_by, removed_at = excluded.removed_at`,
+			provider, externalID, username, displayName, by, time.Now().UnixMilli()); err != nil {
+			return fmt.Errorf("remember the removed account: %w", err)
+		}
+	}
 	return tx.Commit()
+}
+
+// ErrAccountRemoved means an admin deleted the account of the person signing
+// in through a provider, and hasn't allowed them again.
+var ErrAccountRemoved = errors.New("an admin removed this account")
+
+// ErrNotRemoved means there is no removed account with that id.
+var ErrNotRemoved = errors.New("that account isn't on the list of removed accounts")
+
+// RemovedAccount is a deleted account that signs in through a provider. The
+// provider's id for the person is not shown.
+type RemovedAccount struct {
+	ID          int64  `json:"id"`
+	Provider    string `json:"provider"`
+	ExternalID  string `json:"-"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	RemovedBy   string `json:"removed_by"`
+	RemovedAt   int64  `json:"removed_at"`
+}
+
+// ListRemovedAccounts returns the removed accounts, the most recent first.
+func (r *Repository) ListRemovedAccounts(ctx context.Context) ([]RemovedAccount, error) {
+	rows, err := r.db.Read.QueryContext(ctx, `SELECT id, auth_provider, external_id, username, display_name, removed_by, removed_at
+		FROM removed_accounts ORDER BY removed_at DESC, id DESC`)
+	if err != nil {
+		return nil, fmt.Errorf("list removed accounts: %w", err)
+	}
+	defer rows.Close()
+	out := []RemovedAccount{}
+	for rows.Next() {
+		var a RemovedAccount
+		if err := rows.Scan(&a.ID, &a.Provider, &a.ExternalID, &a.Username, &a.DisplayName, &a.RemovedBy, &a.RemovedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// AllowRemovedAccount takes a removed account off the list, so the person can
+// sign in again (as a new account), and returns what it was.
+func (r *Repository) AllowRemovedAccount(ctx context.Context, id int64) (*RemovedAccount, error) {
+	var a RemovedAccount
+	err := r.db.Write.QueryRowContext(ctx, `DELETE FROM removed_accounts WHERE id = ?
+		RETURNING id, auth_provider, external_id, username, display_name, removed_by, removed_at`, id).
+		Scan(&a.ID, &a.Provider, &a.ExternalID, &a.Username, &a.DisplayName, &a.RemovedBy, &a.RemovedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotRemoved
+	}
+	if err != nil {
+		return nil, fmt.Errorf("allow a removed account: %w", err)
+	}
+	return &a, nil
 }
 
 // CountUsers returns the number of users.
@@ -324,7 +393,7 @@ func (r *Repository) ChangeOwnPassword(ctx context.Context, userID int64, passwo
 }
 
 // DeleteUser removes a user by name; see DeleteUserByID.
-func (r *Repository) DeleteUser(ctx context.Context, username string) (bool, error) {
+func (r *Repository) DeleteUser(ctx context.Context, username, by string) (bool, error) {
 	var id int64
 	err := r.db.Read.QueryRowContext(ctx, `SELECT id FROM users WHERE username = ?`, username).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -333,7 +402,7 @@ func (r *Repository) DeleteUser(ctx context.Context, username string) (bool, err
 	if err != nil {
 		return false, fmt.Errorf("find user: %w", err)
 	}
-	if err := r.DeleteUserByID(ctx, id); err != nil {
+	if err := r.DeleteUserByID(ctx, id, by); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -401,18 +470,27 @@ func (r *Repository) FindExternalUser(ctx context.Context, provider, externalID 
 // CreateExternalUser adds an account that signs in through a provider. It has
 // no usable password. ErrUserExists means the name is taken (by a local
 // account or another person); the caller must not take it over.
+// ErrAccountRemoved means an admin deleted this person's account and hasn't
+// allowed them again; that is checked in the same statement as the insert, so
+// a removal at the same moment can't be missed.
 func (r *Repository) CreateExternalUser(ctx context.Context, provider, externalID, username, role string, nowMs int64) (int64, error) {
 	if provider == ProviderLocal || externalID == "" {
 		return 0, errors.New("an external account needs a provider and an external id")
 	}
 	res, err := r.db.Write.ExecContext(ctx,
-		`INSERT INTO users (username, password_hash, role, created_at, auth_provider, external_id) VALUES (?, '!', ?, ?, ?, ?)`,
-		username, role, nowMs, provider, externalID)
+		`INSERT INTO users (username, password_hash, role, created_at, auth_provider, external_id) SELECT ?, '!', ?, ?, ?, ?
+		 WHERE NOT EXISTS (SELECT 1 FROM removed_accounts WHERE auth_provider = ? AND external_id = ?)`,
+		username, role, nowMs, provider, externalID, provider, externalID)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
 			return 0, ErrUserExists
 		}
 		return 0, fmt.Errorf("create user: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return 0, fmt.Errorf("create user: %w", err)
+	} else if n == 0 {
+		return 0, ErrAccountRemoved
 	}
 	return res.LastInsertId()
 }

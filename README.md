@@ -345,7 +345,8 @@ structured data) is not kept: if you need it, give that source a custom parser.
 | `GET /api/v1/ingest/overview` | admin | What the Ingest page's Overview tab adds to the source list: `{"hours": 24, "lookback_days": 30, "sources": {"<source id>": {"count": events in the last 24 hours, "last_event_at": newest event time in ms, omitted if none in the last 30 days}}}`, read from the events themselves, so syslog and uploaded sources have them too. |
 | `POST /api/v1/sources/{id}/token` | admin | Give an access token a new token, returned once as `{"source", "token"}`. The old token stops working at once; the source, its settings and its logs stay, and a disabled source stays disabled. `400` for built-in sources, `404` for a missing one. |
 | `POST /api/v1/sources`, `PATCH`/`DELETE /api/v1/sources/{id}` | admin | Create an access token (`{"name", "parser_id", "parser_none"}`), rename, set how its lines are read (`"parser_id": 3` for a parser, `"parser_id": null` for Automatic, `"parser_none": true` for None; not both together), and switch a token on or off (`"enabled": true` or `false`; to disable a token use `PATCH`, not `DELETE`). `DELETE` removes the source and its token for good (it used to revoke the token); it returns `409` naming the alert rules that are scoped to the source, and `400` for built-in sources. Only access tokens can be enabled, disabled or deleted. A source shows `parser_none` and `enabled` in its JSON (`revoked_at` is set while it's disabled). |
-| `GET`/`POST /api/v1/users`, `PATCH`/`DELETE /api/v1/users/{id}`, `POST /api/v1/users/{id}/password` | admin | Manage users: `{"username", "password", "role", "limited", "sources"}`. A limited standard user sees only `sources`. Updates change only the fields sent. |
+| `GET`/`POST /api/v1/users`, `PATCH`/`DELETE /api/v1/users/{id}`, `POST /api/v1/users/{id}/password` | admin | Manage users: `{"username", "password", "role", "limited", "sources"}`. A limited standard user sees only `sources`; an admin sees everything, and keeps `limited` and `sources` for if they are made standard again. Updates change only the fields sent. |
+| `GET /api/v1/users/removed`, `DELETE /api/v1/users/removed/{id}` | admin | Deleted Microsoft accounts, which can't sign in again (`[{"id", "provider", "username", "display_name", "removed_by", "removed_at"}]`), and allowing one again (audited). |
 | `GET`/`POST /api/v1/parsers`, `GET`/`PUT`/`DELETE /api/v1/parsers/{id}`, `GET /api/v1/parsers/templates`, `GET /api/v1/parsers/severity-defaults` | admin | Manage parsers; the templates, and the default keyword rules for a parser's severity. |
 | `GET /api/v1/alerts?status=open` | any signed-in user not limited to some sources | Alerts (`open`, `acknowledged`, `closed` or `all`) and the count in each state. |
 | `POST /api/v1/alerts` | same | Open an alert no rule raised: `{"title", "severity" (1-6), "group_by" (`src_ip`, `dst_ip`, `user` or `host`, optional), "group_value", "count", "note"}`. An open alert with the same title and group is updated instead (`200`; a new one is `201`). It is audited. |
@@ -1023,6 +1024,8 @@ parsers, rules, alerts and settings), made while SIEMLite keeps running and logg
 
 - **Restore**: SIEMLite checks the backup, saves the current database as a "Before a restore" backup, restarts, and
   comes back with the backup in place, usually within seconds. To undo, restore the "Before a restore" backup.
+  Everyone is signed out and signs in again: the sign-ins the backup held are ended, since some may have ended after it
+  was made. Agent and source access tokens are kept as they were in the backup.
   Backups from older versions are upgraded as they open; backups from newer versions are refused. Version 0.7 and
   earlier can't restore backups made by 0.8 or later.
 - **Download** a backup to keep a copy off the server, and **Upload** one (a `.tar.gz`, a `.db.gz` from before version
@@ -1115,6 +1118,9 @@ Enter them on the card, choose **Test connection** (it shows the group names and
 - **First sign-in** creates the account (named after their Microsoft user name, lower-cased) as a **Standard** user who sees every
   source, like a new Standard user made by hand; limit them on the Users page. With an **admin group**, its members are **Admins**
   and everyone else is Standard; the role follows the group at each sign-in and check. Without one, roles are yours to set.
+  A limited user who joins the admin group and later leaves it is limited to the same sources again.
+- **Deleting an account** on the Users page keeps the person out even while they are in the access group: they are listed under
+  **Removed Microsoft accounts** until you choose **Allow again** (see [Users](#users)).
 - **Leaving the group** switches the account off and ends its sessions within five minutes (SIEMLite checks every five minutes, and
   you can choose **Check the group now**). It is also refused at the next sign-in. Someone who is added back is switched on again.
   If Microsoft can't be reached, nothing is changed. An account is never switched off or demoted if it is the last enabled admin: it is
@@ -1217,6 +1223,9 @@ People sign in with a username and password. Manage them on the Users page or fr
 - **Standard**: the Dashboard and Database. A standard user can be limited to the events from chosen sources; they then
   see only those sources' events, in search and on the dashboard.
 
+An admin sees every source. A limited user made an admin (by hand, or by the Entra admin group) keeps their limit for
+later: made Standard again, they see the same sources as before, not every source.
+
 There must always be at least one admin, and admins can't delete themselves.
 
 ```sh
@@ -1230,12 +1239,18 @@ Accounts that sign in with Microsoft (see [Sign in with Microsoft](#sign-in-with
 Users page. They have no password, so **Change password** isn't offered for them. An admin can still change their role and which sources
 they see.
 
+Deleting a user signs them out at once. Deleting a Microsoft account also keeps the person out: while they are still in the Entra
+access group, signing in again would otherwise make them a new account, so SIEMLite remembers them (by their Microsoft object ID) and
+refuses them with "An admin removed this account from SIEMLite". They are listed under **Removed Microsoft accounts** on the Users page
+(shown only when there are some); **Allow again** lets them sign in, as a new account, the next time. Both are in the
+[audit log](#audit-log) (`user.delete`, `user.allow`).
+
 Anyone with a local account can change their own password on the **Account** page (it asks for the current one, and signs them out
 on every other browser). Wrong guesses there are limited separately from signing in, so someone using an unlocked session
 can't lock the owner out of signing in. Admins can set anyone's password on the Users page.
 
 Passwords are stored as bcrypt hashes. Sessions last 12 hours, use an `HttpOnly`, `Secure`, `SameSite=Strict` cookie,
-and end on sign-out. After 10 failed sign-ins in 15 minutes a client address is locked out for the rest of the window, and an account is locked after 50 failed sign-ins from any addresses. A locked account answers like a wrong password, so the lockout can't be used to find out which usernames exist.
+and end on sign-out. After 10 failed sign-ins in 15 minutes a client address is locked out for the rest of the window, and an account is locked after 50 failed sign-ins from any addresses. A locked account answers like a wrong password, so the lockout can't be used to find out which usernames exist. Signing in successfully forgives only the address's attempts on that same account: wrong guesses at other accounts stay counted, so nobody can keep guessing at colleagues' passwords by signing in to their own account in between.
 
 ### Sign-in restrictions
 

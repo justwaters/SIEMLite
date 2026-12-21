@@ -237,3 +237,64 @@ func TestIngestOverview(t *testing.T) {
 		t.Errorf("anonymous = %d, want 401", got)
 	}
 }
+
+// TestAdminRoleKeepsTheSourceLimitForLater: a limited user made an admin sees everything while an admin (the limit is
+// ignored), and made Standard again has the limit back; it used to be cleared on the way up, so they came back down
+// seeing every source. The Users page sends only the role for an admin.
+func TestAdminRoleKeepsTheSourceLimitForLater(t *testing.T) {
+	f := newSourceFilterEnv(t)
+	all := "alpha beta delta gamma"
+	limited := "beta gamma"
+	got := func() string { n, _ := f.names(f.sam, ""); return strings.Join(n, " ") }
+	if s := got(); s != limited {
+		t.Fatalf("sam to start = %q", s)
+	}
+	var users []storage.User
+	f.call(f.root, "GET", "/api/v1/users", nil, &users, nil)
+	var id int64
+	for _, u := range users {
+		if u.Username == "sam" {
+			id = u.ID
+		}
+	}
+	patch := func(body map[string]any) {
+		t.Helper()
+		if code := f.call(f.root, "PATCH", fmt.Sprintf("/api/v1/users/%d", id), body, nil, nil); code != 200 {
+			t.Fatalf("PATCH %v = %d", body, code)
+		}
+	}
+
+	patch(map[string]any{"role": "admin"})
+	if s := got(); s != all {
+		t.Errorf("sam as an admin sees %q, want every source", s)
+	}
+	var me struct {
+		Role    string  `json:"role"`
+		Limited bool    `json:"limited"`
+		Sources []int64 `json:"sources"`
+	}
+	if f.call(f.sam, "GET", "/api/v1/me", nil, &me, nil); me.Role != "admin" || me.Limited || len(me.Sources) != 0 {
+		t.Errorf("an admin's session = %+v, want unlimited", me)
+	}
+	var visible []map[string]any
+	if f.call(f.sam, "GET", "/api/v1/sources", nil, &visible, nil); len(visible) < 4 {
+		t.Errorf("an admin sees %d sources", len(visible))
+	}
+	if code := f.call(f.sam, "GET", "/api/v1/alerts", nil, nil, nil); code != 200 {
+		t.Errorf("an admin's alerts = %d", code)
+	}
+
+	patch(map[string]any{"role": "standard"})
+	if s := got(); s != limited {
+		t.Errorf("sam made Standard again sees %q, want %q as before", s, limited)
+	}
+	if code := f.call(f.sam, "GET", "/api/v1/alerts", nil, nil, nil); code != 403 {
+		t.Errorf("limited again, alerts = %d, want 403", code)
+	}
+	// Choosing every source on the way down still widens it, as asked.
+	patch(map[string]any{"role": "admin"})
+	patch(map[string]any{"role": "standard", "limited": false})
+	if s := got(); s != all {
+		t.Errorf("made Standard seeing every source, sam sees %q", s)
+	}
+}

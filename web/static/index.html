@@ -917,7 +917,8 @@
   .restrict { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
   .restrict .hint { margin-top: 4px; max-width: 62ch; }
   .restrict .integ-switch { flex: none; margin-top: 2px; }
-  .restrict-panel { margin-top: 20px; }
+  .restrict-panel, .removed-panel { margin-top: 20px; }
+  .removed-panel .hint { margin: 4px 0 12px; max-width: 62ch; }
   .restrict-panel .notice, #entra-only-msg { margin: 12px 0 0; }
   .entra-only h3 { margin: 0; font-size: 14px; font-weight: 600; }
   .entra-only { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--rule); }
@@ -1245,6 +1246,16 @@
         </table>
       </div>
       <p class="notice" id="users-msg" role="status" hidden></p>
+      <section class="panel removed-panel" id="removed-panel" aria-labelledby="removed-title" hidden>
+        <h2 id="removed-title">Removed Microsoft accounts</h2>
+        <p class="hint">Deleted accounts that signed in with Microsoft. They can&rsquo;t sign in again, even while they&rsquo;re in the Entra access group, until you allow them. Allowed again, they get a new account the next time they sign in.</p>
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr><th>Name</th><th>Removed</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody id="removed-body"></tbody>
+          </table>
+        </div>
+      </section>
       <section class="panel restrict-panel" aria-labelledby="admin-local-title">
         <div class="restrict">
           <div>
@@ -2567,6 +2578,7 @@ setLook(document.documentElement.dataset.look === "glass" ? "glass" : "original"
 const SSO_ERRORS = {
   not_in_group: "Your Microsoft account isn't in the group that can use SIEMLite. Ask an admin to add you.",
   name_taken: "A SIEMLite account with your name already exists, so it can't be linked to your Microsoft account. Ask an admin.",
+  removed: "An admin removed this account from SIEMLite. Ask an admin if you need access again.",
   expired: "That sign-in took too long, or was started in another browser. Try again.",
   denied: "Sign-in with Microsoft was cancelled or refused.",
   too_many: "Too many failed sign-in attempts. Try again later.",
@@ -4465,9 +4477,10 @@ async function openUsers() {
   notice($("users-msg"), "");
   loadSignin();
   try {
-    const [users] = await Promise.all([apiJSON("/api/v1/users"), loadSources()]);
+    const [users, removed] = await Promise.all([apiJSON("/api/v1/users"), apiJSON("/api/v1/users/removed").catch(() => []), loadSources()]);
     if (my !== usersSeq) return;
     usersCache = users;
+    showRemoved(removed || []);
     const name = (id) => (sourcesCache.find((s) => s.id === id) || {}).name || `Source ${id}`;
     $("users-body").replaceChildren(...users.map((u) => el("tr", {},
       el("td", {}, el("b", { textContent: u.display_name || u.username }), u.username === me.username ? el("span", { className: "muted", textContent: " (you)" }) : "",
@@ -4475,7 +4488,7 @@ async function openUsers() {
         u.disabled ? el("span", { className: "pill", style: "margin-left:6px", textContent: "Switched off", title: "No longer in the Entra access group, so it can't sign in" }) : "",
         u.display_name && u.display_name !== u.username ? el("div", { className: "muted user-sub", textContent: u.username }) : ""),
       el("td", { textContent: u.role === "admin" ? "Admin" : "Standard" }),
-      el("td", { className: u.limited ? "" : "muted", textContent: u.role === "admin" || !u.limited ? "Every source" : u.sources.length ? `${u.sources.length} ${u.sources.length === 1 ? "source" : "sources"}` : "No sources",
+      el("td", { className: u.limited && u.role !== "admin" ? "" : "muted", textContent: u.role === "admin" || !u.limited ? "Every source" : u.sources.length ? `${u.sources.length} ${u.sources.length === 1 ? "source" : "sources"}` : "No sources",
         title: u.limited && u.role !== "admin" ? u.sources.map(name).join(", ") : "" }),
       el("td", { className: "muted", textContent: shortDate(u.created_at) }),
       el("td", { className: "actions" }, el("div", { className: "row-actions" },
@@ -4491,7 +4504,8 @@ function userDialog(u) {
   show($("user-name-wrap"), !editing); show($("user-pw-wrap"), !editing);
   $("u-name").value = ""; $("u-pw").value = "";
   $("u-role").value = editing ? u.role : "standard";
-  const limited = editing && u.role !== "admin" && u.limited;
+  // An admin's limit is kept (and ignored) while they're an admin, so making them Standard again here offers it back.
+  const limited = editing && u.limited;
   for (const r of document.querySelectorAll('[name="u-scope"]')) r.checked = r.value === (limited ? "some" : "all");
   $("u-sources").replaceChildren(...sourcesCache.map((s) => el("label", { className: "check" },
     el("input", { type: "checkbox", value: String(s.id), checked: limited && u.sources.includes(s.id) }),
@@ -4509,7 +4523,8 @@ function userDialog(u) {
     const sources = limited ? [...$("u-sources").querySelectorAll("input:checked")].map((c) => Number(c.value)) : [];
     if (limited && !sources.length) { notice($("u-err"), "Choose at least one source, or let them see every source."); return; }
     try {
-      if (editing) await apiJSON(`/api/v1/users/${u.id}`, { method: "PATCH", json: { role, limited, sources } });
+      // For an admin only the role is sent: the limit they had stays for if they're made Standard again.
+      if (editing) await apiJSON(`/api/v1/users/${u.id}`, { method: "PATCH", json: role === "admin" ? { role } : { role, limited, sources } });
       else await apiJSON("/api/v1/users", { method: "POST", json: { username: $("u-name").value.trim(), password: $("u-pw").value, role, limited, sources } });
       d.close();
       await openUsers();
@@ -4547,11 +4562,33 @@ function passwordDialog(u) {
   d.showModal(); $("pw-new").focus();
 }
 async function deleteUser(u) {
-  if (!(await confirmAction(`Delete ${u.username}?`, "They'll be signed out and can't sign in again. Their account can't be restored.", "Delete user"))) return;
+  const microsoft = u.auth_provider && u.auth_provider !== "local";
+  if (!(await confirmAction(`Delete ${u.username}?`, microsoft
+    ? "They'll be signed out and can't sign in with Microsoft again, even while they're in the Entra access group, until you allow them under Removed Microsoft accounts. Their account can't be restored."
+    : "They'll be signed out and can't sign in again. Their account can't be restored.", "Delete user"))) return;
   try {
     await apiJSON(`/api/v1/users/${u.id}`, { method: "DELETE" });
     await openUsers();
     notice($("users-msg"), `Deleted ${u.username}.`, true);
+  } catch (err) { notice($("users-msg"), err.message); }
+}
+// Deleted Microsoft accounts, which can't sign in again until allowed. The panel shows only when there are some.
+function showRemoved(list) {
+  show($("removed-panel"), list.length > 0);
+  $("removed-body").replaceChildren(...list.map((a) => el("tr", {},
+    el("td", {}, el("b", { textContent: a.display_name || a.username }),
+      a.display_name && a.display_name !== a.username ? el("div", { className: "muted user-sub", textContent: a.username }) : ""),
+    el("td", { className: "muted", textContent: shortDate(a.removed_at) + (a.removed_by ? ` by ${a.removed_by}` : "") }),
+    el("td", { className: "actions" }, el("div", { className: "row-actions" },
+      el("button", { className: "btn btn-small", textContent: "Allow again", onclick: () => allowRemoved(a) }))))));
+}
+async function allowRemoved(a) {
+  if (!(await confirmAction(`Allow ${a.username} again?`,
+    "They can sign in with Microsoft again while they're in the Entra access group, and get a new account the next time they do.", "Allow again"))) return;
+  try {
+    await apiJSON(`/api/v1/users/removed/${a.id}`, { method: "DELETE" });
+    await openUsers();
+    notice($("users-msg"), `${a.username} can sign in again.`, true);
   } catch (err) { notice($("users-msg"), err.message); }
 }
 
@@ -7819,6 +7856,7 @@ async function restoreBackup(b) {
   const when = new Date(b.created_at).toLocaleString();
   if (!(await confirmAction(`Restore the backup from ${when}?`,
     "SIEMLite restarts and everything stored since then is replaced by the backup, including users, sources and parsers. " +
+    "Everyone is signed out, you included, and signs in again. " +
     "The current database is backed up first, so you can restore it again if you change your mind.", "Restore and restart"))) return;
   notice($("system-msg"), "Checking the backup and saving the current database…", true);
   try { await apiJSON("/api/v1/backups/" + encodeURIComponent(b.name) + "/restore", { method: "POST" }); }

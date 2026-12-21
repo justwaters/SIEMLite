@@ -305,6 +305,61 @@ func TestArchiveRejectsOtherNames(t *testing.T) {
 	}
 }
 
+// TestRestoreEndsEverySession: a backup holds the sessions open when it was made. Restoring it must not bring them back
+// (one may have been ended since, by signing out, a password change or deleting the account): everyone signs in again.
+// Agent and source tokens are credentials an admin made, not sessions, so they are kept.
+func TestRestoreEndsEverySession(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	uid, err := e.repo.CreateUser(ctx, "alice", "hash", "standard", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	far := e.now.Add(24 * time.Hour).UnixMilli()
+	if err := e.repo.CreateSession(ctx, "alice-session", uid, 1, far); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.repo.CreateAgentToken(ctx, "triage", "read", "agent-hash", "root", 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.repo.CreateTokenSource(ctx, "web", "source-hash", nil, false, 1); err != nil {
+		t.Fatal(err)
+	}
+	b, err := e.m.Create(ctx, Manual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Alice signs out after the backup was made.
+	if err := e.repo.DeleteSession(ctx, "alice-session"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.m.StageRestore(ctx, b.Name); err != nil {
+		t.Fatal(err)
+	}
+	e.db.Close()
+	if _, err := ApplyPendingRestore(e.path, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.open()
+	defer e.db.Close()
+	if u, err := e.repo.FindSession(ctx, "alice-session", e.now.UnixMilli()); err == nil {
+		t.Errorf("a session ended before the restore works again, for %s", u.Username)
+	}
+	var n int
+	if err := e.db.Write.QueryRow(`SELECT COUNT(*) FROM sessions`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d sessions after a restore (%v), want none", n, err)
+	}
+	if tok, err := e.repo.FindAgentToken(ctx, "agent-hash"); err != nil || tok.Name != "triage" {
+		t.Errorf("agent token after the restore = %+v, %v", tok, err)
+	}
+	if src, err := e.repo.FindActiveToken(ctx, "source-hash"); err != nil || src.Name != "web" {
+		t.Errorf("source token after the restore = %+v, %v", src, err)
+	}
+	if u, err := e.repo.GetUser(ctx, uid); err != nil || u.Username != "alice" {
+		t.Errorf("the account after the restore = %+v, %v", u, err)
+	}
+}
+
 // TestApplyRestoreDropsStaleWAL: the old database's -wal/-shm are gone after a
 // restore, so they can't be replayed onto the restored file, and no
 // ".before-restore" leftovers remain.

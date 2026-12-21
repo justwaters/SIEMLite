@@ -362,11 +362,19 @@ func (m *Manager) StageRestore(ctx context.Context, name string) (Backup, error)
 type RestoreInfo struct {
 	Backup  string `json:"backup"`   // the backup restored
 	SavedAs string `json:"saved_as"` // the database before it, as a backup
+	// SessionsEnded is how many browser sessions the backup held; all of them
+	// were ended, so everyone signs in again.
+	SessionsEnded int64 `json:"-"`
 }
 
 // ApplyPendingRestore swaps a staged restore into place: the main database
 // and all the day files. Call it before opening the database. It returns what
 // was restored, or nil if nothing.
+//
+// The backup's browser sessions are ended before it goes in: they were open
+// when it was made, and may have been ended since (by signing out, a password
+// change, or deleting the account), so nobody is signed in after a restore.
+// Agent and access tokens are credentials an admin made, not sessions, and stay.
 func ApplyPendingRestore(dbPath string, log *slog.Logger) (*RestoreInfo, error) {
 	pending := PendingPath(dbPath)
 	fi, err := os.Stat(pending)
@@ -392,6 +400,9 @@ func ApplyPendingRestore(dbPath string, log *slog.Logger) (*RestoreInfo, error) 
 	}
 	if err != nil {
 		return nil, setAside(pending, err)
+	}
+	if info.SessionsEnded, err = storage.EndSessionsInFile(context.Background(), main); err != nil {
+		return nil, setAside(pending, fmt.Errorf("couldn't end the sessions it holds: %w", err))
 	}
 	// Nothing of the live database is deleted until the restore has gone in:
 	// the old main file, its -wal/-shm (so a stale WAL can never be replayed
