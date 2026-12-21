@@ -74,12 +74,19 @@ func ParseLine(line string, d Defaults) *ocsf.Event {
 	// Addresses, users and severity are looked for after the header, tag
 	// included; the stored message drops the tag too.
 	body := line
+	var programs []string // the names the line's program is known by: the source's, and the syslog tag
+	if d.Source != "" {
+		programs = append(programs, strings.ToLower(d.Source))
+	}
 	sevFromPRI := -1
 	if h, ok := splitSyslog(line, d.Now); ok {
 		sevFromPRI = h.sevFromPRI
 		ev.Time = h.time.UnixMilli()
 		if h.host != "" {
 			ev.Device = &ocsf.Endpoint{Hostname: h.host}
+		}
+		if h.app != "" {
+			programs = append(programs, strings.ToLower(h.app))
 		}
 		if h.app != "" && ev.Metadata.Product == nil {
 			ev.Metadata.Product = &ocsf.Product{Name: h.app}
@@ -110,7 +117,7 @@ func ParseLine(line string, d Defaults) *ocsf.Event {
 	if ev.Message != line && strings.HasSuffix(body, ev.Message) {
 		msgStart = len(body) - len(ev.Message) // after the program tag
 	}
-	if src, dst := endpoints(body, msgStart, user); src != "" {
+	if src, dst := endpointsFor(body, msgStart, user, programs); src != "" {
 		ev.SrcEndpoint = &ocsf.Endpoint{IP: src}
 		if dst != "" {
 			ev.DstEndpoint = &ocsf.Endpoint{IP: dst}
@@ -162,9 +169,10 @@ var (
 	// "... from 203.0.113.7 port 22 ssh2", "... 203.0.113.7 port 22 [preauth]". sshd writes the
 	// tail, so it is the last address followed by a port at the very end.
 	sshdTail = regexp.MustCompile(`(?:^|\s)` + ip4 + `\s+port\s+\d+(?:\s+ssh\d)?(?:\s+\[preauth\])?\s*$`)
-	// PAM writes rhost= before user=, and the client chose both ruser= (before) and the user
-	// name (after): the address is the one followed only by a user= word, or by nothing.
-	pamRhost = regexp.MustCompile(`(?:^|\s)rhost=` + ip4 + `(?:\s+user=\S*)?\s*$`)
+	// PAM writes "ruser=<remote user> rhost=<address> user=<local user>". For a login over the
+	// network the client chooses only the user name, which comes last and can hold anything,
+	// "rhost=" and spaces included; so the address is the first one that follows ruser=.
+	pamRhost = regexp.MustCompile(`(?:^|\s)ruser=[^\s=]*\s+rhost=` + ip4 + `(?:\s|$)`)
 	// Apache's error log puts the client right after the time, module and process id.
 	apacheClient = regexp.MustCompile(`^\[[^\]]*\]\s+\[[^\]]*\]\s+(?:\[pid [^\]]*\]\s+)?\[client ` + ip4 + `(?::\d+)?\]`)
 	// nginx's error log: "... , client: 203.0.113.7, server: s, request: "GET /u HTTP/1.1", host: "h"".
@@ -174,27 +182,73 @@ var (
 	nginxClient = regexp.MustCompile(`, client: ` + ip4 + `, server: [^,\s"]*, request: "[A-Z]+ \S+ HTTP/[\d.]+"(?:, upstream: "[^"]*")?, host: "[^"]*"(?:$|, referrer: )`)
 )
 
-// anchored returns the source address at a fixed marker, and sshd's own address when it is written
-// at a fixed place too.
-func anchored(msg string) (src, dst string, ok bool) {
-	valid := func(a string) bool { _, err := netip.ParseAddr(a); return err == nil }
-	if m := apacheClient.FindStringSubmatch(msg); m != nil && valid(m[1]) {
-		return m[1], "", true
+// isProgram reports whether the line is from a program whose name holds one of names. A line
+// with no program known (no tag, no source name) is allowed any: there is nothing to check.
+func isProgram(programs []string, names ...string) bool {
+	if len(programs) == 0 {
+		return true
 	}
-	if m := sshdLead.FindStringSubmatch(msg); m != nil && valid(m[1]) {
-		if m[2] != "" && valid(m[2]) {
-			dst = m[2]
+	for _, p := range programs {
+		for _, n := range names {
+			if strings.Contains(p, n) {
+				return true
+			}
 		}
-		return m[1], dst, true
 	}
-	if m := nginxClient.FindStringSubmatch(msg); m != nil && valid(m[1]) {
-		return m[1], "", true
+	return false
+}
+
+// pamLine is how a PAM module's message begins; any program can use PAM.
+var pamLine = regexp.MustCompile(`^pam_\w+\(`)
+
+// anchored returns the source address at a fixed marker, and sshd's own address when it is written
+// at a fixed place too. Each marker is only read on a line from the program that writes it, so a
+// client can't forge one in the text of another program's line, and a match that lies inside the
+// user name is never taken. msg is the line after the program's tag; off is where it starts in
+// body, for comparing with the user name's place.
+func anchored(msg string, off int, user [2]int, programs []string) (src, dst string, ok bool) {
+	valid := func(a string) bool { _, err := netip.ParseAddr(a); return err == nil }
+	inUser := func(m []int) bool { return m[2]+off < user[1] && user[0] < m[3]+off }
+	if isProgram(programs, "apache", "httpd") {
+		if m := apacheClient.FindStringSubmatchIndex(msg); m != nil && valid(msg[m[2]:m[3]]) {
+			return msg[m[2]:m[3]], "", true
+		}
 	}
-	if m := pamRhost.FindStringSubmatch(msg); m != nil && valid(m[1]) {
-		return m[1], "", true
+	if isProgram(programs, "sshd") {
+		if m := sshdLead.FindStringSubmatchIndex(msg); m != nil && valid(msg[m[2]:m[3]]) && !inUser(m) {
+			if m[4] >= 0 && valid(msg[m[4]:m[5]]) {
+				dst = msg[m[4]:m[5]]
+			}
+			return msg[m[2]:m[3]], dst, true
+		}
 	}
-	if m := sshdTail.FindStringSubmatch(msg); m != nil && valid(m[1]) {
-		return m[1], "", true
+	if isProgram(programs, "nginx") {
+		// Candidates are those written before the client's referrer (the last field nginx writes,
+		// where a client can write anything), and the last of them counts: the client's text in the
+		// message comes before the one nginx writes.
+		limit := len(msg)
+		if i := strings.Index(msg, ", referrer: "); i >= 0 {
+			limit = i + len(", referrer: ")
+		}
+		var best []int
+		for _, m := range nginxClient.FindAllStringSubmatchIndex(msg[:limit], -1) {
+			if valid(msg[m[2]:m[3]]) && !inUser(m) {
+				best = m
+			}
+		}
+		if best != nil {
+			return msg[best[2]:best[3]], "", true
+		}
+	}
+	if pamLine.MatchString(msg) {
+		if m := pamRhost.FindStringSubmatchIndex(msg); m != nil && valid(msg[m[2]:m[3]]) && !inUser(m) {
+			return msg[m[2]:m[3]], "", true
+		}
+	}
+	if isProgram(programs, "sshd") {
+		if m := sshdTail.FindStringSubmatchIndex(msg); m != nil && valid(msg[m[2]:m[3]]) && !inUser(m) {
+			return msg[m[2]:m[3]], "", true
+		}
 	}
 	return "", "", false
 }
@@ -218,7 +272,13 @@ type spot struct {
 // write the client's address before anything the client chose, so otherwise the first one counts.
 // A line that names no address gives its first address, and the next one as the destination.
 func endpoints(body string, msgStart int, user [2]int) (src, dst string) {
-	if s, d, ok := anchored(body[msgStart:]); ok {
+	return endpointsFor(body, msgStart, user, nil)
+}
+
+// endpointsFor is endpoints for a line from the named program(s), which decides which fixed
+// markers are read.
+func endpointsFor(body string, msgStart int, user [2]int, programs []string) (src, dst string) {
+	if s, d, ok := anchored(body[msgStart:], msgStart, user, programs); ok {
 		return s, d
 	}
 	quoted := quotedSpans(body)
@@ -278,7 +338,20 @@ func endpoints(body string, msgStart int, user [2]int) (src, dst string) {
 	named := len(srcs) > 0
 	srcs = slices.DeleteFunc(srcs, func(s spot) bool { return inQuotes(s.mark) })
 	if named && len(srcs) == 0 {
-		return "", "" // every named address is in quoted or untrusted text: none is trusted
+		// Every named address is in quoted or untrusted text (an attacker can open a quote to
+		// make it so). Losing the source must not be a thing a client can choose, so an address
+		// the program named is still used: the last one where a user name came first (sshd and PAM
+		// write the address after it), else the first.
+		pick := all[0]
+		for _, c := range all {
+			if _, isSrc, ok := naming(c.start); ok && isSrc || portAfter.MatchString(body[c.end:min(len(body), c.end+32)]) {
+				pick = c
+				if !clientBefore(body, c.mark) {
+					break
+				}
+			}
+		}
+		return pick.ip, ""
 	}
 	if len(srcs) == 0 {
 		if len(all) > 1 {

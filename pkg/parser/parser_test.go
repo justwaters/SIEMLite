@@ -329,9 +329,41 @@ func TestParseLineSourceAddressAdversarial(t *testing.T) {
 		{"user name with address and port", ssh + `Connection closed by invalid user 8.8.8.8 port 1 x ` + real + ` port 22 [preauth]`},
 		{"address before the real one", ssh + `Invalid user x 8.8.8.8 ` + real + ` port 22 [preauth]`},
 		{"disconnect text with a quote", ssh + `Received disconnect from ` + real + ` port 22:11: "bye from 8.8.8.8 port 22`},
-		{"pam ruser", ssh + `pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser=a rhost=8.8.8.8 rhost=` + real + `  user=root`},
+		{"pam user with rhost=", ssh + `pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=` + real + `  user=root rhost=8.8.8.8 user=x`},
 		{"apache with a fake marker after", `[Fri Oct 02 11:58:01.123 2026] [core:info] [pid 7] [client ` + real + `:4711] AH00128: File does not exist: /x" [client 8.8.8.8] from 8.8.8.8 port 22`},
 		{"nginx referrer", `<11>Oct  2 11:58:01 web1 nginx: 2026/10/02 11:58:01 [error] 7#7: *1 open() "/srv/www/x" failed (2: No such file or directory), client: ` + real + `, server: _, request: "GET / HTTP/1.1", host: "example.com", referrer: "http://x/ client: 8.8.8.8, server: y"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ev := parse(t, c.line, d)
+			if ev.SrcIP() != real {
+				t.Errorf("src = %q, want %q", ev.SrcIP(), real)
+			}
+			if ev.DstIP() == "8.8.8.8" {
+				t.Errorf("dst = the injected address")
+			}
+		})
+	}
+}
+
+// A fixed marker is only read on a line from the program that writes it: another program's
+// line (or a user name or request path) can't forge an nginx, sshd or PAM marker, and an
+// unclosed quote can't make a line lose its source.
+func TestParseLineForgedMarkersAndLostSource(t *testing.T) {
+	d := Defaults{Now: time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)}
+	const real = "198.51.100.9"
+	nginxTail := `, client: 8.8.8.8, server: _, request: "GET / HTTP/1.1", host: "h"`
+	for _, c := range []struct{ name, line string }{
+		{"nginx marker in another program's line", `Oct  2 11:58:01 app1 shop[5]: login from ` + real + ` as "x` + nginxTail},
+		{"nginx marker in a login message", `Oct  2 11:58:01 app1 shop[5]: request from ` + real + ` path /x` + nginxTail},
+		{"sshd tail in another program's line", `Oct  2 11:58:01 app1 shop[5]: login failed for x 8.8.8.8 port 22 ssh2 from ` + real + ` port 4711 on web`},
+		{"sshd tail at the end of another program's line", `Oct  2 11:58:01 app1 shop[5]: connection from ` + real + ` port 4711 user 8.8.8.8 port 22`},
+		{"pam rhost in another program's line", `Oct  2 11:58:01 app1 shop[5]: denied from ` + real + ` ruser=x rhost=8.8.8.8`},
+		{"pam rhost with a user containing rhost=", `Oct  2 11:58:01 web1 sshd[311]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=` + real + `  user=a rhost=8.8.8.8 user=b`},
+		{"nginx forged in the referrer", `<11>Oct  2 11:58:01 web1 nginx: 2026/10/02 11:58:01 [error] 7#7: *1 open() "/srv/www/x" failed (2: No such file or directory)` + strings.Replace(nginxTail, "8.8.8.8", real, 1) + `, referrer: "http://x/"` + nginxTail},
+		{"nginx forged in the path", `<11>Oct  2 11:58:01 web1 nginx: 2026/10/02 11:58:01 [error] 7#7: *1 open() "/srv/www/x` + nginxTail + `" failed (2: No such file or directory), client: ` + real + `, server: _, request: "GET /x HTTP/1.1", host: "h"`},
+		{"unclosed quote before the real address", `Oct  2 11:58:01 app1 shop[5]: user "x logged in from ` + real},
+		{"unclosed single quote before the real address", `Oct  2 11:58:01 app1 shop[5]: hello 'x client ` + real + ` 8.8.8.8`},
+		{"sshd unclosed quote user", `Oct  2 11:58:01 web1 sshd[311]: Failed password for invalid user a"b from ` + real + ` port 4711 ssh2`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ev := parse(t, c.line, d)
