@@ -116,7 +116,7 @@ func (t tally) top(n int) (string, []string) {
 	parts := make([]string, len(all))
 	var shown []string
 	for i, e := range all {
-		c := ai.Clip(e.k, 60)
+		c := ai.Clip(logText(e.k), 60)
 		parts[i] = fmt.Sprintf("%s (%d)", c, e.n)
 		shown = append(shown, e.k, strings.TrimSuffix(c, "…"))
 	}
@@ -239,13 +239,13 @@ func digest(events []storage.Record) (string, []string) {
 		add(e)
 	}
 	for _, e := range order {
-		line := fmt.Sprintf("- %d× [%s, up to severity %s, from %d addresses, %d users] %s", e.s.count, orDash(e.s.program), sevName(e.s.maxSev), len(e.s.ips), len(e.s.users), "message: "+e.s.example)
+		line := fmt.Sprintf("- %d× [%s, up to severity %s, from %d addresses, %d users] %s", e.s.count, orDash(logText(e.s.program)), sevName(e.s.maxSev), len(e.s.ips), len(e.s.users), "message: "+e.s.example)
 		if b.Len()+len(line) > maxDigestLen {
 			break
 		}
 		b.WriteString(line + "\n")
 		if e.s.exampleUser != "" {
-			names = append(names, e.s.exampleUser)
+			names = append(names, e.s.exampleUser, logText(e.s.exampleUser))
 		}
 	}
 	return b.String(), names
