@@ -440,6 +440,19 @@ func slackMessage(a Alert) any {
 	return map[string]any{"text": clip(esc(head), 3000), "attachments": []any{map[string]any{"color": sevColor[a.Severity], "blocks": blocks}}}
 }
 
+// mdEsc backslash-escapes the characters Teams reads as markdown, so a host name like
+// [Open_alert](https://evil.example) in a card is shown as text, not made a link.
+func mdEsc(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if strings.ContainsRune("\\`*_[]()#+-.!>~|{}<&", r) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
 // teamsCard is an Adaptive Card in a message, which is what a Teams workflow's "when a webhook
 // request is received" trigger accepts.
 func teamsCard(a Alert) any {
@@ -453,11 +466,11 @@ func teamsCard(a Alert) any {
 	case a.Severity == 2 || a.Severity == 3:
 		color = "Good"
 	}
-	body := []any{map[string]any{"type": "TextBlock", "text": head, "weight": "Bolder", "size": "Medium", "wrap": true, "color": color}}
+	body := []any{map[string]any{"type": "TextBlock", "text": mdEsc(head), "weight": "Bolder", "size": "Medium", "wrap": true, "color": color}}
 	var facts []any
 	if w := who(a); w != "" {
 		k, v, _ := strings.Cut(w, ": ")
-		facts = append(facts, map[string]any{"title": k, "value": v})
+		facts = append(facts, map[string]any{"title": k, "value": mdEsc(v)})
 	}
 	if a.Count > 0 {
 		facts = append(facts, map[string]any{"title": "Events", "value": fmt.Sprint(a.Count)})
@@ -467,7 +480,7 @@ func teamsCard(a Alert) any {
 	}
 	for _, t := range []string{a.Description, a.Note} {
 		if t != "" {
-			body = append(body, map[string]any{"type": "TextBlock", "text": t, "wrap": true, "isSubtle": true})
+			body = append(body, map[string]any{"type": "TextBlock", "text": mdEsc(t), "wrap": true, "isSubtle": true})
 		}
 	}
 	return map[string]any{"type": "message", "attachments": []any{map[string]any{

@@ -157,6 +157,9 @@ func TestNotifyPostsOnlySeriousAlertsInThePlatformsFormat(t *testing.T) {
 		}
 		b, _ := json.Marshal(h.got[0])
 		text := string(b)
+		if kind == Teams {
+			text = strings.ReplaceAll(text, `\\.`, ".") // a Teams card escapes markdown characters
+		}
 		for _, want := range []string{"SSH brute force", "203.0.113.7", "12", "High"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s: message lacks %q: %s", kind, want, text)
@@ -353,5 +356,46 @@ func TestSlackMessageStaysWithinSlackLimits(t *testing.T) {
 	}
 	if n := len([]rune(bl[1].Text.Text)); n > 3000 {
 		t.Errorf("section has %d characters", n)
+	}
+}
+
+// Teams renders markdown in a card, so text taken from logs can't be allowed to make a link: a
+// host called [Open_alert](https://evil.example/h) is shown as written.
+func TestTeamsCardTextCannotMakeALink(t *testing.T) {
+	const evil = "[Open_alert](https://evil.example/h) **bold** `code` # x"
+	card := teamsCard(Alert{Title: evil, Severity: 5, GroupBy: "host", GroupValue: evil, Description: evil, Note: evil, Count: 3})
+	b, _ := json.Marshal(card)
+	var v struct {
+		Attachments []struct {
+			Content struct {
+				Body []struct {
+					Text  string
+					Facts []struct{ Title, Value string }
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	const want = `\[Open\_alert\]\(https://evil\.example/h\) \*\*bold\*\* \` + "`code\\` \\# x"
+	n := 0
+	for _, blk := range v.Attachments[0].Content.Body {
+		var texts []string
+		texts = append(texts, blk.Text)
+		for _, f := range blk.Facts {
+			texts = append(texts, f.Value)
+		}
+		for _, x := range texts {
+			if strings.Contains(x, "Open") {
+				n++
+				if !strings.Contains(x, want) {
+					t.Errorf("not escaped: %q", x)
+				}
+			}
+		}
+	}
+	if n != 4 {
+		t.Errorf("%d texts checked, want 4 (title, host, description, note): %s", n, b)
 	}
 }
