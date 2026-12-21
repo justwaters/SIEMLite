@@ -31,8 +31,12 @@ const (
 	// MaxMessageSize is the largest message accepted; longer ones are dropped.
 	MaxMessageSize = 64 << 10
 	maxConns       = 512
-	udpSubmitWait  = 200 * time.Millisecond
-	tcpSubmitWait  = 5 * time.Second
+	// maxConnsPerSender is how many connections one sender address may hold open, so a single
+	// allowed host can't take every slot and reset the real senders. A relay or a busy host
+	// needs a handful; idle connections are still kept open.
+	maxConnsPerSender = 16
+	udpSubmitWait     = 200 * time.Millisecond
+	tcpSubmitWait     = 5 * time.Second
 )
 
 // A quiet sender keeps its connection: rsyslog and others hold one open and
@@ -106,11 +110,13 @@ type Server struct {
 	udp       net.PacketConn
 	listeners []net.Listener
 
-	mu     sync.Mutex
-	conns  map[net.Conn]struct{}
-	closed bool
-	wg     sync.WaitGroup
-	slots  chan struct{}
+	mu         sync.Mutex
+	conns      map[net.Conn]netip.Addr // each open connection and its sender
+	perIP      map[netip.Addr]int      // open connections per sender
+	lastCapLog time.Time
+	closed     bool
+	wg         sync.WaitGroup
+	slots      chan struct{}
 
 	received, rejected, dropped, denied atomic.Uint64
 	active                              atomic.Int64
@@ -131,7 +137,7 @@ func Start(cfg Config) (*Server, error) {
 			return parser.ParseLine(line, parser.Defaults{}), nil, nil
 		}
 	}
-	s := &Server{cfg: cfg, conns: map[net.Conn]struct{}{}, slots: make(chan struct{}, maxConns)}
+	s := &Server{cfg: cfg, conns: map[net.Conn]netip.Addr{}, perIP: map[netip.Addr]int{}, slots: make(chan struct{}, maxConns)}
 	s.SetAllow(cfg.Allow)
 
 	fail := func(err error) (*Server, error) {
@@ -226,14 +232,62 @@ func (s *Server) Stats() Stats {
 }
 
 // SetAllow replaces the networks allowed to send, taking effect at once for
-// new datagrams and connections. An empty list means DefaultAllow. Senders
-// already connected over TCP are not cut off until they reconnect.
+// new datagrams and connections. An empty list means DefaultAllow. TCP and TLS
+// connections from senders the new list doesn't allow are closed.
 func (s *Server) SetAllow(allow []netip.Prefix) {
 	if len(allow) == 0 {
 		allow = DefaultAllow
 	}
-	cp := append([]netip.Prefix(nil), allow...)
+	cp := make([]netip.Prefix, 0, len(allow))
+	for _, p := range allow {
+		if p, ok := plainPrefix(p); ok {
+			cp = append(cp, p)
+		}
+	}
 	s.allow.Store(&cp)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for c, a := range s.conns {
+		if !matches(cp, a) {
+			c.Close() // serveConn sees the close and lets go of its slot
+		}
+	}
+}
+
+// plainPrefix reads a prefix as the addresses it matches are read: an IPv4 one for a 4-in-6 prefix
+// (::ffff:10.0.0.0/104 is 10.0.0.0/8), without a zone. A 4-in-6 prefix wider than the IPv4 space
+// isn't one network of IPv4 addresses, so it is refused.
+func plainPrefix(p netip.Prefix) (netip.Prefix, bool) {
+	if !p.IsValid() {
+		return p, false
+	}
+	bits := p.Bits()
+	if p.Addr().Is4In6() {
+		if bits < 96 {
+			return p, false
+		}
+		bits -= 96
+	}
+	return netip.PrefixFrom(p.Addr().Unmap().WithZone(""), bits).Masked(), true
+}
+
+// matches reports whether a sender is in the networks, ignoring its IPv6 zone (fe80::1%eth0): a
+// prefix never contains a zoned address.
+func matches(nets []netip.Prefix, a netip.Addr) bool {
+	a = a.Unmap().WithZone("")
+	for _, p := range nets {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// senderConns is how many connections a sender holds open.
+func (s *Server) senderConns(a netip.Addr) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.perIP[a.Unmap().WithZone("")]
 }
 
 // Allow returns the networks currently allowed to send.
@@ -248,7 +302,7 @@ func ParseAllow(list string) ([]netip.Prefix, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%q is not an IP address or network", part)
 			}
-			a = a.Unmap()
+			a = a.Unmap().WithZone("")
 			out = append(out, netip.PrefixFrom(a, a.BitLen()))
 			continue
 		}
@@ -256,7 +310,11 @@ func ParseAllow(list string) ([]netip.Prefix, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%q is not an IP address or network", part)
 		}
-		out = append(out, p.Masked())
+		p, ok := plainPrefix(p)
+		if !ok {
+			return nil, fmt.Errorf("%q is not an IPv4 network written as IPv6 (an IPv4-mapped network is ::ffff:a.b.c.d/96 to /128)", part)
+		}
+		out = append(out, p)
 	}
 	return out, nil
 }
@@ -268,7 +326,7 @@ func (s *Server) NamesSender(addr netip.Addr) bool {
 	if s == nil {
 		return false
 	}
-	addr = addr.Unmap()
+	addr = addr.Unmap().WithZone("")
 	for _, p := range *s.allow.Load() {
 		if p.Contains(addr) && ((addr.Is4() && p.Bits() >= 24) || (addr.Is6() && p.Bits() >= 48)) {
 			return true
@@ -278,11 +336,9 @@ func (s *Server) NamesSender(addr netip.Addr) bool {
 }
 
 func (s *Server) allowed(addr netip.Addr) bool {
-	addr = addr.Unmap()
-	for _, p := range *s.allow.Load() {
-		if p.Contains(addr) {
-			return true
-		}
+	addr = addr.Unmap().WithZone("")
+	if matches(*s.allow.Load(), addr) {
+		return true
 	}
 	s.denied.Add(1)
 	// Log at most once a minute so a flood cannot fill the log.
@@ -348,7 +404,21 @@ func (s *Server) serveStream(ln net.Listener) {
 			<-s.slots
 			return
 		}
-		s.conns[conn] = struct{}{}
+		if s.perIP[addr] >= maxConnsPerSender {
+			logIt := time.Since(s.lastCapLog) >= time.Minute
+			if logIt {
+				s.lastCapLog = time.Now()
+			}
+			s.mu.Unlock()
+			if logIt { // at most once a minute, so a flood can't fill the log
+				s.cfg.Logger.Warn("syslog sender holds too many connections; refusing more", "sender", addr, "limit", maxConnsPerSender)
+			}
+			conn.Close()
+			<-s.slots
+			continue
+		}
+		s.conns[conn] = addr
+		s.perIP[addr]++
 		s.wg.Add(1)
 		s.mu.Unlock()
 		go s.serveConn(conn, addr)
@@ -361,6 +431,9 @@ func (s *Server) serveConn(conn net.Conn, addr netip.Addr) {
 		conn.Close()
 		s.mu.Lock()
 		delete(s.conns, conn)
+		if s.perIP[addr]--; s.perIP[addr] <= 0 {
+			delete(s.perIP, addr)
+		}
 		s.mu.Unlock()
 		s.active.Add(-1)
 		<-s.slots
@@ -456,6 +529,12 @@ func readFrame(r *bufio.Reader) ([]byte, error) {
 
 // handle parses one message and submits it.
 func (s *Server) handle(msg []byte, from netip.Addr, wait time.Duration) {
+	defer func() { // a parser that panics on one message must not end the process
+		if p := recover(); p != nil {
+			s.dropped.Add(1)
+			s.cfg.Logger.Error("syslog message handling panicked; message dropped", "sender", from, "panic", p)
+		}
+	}()
 	msg = bytes.TrimRight(msg, "\r\n\x00")
 	if len(bytes.TrimSpace(msg)) == 0 {
 		return
@@ -498,11 +577,11 @@ func addrOf(a net.Addr) (netip.Addr, bool) {
 	switch v := a.(type) {
 	case *net.UDPAddr:
 		ap := v.AddrPort()
-		return ap.Addr(), ap.Addr().IsValid()
+		return ap.Addr().Unmap().WithZone(""), ap.Addr().IsValid()
 	case *net.TCPAddr:
 		ap := v.AddrPort()
-		return ap.Addr(), ap.Addr().IsValid()
+		return ap.Addr().Unmap().WithZone(""), ap.Addr().IsValid()
 	}
 	ap, err := netip.ParseAddrPort(a.String())
-	return ap.Addr(), err == nil
+	return ap.Addr().Unmap().WithZone(""), err == nil
 }

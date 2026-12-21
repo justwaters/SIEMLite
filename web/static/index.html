@@ -2220,7 +2220,7 @@
   <form method="dialog" id="syslog-form">
     <h2 id="syslog-title">Manage Syslog</h2>
     <p>Syslog has no sign-in, so SIEMLite only takes messages from the addresses listed here. List one IP address or network
-      (like <code>192.0.2.0/24</code>) per line. A change applies at once; a sender already connected over TCP is let go when it reconnects.</p>
+      (like <code>192.0.2.0/24</code>) per line. A change applies at once: a sender you remove is disconnected, and a sender may hold up to 16 TCP or TLS connections at a time.</p>
     <label class="field-label" for="syslog-allow">Allowed senders
       <textarea id="syslog-allow" rows="8" spellcheck="false" placeholder="192.0.2.10&#10;198.51.100.0/24"></textarea>
     </label>
