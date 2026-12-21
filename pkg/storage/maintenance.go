@@ -92,6 +92,31 @@ func CheckDayFile(ctx context.Context, path string) error {
 	return nil
 }
 
+// EndSessionsInFile deletes every browser session held in the main database
+// file at path, which nothing else may have open (a restore about to be put in
+// place), and returns how many there were. It uses a rollback journal, so no
+// -wal file is left beside the file when it closes.
+func EndSessionsInFile(ctx context.Context, path string) (int64, error) {
+	conn, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(DELETE)")
+	if err != nil {
+		return 0, err
+	}
+	defer conn.Close()
+	conn.SetMaxOpenConns(1)
+	var n int
+	if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sessions'`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("end sessions: %w", err)
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	res, err := conn.ExecContext(ctx, `DELETE FROM sessions`)
+	if err != nil {
+		return 0, fmt.Errorf("end sessions: %w", err)
+	}
+	return res.RowsAffected()
+}
+
 // CheckFile opens a database file read-only and reports its schema version.
 // It fails unless the file is a sound SIEMLite database this build can use:
 // it passes SQLite's quick_check, has an events table, and is not from a

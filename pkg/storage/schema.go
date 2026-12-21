@@ -8,7 +8,7 @@ import (
 )
 
 // schemaVersion is stored in PRAGMA user_version.
-const schemaVersion = 29
+const schemaVersion = 30
 
 // schemaStatements is the idempotent DDL applied on startup.
 //
@@ -569,6 +569,21 @@ var upgrades = map[int][]string{
 		// No REFERENCES: a column with one can't be dropped again, and deleting a list clears it (DeleteBlockList).
 		`ALTER TABLE alert_rules ADD COLUMN block_list_id INTEGER`,
 		`ALTER TABLE alerts ADD COLUMN block_outcome TEXT NOT NULL DEFAULT ''`,
+	},
+	// v30: accounts that sign in elsewhere (Microsoft) and that an admin deleted. The person is remembered by the
+	// provider's id for them, so signing in again doesn't make a new account while they are still in the access group;
+	// an admin can allow them again (the row goes).
+	29: {
+		`CREATE TABLE IF NOT EXISTS removed_accounts (
+			id            INTEGER PRIMARY KEY AUTOINCREMENT,
+			auth_provider TEXT NOT NULL,
+			external_id   TEXT NOT NULL,
+			username      TEXT NOT NULL DEFAULT '',
+			display_name  TEXT NOT NULL DEFAULT '',
+			removed_by    TEXT NOT NULL DEFAULT '',
+			removed_at    INTEGER NOT NULL,
+			UNIQUE (auth_provider, external_id)
+		)`,
 	},
 }
 

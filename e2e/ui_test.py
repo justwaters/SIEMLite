@@ -294,7 +294,58 @@ def main(binary, loggen):
             sam.wait_for_selector("#view-dashboard:not([hidden])")
             check(sam.is_hidden("#view-ingest"), "a standard user who opens #/ingest lands on the dashboard")
             check(sam.request.get(url + "api/v1/ingest/overview").status == 403, "the ingest overview API refuses a standard user")
+            check(sam.request.get(url + "api/v1/users/removed").status == 403, "the removed accounts API refuses a standard user")
             sam.context.close()
+
+            # Users: a deleted Microsoft account is listed as removed (it can't come back through the Entra group) until an
+            # admin allows it again. Microsoft can't be reached here, so the account is written as a first sign-in makes it.
+            import sqlite3
+            db = sqlite3.connect(os.path.join(workdir, "siemlite.db"), timeout=10)
+            with db:
+                db.execute("INSERT INTO users (username, password_hash, role, created_at, auth_provider, external_id, display_name) "
+                           "VALUES ('jane.doe@example.com', '!', 'standard', ?, 'entra', '0000000a-0000-0000-0000-000000000001', 'Jane Doe')",
+                           (int(time.time() * 1000),))
+            db.close()
+            page.goto(url + "#/users")
+            jane = page.locator("#users-body tr").filter(has_text="jane.doe@example.com")
+            jane.wait_for()
+            check(page.is_hidden("#removed-panel"), "the Removed Microsoft accounts panel is hidden while there are none")
+            jane.locator("button", has_text="Delete").click()
+            page.wait_for_selector("#dlg-confirm[open]")
+            check("Entra access group" in page.inner_text("#c-body"), "deleting a Microsoft account says the access group won't bring them back")
+            page.click("#c-ok")
+            page.wait_for_selector("#removed-panel:not([hidden])")
+            gone = page.locator("#removed-body tr")
+            text = gone.first.inner_text()
+            check(gone.count() == 1 and "Jane Doe" in text and "jane.doe@example.com" in text and "by admin" in text,
+                  f"the deleted Microsoft account is listed as removed ({text!r})")
+            check(page.locator("#users-body tr").filter(has_text="jane.doe@example.com").count() == 0, "the deleted account is gone from the users")
+            gone.first.locator("button", has_text="Allow again").click()
+            page.wait_for_selector("#dlg-confirm[open]")
+            page.click("#c-ok")
+            page.wait_for_selector("#removed-panel", state="hidden")
+            check("can sign in again" in page.inner_text("#users-msg"), "allowing a removed account again says so, and the panel goes")
+            # An admin's source limit is kept: making them Standard again in the dialog offers the limit back.
+            sources = page.request.get(url + "api/v1/sources").json()
+            made = page.request.post(url + "api/v1/users", data={"username": "lim", "password": password, "role": "standard",
+                                                                 "limited": True, "sources": [sources[0]["id"]]})
+            lim_id = made.json()["id"]
+            check(made.status == 201 and page.request.patch(url + f"api/v1/users/{lim_id}", data={"role": "admin"}).status == 200,
+                  "a limited user is made an admin")
+            page.goto(url + "#/dashboard")
+            page.goto(url + "#/users")
+            lim = page.locator("#users-body tr").filter(has_text="lim")
+            lim.wait_for()
+            check("Every source" in lim.inner_text(), "an admin is shown seeing every source")
+            lim.locator("button", has_text="Edit").click()
+            page.wait_for_selector("#dlg-user[open]")
+            check(page.is_hidden("#u-scope-wrap"), "an admin's dialog hides the source limit")
+            page.select_option("#u-role", "standard")
+            check(page.is_checked('[name="u-scope"][value="some"]') and page.is_checked(f'#u-sources input[value="{sources[0]["id"]}"]'),
+                  "made Standard again in the dialog, the limit they had is offered back")
+            page.keyboard.press("Escape")
+            page.wait_for_selector("#dlg-user", state="hidden")
+            check(page.request.delete(url + f"api/v1/users/{lim_id}").status == 200, "the test user is removed again")
 
             # The Look selector is on Original until Glass is chosen, then stays on after a reload, and turns off again.
             page.goto(url + "#/account")
@@ -1791,6 +1842,27 @@ def main(binary, loggen):
                       f"tapping an address in plain text opens its menu and leaves the event open ({head})")
                 tp.touchscreen.tap(5, 5)
                 check(tp.locator(".ctx-menu").count() == 0, "tapping elsewhere closes the menu")
+
+            # A removed Microsoft account sent back from Microsoft is told why.
+            out = browser.new_context(ignore_https_errors=True).new_page()
+            out.goto(url + "?sso_error=removed")
+            out.wait_for_selector("#login-err:not([hidden])")
+            check("An admin removed this account from SIEMLite" in out.inner_text("#login-err"),
+                  f"the sign-in page says an admin removed the account ({out.inner_text('#login-err')!r})")
+            out.context.close()
+
+            # Restoring a backup says everyone is signed out (the backup's sessions are ended).
+            page.goto(url + "#/system")
+            page.wait_for_selector("#backup-now")
+            page.click("#backup-now")
+            restore = page.locator("#backups-body button", has_text="Restore").first
+            restore.wait_for(timeout=60000)
+            restore.click()
+            page.wait_for_selector("#dlg-confirm[open]")
+            check("Everyone is signed out" in page.inner_text("#c-body"), "the restore confirmation says everyone is signed out")
+            page.keyboard.press("Escape")
+            page.wait_for_selector("#dlg-confirm", state="hidden")
+            check(page.is_hidden("#restarting"), "cancelling the restore restores nothing")
 
             check(not errors, "no script errors" + ("" if not errors else ": " + "; ".join(errors[:5])))
             browser.close()

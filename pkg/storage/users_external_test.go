@@ -128,7 +128,7 @@ func TestDisabledAdminsDontCount(t *testing.T) {
 	if err := repo.UpdateUserAccess(ctx, local, "standard", false, nil); !errors.Is(err, ErrLastAdmin) {
 		t.Errorf("demoting the last enabled admin: %v", err)
 	}
-	if err := repo.DeleteUserByID(ctx, local); !errors.Is(err, ErrLastAdmin) {
+	if err := repo.DeleteUserByID(ctx, local, "root"); !errors.Is(err, ErrLastAdmin) {
 		t.Errorf("deleting the last enabled admin: %v", err)
 	}
 	if err := repo.SetUserDisabled(ctx, sso, false); err != nil {
@@ -205,10 +205,10 @@ func TestDisabledAdminCanBeRemovedButLastEnabledCannot(t *testing.T) {
 	if err := repo.UpdateUserAccess(ctx, gone, "standard", false, nil); err != nil {
 		t.Errorf("demoting a disabled admin: %v", err)
 	}
-	if err := repo.DeleteUserByID(ctx, other); err != nil {
+	if err := repo.DeleteUserByID(ctx, other, "root"); err != nil {
 		t.Errorf("deleting a disabled admin: %v", err)
 	}
-	if err := repo.DeleteUserByID(ctx, keep); !errors.Is(err, ErrLastAdmin) {
+	if err := repo.DeleteUserByID(ctx, keep, "root"); !errors.Is(err, ErrLastAdmin) {
 		t.Errorf("deleting the last enabled admin: %v", err)
 	}
 	if err := repo.UpdateUserAccess(ctx, keep, "standard", false, nil); !errors.Is(err, ErrLastAdmin) {

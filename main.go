@@ -316,8 +316,9 @@ func run() error {
 	if restored != nil {
 		auditLog.Record(ctx, audit.Entry{Action: "backup.restored", Actor: "SIEMLite", Severity: 4,
 			Message: "SIEMLite restarted with the database restored from the backup " + restored.Backup +
-				"; the database before it was saved as " + restored.SavedAs,
-			Fields: map[string]string{"target": restored.Backup, "saved_as": restored.SavedAs}})
+				"; the database before it was saved as " + restored.SavedAs + ". Everyone was signed out and signs in again.",
+			Fields: map[string]string{"target": restored.Backup, "saved_as": restored.SavedAs,
+				"sessions": strconv.FormatInt(restored.SessionsEnded, 10)}})
 	}
 	// Nobody stays signed in across an update (or a rollback): people sign in again on the new version.
 	if prev, ended, changed, err := repo.RollVersion(ctx, version()); err != nil {
@@ -865,7 +866,7 @@ func runUsers(args []string) error {
 		fmt.Printf("Password updated for %q; their sessions were ended\n", *username)
 		cliAudit(repo, audit.Entry{Action: "user.password", Class: audit.AccountChange, Severity: 2, Message: cliActor() + " changed the password for " + *username, Fields: map[string]string{"target": *username}})
 	case "delete":
-		ok, err := repo.DeleteUser(ctx, *username)
+		ok, err := repo.DeleteUser(ctx, *username, cliActor())
 		if err != nil {
 			return err
 		}
