@@ -133,6 +133,13 @@ type shapeInfo struct {
 
 // oneLine puts a message on one line: line breaks, tabs and other control characters become
 // single spaces.
+// logText is a logged message as the digest quotes it: on one line, with < and > written as
+// entities so no closing delimiter can appear in it, and the × that starts a digest entry
+// written as x, so it can't imitate one. Masking still sees the real words.
+func logText(s string) string {
+	return strings.NewReplacer("<", "&lt;", ">", "&gt;", "×", "x").Replace(oneLine(s))
+}
+
 func oneLine(s string) string {
 	return strings.Join(strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
 }
@@ -161,7 +168,7 @@ func digest(events []storage.Record) (string, []string) {
 		}
 		si := shapes[k]
 		if si == nil {
-			si = &shapeInfo{example: ai.Clip(oneLine(e.Message), 200), exampleUser: e.UserName, program: e.Source, ips: map[string]bool{}, users: map[string]bool{}}
+			si = &shapeInfo{example: ai.Clip(logText(e.Message), 200), exampleUser: e.UserName, program: e.Source, ips: map[string]bool{}, users: map[string]bool{}}
 			shapes[k] = si
 		}
 		si.count++
@@ -232,7 +239,7 @@ func digest(events []storage.Record) (string, []string) {
 		add(e)
 	}
 	for _, e := range order {
-		line := fmt.Sprintf("- %d× [%s, up to severity %s, from %d addresses, %d users] %s", e.s.count, orDash(e.s.program), sevName(e.s.maxSev), len(e.s.ips), len(e.s.users), e.s.example)
+		line := fmt.Sprintf("- %d× [%s, up to severity %s, from %d addresses, %d users] %s", e.s.count, orDash(e.s.program), sevName(e.s.maxSev), len(e.s.ips), len(e.s.users), "message: "+e.s.example)
 		if b.Len()+len(line) > maxDigestLen {
 			break
 		}
