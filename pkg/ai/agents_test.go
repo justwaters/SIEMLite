@@ -725,3 +725,24 @@ func TestScramblingFindsUserNamesInAnyAlphabet(t *testing.T) {
 		t.Error("the leak check doesn't look for the task's user names")
 	}
 }
+
+// Eight groups of two hex digits is a valid IPv6 address, not a MAC address: it must never go
+// out as it is, even when MAC addresses are left alone. A real 6-group MAC still is.
+func TestScramblingDoesNotMistakeEightGroupIPv6ForAMAC(t *testing.T) {
+	ctx := context.Background()
+	const v6 = "20:01:0d:b8:00:00:00:01"
+	for _, cfg := range []Masking{{IP: "full"}, {IP: "full", Address: true}, {IP: "subnet"}} {
+		s := scrambleService(t)
+		a := &answerer{reply: func(sent string) string { return sent }}
+		_, err := s.newStableMasker(a, cfg).chat(ctx, []map[string]string{{"role": "user", "content": "peer " + v6 + " and nic 00:1a:2b:3c:4d:5e"}}, nil)
+		if err != nil {
+			continue // refusing is acceptable too
+		}
+		if strings.Contains(a.sent[0], v6) {
+			t.Errorf("%+v: IPv6 address sent as it is: %s", cfg, a.sent[0])
+		}
+		if !cfg.Address && !strings.Contains(a.sent[0], "00:1a:2b:3c:4d:5e") {
+			t.Errorf("%+v: the MAC address was changed: %s", cfg, a.sent[0])
+		}
+	}
+}

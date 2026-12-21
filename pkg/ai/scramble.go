@@ -375,19 +375,38 @@ func carrierOf(a netip.Addr) string {
 }
 
 // hardwareRun reports whether a run ipv6Re found is bytes written as two hex digits each,
-// joined by colons: a MAC address, or a firewall's MAC= field (two of them and the frame type).
-// IPv6 addresses in use are never written so (their first group has four digits, or they
-// start with ::), so these are left to the Address setting.
+// joined by colons: a MAC address (six of them) or a firewall's MAC= field (fourteen: two
+// addresses and the frame type). Eight such groups are a valid IPv6 address, so anything
+// netip accepts as IPv6 is never hardware. The rest are left to the Address setting.
 func hardwareRun(v string) bool {
 	if strings.Contains(v, "::") {
 		return false
 	}
-	for _, p := range strings.Split(strings.Trim(v, ":"), ":") {
+	groups := strings.Split(strings.Trim(v, ":"), ":")
+	if len(groups) != 6 && len(groups) != 14 {
+		return false
+	}
+	for _, p := range groups {
 		if len(p) != 2 {
 			return false
 		}
 	}
+	if a, err := netip.ParseAddr(v); err == nil && a.Is6() {
+		return false
+	}
 	return true
+}
+
+// moreGroupsRe is the groups that carry on a run ipv6Re stopped (it stops at eight).
+var moreGroupsRe = regexp.MustCompile(`(?i)^(?::[0-9a-f]{2})+`)
+
+// hardwareSpan is where the run starting at i ends if it, taken further than ipv6Re went (a
+// firewall's 14-group MAC= field is longer than any IPv6 address), is a hardware run; else j.
+func hardwareSpan(s string, i, j int) int {
+	if m := moreGroupsRe.FindStringIndex(s[j:]); m != nil && hardwareRun(s[i:j+m[1]]) {
+		return j + m[1]
+	}
+	return j
 }
 
 // replaceIPv6 replaces the runs ipv6Re finds, except the IPv6 part of an address that ends in
@@ -398,6 +417,14 @@ func replaceIPv6(s string, fn func(string) string) string {
 	last := 0
 	for _, loc := range ipv6Re.FindAllStringIndex(s, -1) {
 		i, j := loc[0], loc[1]
+		if i < last {
+			continue // inside a hardware run already passed over
+		}
+		if end := hardwareSpan(s, i, j); end > j {
+			b.WriteString(s[last:end])
+			last = end
+			continue
+		}
 		if j+1 < len(s) && s[j] == '.' && s[j+1] >= '0' && s[j+1] <= '9' {
 			continue
 		}
@@ -641,6 +668,9 @@ func (m *stableMasker) leaksIPv6(text string) bool {
 	for _, loc := range ipv6Re.FindAllStringIndex(text, -1) {
 		v := text[loc[0]:loc[1]]
 		if !isIPv6(v) || m.standIn(v) {
+			continue
+		}
+		if hardwareSpan(text, loc[0], loc[1]) > loc[1] {
 			continue
 		}
 		if mx := mixedRe.FindStringIndex(text[loc[0]:]); mx != nil && mx[0] == 0 {
