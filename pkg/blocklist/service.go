@@ -286,9 +286,6 @@ func (s *Service) Feed(ctx context.Context, token, fromIP string, w io.Writer) e
 	if err := s.repo.RecordBlockFetch(ctx, l.ID, now.UnixMilli(), fromIP); err != nil {
 		s.log.Warn("recording a block list fetch failed", "list", l.Name, "err", err)
 	}
-	if a, ok := ParseAddr(fromIP); ok {
-		s.peers.NoteFeed(a) // the firewall itself is never blocked
-	}
 	bw := bufio.NewWriterSize(w, 32<<10)
 	err = s.repo.BlockFeed(ctx, l, now.UnixMilli(), func(v string) error {
 		if _, err := bw.WriteString(v); err != nil {
@@ -392,26 +389,21 @@ func (s *Service) refusal(ctx context.Context, p netip.Prefix) (string, error) {
 	if single && s.peers.Admin(p.Addr()) || !single && s.peers.AdminIn(p) {
 		return "a signed-in admin's address", nil
 	}
-	if single && s.peers.Feed(p.Addr()) || !single && s.peers.FeedIn(p) {
-		return "a firewall that fetches a block list", nil
-	}
 	return "", nil
 }
 
-// peersKey is the setting that keeps the admins and firewalls never blocked across restarts.
+// peersKey is the setting that keeps the signed-in admins never blocked across restarts.
 const peersKey = "blocklist.peers"
 
-// maxKeptPeers bounds how many addresses of each kind are kept (the latest).
+// maxKeptPeers bounds how many admin addresses are kept (the latest).
 const maxKeptPeers = 1000
 
 type keptPeers struct {
 	Admins map[string]int64 `json:"admins"` // address: last seen, Unix seconds
-	Feeds  map[string]int64 `json:"feeds"`
 }
 
-// Restore reads back the admins and firewalls that are never blocked, as savePeers kept them, and
-// the last fetch of each list (which is all that is known of fetches from before they were kept).
-// main calls it at start, before any alert can strike.
+// Restore reads back the signed-in admins that are never blocked, as savePeers kept them. main
+// calls it at start, before any alert can strike. Nothing learned from a feed fetch is restored.
 func (s *Service) Restore(ctx context.Context) error {
 	v, err := s.repo.Setting(ctx, peersKey, "")
 	if err != nil {
@@ -420,29 +412,18 @@ func (s *Service) Restore(ctx context.Context) error {
 	if v != "" {
 		var k keptPeers
 		if err := json.Unmarshal([]byte(v), &k); err != nil {
-			s.log.Warn("block lists: the kept admin and firewall addresses can't be read; they count again from their next request", "err", err)
+			s.log.Warn("block lists: the kept admin addresses can't be read; they count again from their next request", "err", err)
 		}
-		for kind, m := range map[*tracker]map[string]int64{&s.peers.admins: k.Admins, &s.peers.feeds: k.Feeds} {
-			for ip, sec := range m {
-				if a, ok := ParseAddr(ip); ok {
-					kind.note(a, time.Unix(sec, 0), 0)
-				}
+		for ip, sec := range k.Admins {
+			if a, ok := ParseAddr(ip); ok {
+				s.peers.admins.note(a, time.Unix(sec, 0), 0)
 			}
-		}
-	}
-	lists, err := s.repo.BlockLists(ctx, s.now().UnixMilli())
-	if err != nil {
-		return err
-	}
-	for _, l := range lists {
-		if a, ok := ParseAddr(l.LastFetchIP); ok && l.LastFetchAt > 0 {
-			s.peers.feeds.note(a, time.UnixMilli(l.LastFetchAt), 0)
 		}
 	}
 	return nil
 }
 
-// savePeers keeps the admins and firewalls that are never blocked in the database, when they have
+// savePeers keeps the signed-in admins that are never blocked in the database, when they have
 // changed: a new address, or one seen again ten minutes or more after it was last kept. Sweep
 // calls it every minute.
 func (s *Service) savePeers(ctx context.Context) error {
@@ -455,7 +436,6 @@ func (s *Service) savePeers(ctx context.Context) error {
 	}
 	b, err := json.Marshal(keptPeers{
 		Admins: round(s.peers.admins.recent(now, AdminWindow, maxKeptPeers)),
-		Feeds:  round(s.peers.feeds.recent(now, FeedWindow, maxKeptPeers)),
 	})
 	if err != nil {
 		return err
@@ -473,7 +453,7 @@ func (s *Service) savePeers(ctx context.Context) error {
 }
 
 // Refusal says why an address may never be blocked (a friendly address, a private or reserved one,
-// a log source, a signed-in admin, a firewall fetching a list), or "" when it may.
+// a log source, a signed-in admin), or "" when it may.
 func (s *Service) Refusal(ctx context.Context, a netip.Addr) (string, error) {
 	a = a.Unmap()
 	return s.refusal(ctx, netip.PrefixFrom(a, a.BitLen()))
@@ -885,7 +865,7 @@ func (s *Service) Status(ctx context.Context, ip netip.Addr) ([]IPStatus, error)
 // has decayed. Run calls it every minute.
 func (s *Service) Sweep(ctx context.Context) error {
 	if err := s.savePeers(ctx); err != nil {
-		s.log.Warn("block lists: keeping the admin and firewall addresses that are never blocked failed", "err", err)
+		s.log.Warn("block lists: keeping the admin addresses that are never blocked failed", "err", err)
 	}
 	now := s.now()
 	for {

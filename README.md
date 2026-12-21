@@ -600,7 +600,10 @@ secret URL that serves its addresses as plain text, one per line, and nothing el
 block list feature at it, the kind that polls a URL of plain-text IPs (Palo Alto external dynamic lists, FortiGate
 threat feeds, pfSense or OPNsense URL table aliases, a MikroTik script that fetches the list). The URL works without
 signing in, so treat it as a password: it is shown once, when the list is made, and **New URL** replaces it (the old one
-stops working at once). Only a hash of it is stored. The list shows when it was last fetched, and from which address.
+stops working at once). Only a hash of it is stored. The list shows when it was last fetched, and from which address,
+with **Never block this address**, which puts that address on a [friendly list](#threat-intel) you choose. Fetching a list
+does not by itself spare the fetching address (anyone holding the URL could fetch), so a firewall that must never be blocked
+needs that one click.
 Fetches aren't recorded in the audit log, since firewalls poll every few minutes.
 
 There are two kinds of list:
@@ -631,7 +634,8 @@ deletes forgotten entries.
 IPv6 address counts as its IPv4 address); SIEMLite's own clients: the addresses of admins who used SIEMLite in the last 12
 hours, and of syslog senders that sent in the last 24 hours and that the syslog allowlist names specifically (an entry of
 `/24` or smaller for IPv4, `/48` or smaller for IPv6; a wide entry such as `0.0.0.0/0` lets anyone send, so it doesn't
-count). These are remembered in memory, so after a restart they count again from their next request. Senders using a
+count). Admin addresses are kept in the database, so a restart doesn't forget them (each still ends 12 hours after the last
+request); syslog senders are remembered in memory, and count again from their next message after a restart. Senders using a
 source's access token aren't spared, since a token can end up in a web page's code where anyone can read it: put an
 address that must never be blocked on a friendly list. A manual list refuses a range that holds any of these.
 The documentation ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`) can be blocked.

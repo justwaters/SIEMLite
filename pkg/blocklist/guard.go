@@ -62,13 +62,14 @@ func ReservedOverlap(p netip.Prefix) bool {
 	return false
 }
 
-// Peers remembers SIEMLite's own clients: the addresses of signed-in admins, of firewalls that
-// fetch a block list, and of log sources that have sent lately. None is ever blocked. Admins and
-// firewalls are kept in the database too (Service.Restore reads them back at start); sources
-// count again from their next message after a restart.
+// Peers remembers SIEMLite's own clients: the addresses of signed-in admins and of log sources that
+// have sent lately. Neither is ever blocked. Admins are kept in the database too (Service.Restore
+// reads them back at start); sources count again from their next message after a restart. A
+// firewall that fetches a feed is not spared by that: holding a feed URL proves nothing, so an
+// admin must choose it (a friendly list).
 type Peers struct {
-	admins, sources, feeds tracker
-	now                    func() time.Time
+	admins, sources tracker
+	now             func() time.Time
 }
 
 // AdminWindow is how long an admin's address counts after their last request: a session's length.
@@ -76,10 +77,6 @@ const AdminWindow = 12 * time.Hour
 
 // SourceWindow is how long a log source's address counts after its last message.
 const SourceWindow = 24 * time.Hour
-
-// FeedWindow is how long the address a block list was fetched from counts after the fetch: long
-// enough for a firewall that polls once a day, or is off for a few days.
-const FeedWindow = 7 * 24 * time.Hour
 
 // maxPeers bounds each set; beyond it, addresses not seen within the window are dropped first.
 const maxPeers = 100_000
@@ -100,23 +97,6 @@ func (p *Peers) NoteSource(a netip.Addr) {
 	if p != nil {
 		p.sources.note(a, p.now(), SourceWindow)
 	}
-}
-
-// NoteFeed records a fetch of a block list's feed: the firewall holding its secret URL.
-func (p *Peers) NoteFeed(a netip.Addr) {
-	if p != nil {
-		p.feeds.note(a, p.now(), FeedWindow)
-	}
-}
-
-// Feed reports whether a block list was fetched from a within FeedWindow.
-func (p *Peers) Feed(a netip.Addr) bool {
-	return p != nil && p.feeds.seen(a, p.now(), FeedWindow)
-}
-
-// FeedIn reports whether a range holds an address a block list was fetched from lately.
-func (p *Peers) FeedIn(r netip.Prefix) bool {
-	return p != nil && p.feeds.any(r, p.now(), FeedWindow)
 }
 
 // Admin reports whether an admin has used SIEMLite from a within AdminWindow.

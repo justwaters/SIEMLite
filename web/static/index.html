@@ -1431,7 +1431,7 @@
       </section>
       <section class="panel" id="ipane-blocklists" role="tabpanel" aria-labelledby="bl-title" hidden>
         <h2 id="bl-title">Block lists</h2>
-        <p class="hint">Addresses for your firewall to block. Each list has a secret URL that serves its addresses as plain text, one per line, for a firewall&rsquo;s external or dynamic block list to poll. A <b>dynamic</b> list is filled by alert rules (and by hand) with three strikes: every strike blocks the address for longer, and the level is forgotten after a quiet spell. A <b>manual</b> list holds addresses and ranges you add, until you remove them. Friendly, private and reserved addresses, your log sources and signed-in admins are never blocked.</p>
+        <p class="hint">Addresses for your firewall to block. Each list has a secret URL that serves its addresses as plain text, one per line, for a firewall&rsquo;s external or dynamic block list to poll. A <b>dynamic</b> list is filled by alert rules (and by hand) with three strikes: every strike blocks the address for longer, and the level is forgotten after a quiet spell. A <b>manual</b> list holds addresses and ranges you add, until you remove them. Friendly, private and reserved addresses, your log sources and signed-in admins are never blocked. A firewall that fetches a list isn&rsquo;t spared by that (anyone holding the URL can fetch): use <b>Never block this address</b> beside the list&rsquo;s last fetch to put it on a friendly list.</p>
         <form class="bl-new" id="bl-new">
           <label class="field-label">List name <input class="input" id="bl-name" maxlength="60" required placeholder="Edge firewall"></label>
           <label class="field-label">Kind <select class="select" id="bl-kind">
@@ -6686,7 +6686,10 @@ function blockCard(l, all) {
   const meta = el("div", { className: "bl-meta" },
     el("span", { textContent: dyn ? `${nf.format(l.active)} blocked now, ${nf.format(l.total)} remembered` : `${nf.format(l.total)} ${l.total === 1 ? "entry" : "entries"}` }),
     dyn ? el("span", { textContent: `Alerts of ${SEV[l.min_severity].toLowerCase()} severity or more · ladder ${l.ladder.map(durShort).join(", ")} · up to ${nf.format(l.max_entries)}` }) : "",
-    el("span", { textContent: l.last_fetch_at ? `Last fetched ${alertWhen(l.last_fetch_at)} from ${l.last_fetch_ip}` : "Not fetched yet" }),
+    el("span", {}, l.last_fetch_at ? `Last fetched ${alertWhen(l.last_fetch_at)} from ${l.last_fetch_ip} ` : "Not fetched yet",
+      l.last_fetch_at && l.last_fetch_ip ? el("button", { className: "btn btn-small", type: "button", textContent: "Never block this address",
+        title: "Add it to a friendly list: a fetch alone doesn't keep it from being blocked, since anyone holding the URL can fetch",
+        onclick: (e) => openAddIP(l.last_fetch_ip, e.currentTarget) }) : ""),
     full ? el("span", { className: "bl-full", textContent: "Full: new strikes are refused until blocks end or the cap is raised." }) : "");
   const token = el("button", { className: "btn btn-small", type: "button", textContent: "New URL" });
   token.onclick = async () => {
