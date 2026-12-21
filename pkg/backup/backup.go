@@ -22,7 +22,6 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -547,17 +546,19 @@ func (m *Manager) Run(ctx context.Context) {
 // Free returns the free bytes on the backups folder's file system.
 func (m *Manager) Free() int64 { return freeBytes(m.dir) }
 
-// CleanTemp removes partial files left by an interrupted backup.
+// tempRe is every temporary name a backup job makes in the backups folder: the archive being
+// written (<backup name>.partial), the snapshot being packed (.<name>.snapshot), an upload being
+// received (.<name>.upload) and its snapshot (.<name>.upload.snapshot), and a verify folder
+// (.verify-<digits>, from os.MkdirTemp). The name part is exactly a backup's name.
+var tempRe = regexp.MustCompile(`^(?:\.verify-\d+|siemlite-\d{8}-\d{6}(?:-\d+)?-(?:manual|auto|before-restore|uploaded)\.tar\.gz\.partial|\.siemlite-\d{8}-\d{6}(?:-\d+)?-(?:manual|auto|before-restore|uploaded)\.tar\.gz\.(?:snapshot|upload|upload\.snapshot))$`)
+
+// CleanTemp removes what an interrupted backup left behind, and only that: anything else in the
+// folder (a file the administrator keeps there) is not SIEMLite's to delete.
 func (m *Manager) CleanTemp() {
 	entries, _ := os.ReadDir(m.dir)
 	for _, e := range entries {
-		if n := e.Name(); strings.HasPrefix(n, ".") || strings.HasSuffix(n, ".partial") {
-			// Snapshot and verify folders hold whole database copies.
-			if e.IsDir() && (strings.HasSuffix(n, ".snapshot") || strings.HasPrefix(n, ".verify-")) {
-				os.RemoveAll(filepath.Join(m.dir, n))
-				continue
-			}
-			os.Remove(filepath.Join(m.dir, n))
+		if n := e.Name(); tempRe.MatchString(n) {
+			os.RemoveAll(filepath.Join(m.dir, n))
 		}
 	}
 }

@@ -31,7 +31,11 @@ func EnsureCertificate(certFile, keyFile string, hosts []string) (fingerprint st
 		if err != nil {
 			return "", false, fmt.Errorf("load TLS certificate: %w", err)
 		}
-		return fingerprintOf(pair.Certificate[0]), false, nil
+		if !oldGeneratedCertificate(pair.Certificate[0], time.Now()) {
+			return fingerprintOf(pair.Certificate[0]), false, nil
+		}
+		// One SIEMLite made before its certificates were name-constrained, and it is due for
+		// renewal: replace it with a constrained one (below).
 	case certErr == nil || keyErr == nil:
 		return "", false, errors.New("TLS certificate and key must both exist or both be absent")
 	}
@@ -48,6 +52,23 @@ func EnsureCertificate(certFile, keyFile string, hosts []string) (fingerprint st
 		return "", false, fmt.Errorf("write private key: %w", err)
 	}
 	return fingerprintOf(der), true, nil
+}
+
+// oldGeneratedCertificate reports whether der is a certificate SIEMLite generated itself
+// (self-signed, a CA, issued to SIEMLite) without name constraints that has expired or is
+// within 30 days of it. Those are replaced at start-up; one that is still good is left alone, so
+// clients that trust or pin it keep working until then. Certificates people brought are never
+// touched.
+func oldGeneratedCertificate(der []byte, now time.Time) bool {
+	c, err := x509.ParseCertificate(der)
+	if err != nil || !c.IsCA || len(c.PermittedDNSDomains) > 0 || len(c.PermittedIPRanges) > 0 {
+		return false
+	}
+	if c.Subject.CommonName != "SIEMLite" || len(c.Subject.Organization) != 1 || c.Subject.Organization[0] != "SIEMLite" ||
+		c.CheckSignatureFrom(c) != nil {
+		return false
+	}
+	return now.After(c.NotAfter.AddDate(0, 0, -30))
 }
 
 func selfSigned(hosts []string) (der, keyPEM []byte, err error) {
@@ -67,14 +88,30 @@ func selfSigned(hosts []string) (der, keyPEM []byte, err error) {
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
-		IsCA:                  true, // self-signed: usable directly as a trust anchor (curl --cacert)
+		// Self-signed and a CA, so it is usable directly as a trust anchor (curl --cacert, a
+		// browser's authorities), but only for its own names: critical name constraints stop
+		// its key vouching for any other site, and it can't sign another CA.
+		IsCA:                        true,
+		MaxPathLen:                  0,
+		MaxPathLenZero:              true,
+		PermittedDNSDomainsCritical: true,
 	}
 	for _, h := range hosts {
 		if ip := net.ParseIP(h); ip != nil {
 			tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
+			bits := 128
+			if ip4 := ip.To4(); ip4 != nil {
+				ip, bits = ip4, 32
+			}
+			tmpl.PermittedIPRanges = append(tmpl.PermittedIPRanges, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
 		} else if h != "" {
 			tmpl.DNSNames = append(tmpl.DNSNames, h)
+			tmpl.PermittedDNSDomains = append(tmpl.PermittedDNSDomains, h)
 		}
+	}
+	if len(tmpl.PermittedDNSDomains) == 0 {
+		// No constraint at all would permit every name; this one permits none that exist.
+		tmpl.PermittedDNSDomains = []string{"siemlite.invalid"}
 	}
 	der, err = x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {

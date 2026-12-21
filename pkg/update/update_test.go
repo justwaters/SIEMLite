@@ -126,6 +126,7 @@ func TestApplyRefusals(t *testing.T) {
 }
 
 func TestContainerUpdateIsSavedInTheDataFolder(t *testing.T) {
+	asContainer(t, true)
 	c := fakeRelease(t, "v0.10", "new program", false)
 	c.InContainer = func() bool { return true }
 	c.DataDir = t.TempDir()
@@ -161,7 +162,37 @@ func TestContainerUpdateIsSavedInTheDataFolder(t *testing.T) {
 	}
 }
 
+// asContainer makes the update package think it is (or isn't) in a container for one test.
+func asContainer(t *testing.T, in bool) {
+	t.Helper()
+	old := containerDetect
+	containerDetect = func() bool { return in }
+	t.Cleanup(func() { containerDetect = old })
+}
+
+// On a host install a program planted in the data folder is never run at start-up.
+func TestOverrideNeverHandsOverOutsideAContainer(t *testing.T) {
+	asContainer(t, true)
+	dir := t.TempDir()
+	self := filepath.Join(t.TempDir(), "siemlite")
+	os.WriteFile(self, []byte("installed"), 0o755)
+	next := filepath.Join(dir, "next")
+	os.WriteFile(next, []byte("planted"), 0o755)
+	os.MkdirAll(binDir(dir), 0o755)
+	if err := saveOverride(dir, next, "v0.10"); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := Override(dir, "v0.9", self); p == "" {
+		t.Fatal("in a container the saved update should be handed over to")
+	}
+	asContainer(t, false)
+	if p, note := Override(dir, "v0.9", self); p != "" || note != "" {
+		t.Errorf("on a host: handed over to %q (%q)", p, note)
+	}
+}
+
 func TestOverrideRules(t *testing.T) {
+	asContainer(t, true)
 	dir := t.TempDir()
 	self := filepath.Join(t.TempDir(), "siemlite")
 	os.WriteFile(self, []byte("image"), 0o755)

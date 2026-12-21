@@ -633,3 +633,116 @@ func TestParserRunWithNoAnswerIsAnError(t *testing.T) {
 		t.Errorf("runs = %+v", runs.runs)
 	}
 }
+
+// Address formats logs really use get stand-ins instead of stopping the request: an IPv4 client
+// as a dual-stack server logs it (::ffff:192.168.1.5), a zero-padded address, NAT64, and a MAC
+// address or a firewall's MAC= field when MAC addresses aren't scrambled (they aren't IPv6).
+// Nothing real goes, and the answer comes back with the real values.
+func TestScramblingHandlesCommonAddressFormats(t *testing.T) {
+	ctx := context.Background()
+	text := "client ::ffff:192.168.1.5 connected; legacy 010.001.002.003 and 10.1.2.3; nic 00:1a:2b:3c:4d:5e up; " +
+		"IN=eth0 MAC=00:11:22:33:44:55:66:77:88:99:aa:bb:08:00 SRC=203.0.113.9; nat64 64:ff9b::192.0.2.33; zero mac 00:00:00:00:00:00"
+	reals := []string{"192.168.1.5", "010.001.002.003", "10.1.2.3", "203.0.113.9", "192.0.2.33", "c000:221"}
+	for _, tc := range []struct {
+		name    string
+		cfg     Masking
+		kept    []string // sent as they are
+		replace []string // never sent
+	}{
+		{"MAC addresses kept", Masking{IP: "full"}, []string{"::ffff:24", "00:1a:2b:3c:4d:5e", "MAC=00:11:22:33:44:55:66:77:88:99:aa:bb:08:00", "00:00:00:00:00:00"}, nil},
+		{"MAC addresses scrambled", Masking{IP: "full", Address: true}, []string{"::ffff:24"}, []string{"00:1a:2b:3c:4d:5e", "00:11:22:33:44:55", "66:77:88:99:aa:bb", "00:00:00:00:00:00"}},
+		{"subnets", Masking{IP: "subnet", Address: true}, []string{"::ffff:24"}, []string{"00:1a:2b:3c:4d:5e"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := scrambleService(t)
+			a := &answerer{reply: func(sent string) string { return sent }}
+			out, err := s.newStableMasker(a, tc.cfg).chat(ctx, []map[string]string{{"role": "user", "content": text}}, nil)
+			if err != nil {
+				t.Fatalf("refused: %v", err)
+			}
+			sent := a.sent[0]
+			for _, r := range append(reals, tc.replace...) {
+				if strings.Contains(sent, r) {
+					t.Errorf("%q was sent: %s", r, sent)
+				}
+			}
+			for _, k := range tc.kept {
+				if !strings.Contains(sent, k) {
+					t.Errorf("%q wasn't sent as it is: %s", k, sent)
+				}
+			}
+			// The answer names a zero-padded address plainly.
+			if want := strings.Replace(text, "010.001.002.003", "10.1.2.3", 1); out != want {
+				t.Errorf("the answer wasn't changed back:\n got %s\nwant %s", out, want)
+			}
+			// 010.001.002.003 is 10.1.2.3, so both have one stand-in.
+			if !strings.Contains(sent, "legacy 240.") || strings.Count(sent, sent[strings.Index(sent, "legacy ")+7:strings.Index(sent, " and ")]) != 2 {
+				t.Errorf("a zero-padded address and the same address written plainly got different stand-ins: %s", sent)
+			}
+		})
+	}
+	// Written in IPv6 hex, an IPv4 address is still an IPv4 address: keeping subnets doesn't keep
+	// it as an IPv6 host part.
+	s := scrambleService(t)
+	a := &answerer{reply: func(sent string) string { return sent }}
+	out, err := s.newStableMasker(a, Masking{IP: "subnet"}).chat(ctx, []map[string]string{{"role": "user", "content": "mapped ::ffff:c0a8:105, nat64 64:ff9b::c000:221"}}, nil)
+	if err != nil || strings.Contains(a.sent[0], "c0a8") || strings.Contains(a.sent[0], "c000") || out != "mapped ::ffff:192.168.1.5, nat64 64:ff9b::192.0.2.33" {
+		t.Errorf("hex-written IPv4: %v, sent %s, answer %s", err, a.sent[0], out)
+	}
+	// The first address ever scrambled is 240.0.0.1, which holds 0.0.1, a piece of 10.0.0.1:
+	// that's the stand-in, not a leak.
+	s = scrambleService(t)
+	a = &answerer{reply: func(sent string) string { return sent }}
+	if _, err := s.newStableMasker(a, Masking{IP: "full"}).chat(ctx, []map[string]string{{"role": "user", "content": "probe from 10.0.0.1"}}, nil); err != nil {
+		t.Errorf("refused over a piece of its own stand-in: %v", err)
+	} else if strings.Contains(a.sent[0], "10.0.0.1") {
+		t.Errorf("sent %s", a.sent[0])
+	}
+}
+
+// User names are found by the patterns in any alphabet, not only A to Z, and a user name the
+// task gave that is still in the text is a leak.
+func TestScramblingFindsUserNamesInAnyAlphabet(t *testing.T) {
+	ctx := context.Background()
+	s := scrambleService(t)
+	a := &answerer{reply: func(sent string) string { return sent }}
+	text := `user=Émilie logged in; account: Łukasz; Failed password for 张伟 from 203.0.113.9; {"user":"kwalker","ok":true}; login: Ölçer`
+	out, err := s.newStableMasker(a, Masking{IP: "none", Users: true}).chat(ctx, []map[string]string{{"role": "user", "content": text}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []string{"Émilie", "Łukasz", "张伟", "kwalker", "Ölçer"} {
+		if strings.Contains(a.sent[0], r) {
+			t.Errorf("%q was sent: %s", r, a.sent[0])
+		}
+	}
+	if out != text {
+		t.Errorf("answer = %s", out)
+	}
+	m := s.newStableMasker(nil, Masking{IP: "none", Users: true})
+	m.known = []string{"jdoe"}
+	if !m.leaks("signed in as JDOE today") || m.leaks("signed in as jdoes today") {
+		t.Error("the leak check doesn't look for the task's user names")
+	}
+}
+
+// Eight groups of two hex digits is a valid IPv6 address, not a MAC address: it must never go
+// out as it is, even when MAC addresses are left alone. A real 6-group MAC still is.
+func TestScramblingDoesNotMistakeEightGroupIPv6ForAMAC(t *testing.T) {
+	ctx := context.Background()
+	const v6 = "20:01:0d:b8:00:00:00:01"
+	for _, cfg := range []Masking{{IP: "full"}, {IP: "full", Address: true}, {IP: "subnet"}} {
+		s := scrambleService(t)
+		a := &answerer{reply: func(sent string) string { return sent }}
+		_, err := s.newStableMasker(a, cfg).chat(ctx, []map[string]string{{"role": "user", "content": "peer " + v6 + " and nic 00:1a:2b:3c:4d:5e"}}, nil)
+		if err != nil {
+			continue // refusing is acceptable too
+		}
+		if strings.Contains(a.sent[0], v6) {
+			t.Errorf("%+v: IPv6 address sent as it is: %s", cfg, a.sent[0])
+		}
+		if !cfg.Address && !strings.Contains(a.sent[0], "00:1a:2b:3c:4d:5e") {
+			t.Errorf("%+v: the MAC address was changed: %s", cfg, a.sent[0])
+		}
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"siemlite/pkg/ai"
@@ -95,7 +96,9 @@ func shape(msg string) string {
 
 type tally map[string]int
 
-func (t tally) top(n int) string {
+// top lists the n commonest values with their counts, and returns the values as they were
+// written (whole, and as cut to fit).
+func (t tally) top(n int) (string, []string) {
 	type kv struct {
 		k string
 		n int
@@ -111,24 +114,46 @@ func (t tally) top(n int) string {
 		all = all[:n]
 	}
 	parts := make([]string, len(all))
+	var shown []string
 	for i, e := range all {
-		parts[i] = fmt.Sprintf("%s (%d)", ai.Clip(e.k, 60), e.n)
+		c := ai.Clip(logText(e.k), 60)
+		parts[i] = fmt.Sprintf("%s (%d)", c, e.n)
+		shown = append(shown, e.k, strings.TrimSuffix(c, "…"))
 	}
-	return strings.Join(parts, ", ")
+	return strings.Join(parts, ", "), shown
 }
 
 type shapeInfo struct {
 	count, maxSev int
 	example       string
+	exampleUser   string // the user of the event the example is
 	program       string
 	ips, users    map[string]bool
+}
+
+// oneLine puts a message on one line: line breaks, tabs and other control characters become
+// single spaces.
+// logText is a logged message as the digest quotes it: on one line, with < and > written as
+// entities so no closing delimiter can appear in it, and the × that starts a digest entry
+// written as x, so it can't imitate one. Masking still sees the real words.
+func logText(s string) string {
+	return strings.NewReplacer("<", "&lt;", ">", "&gt;", "×", "x").Replace(oneLine(s))
+}
+
+func oneLine(s string) string {
+	return strings.Join(strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
 }
 
 // digest summarizes events for the model: counts, the busiest programs, hosts,
 // users and addresses, and the commonest kinds of message with how many
 // different addresses and users each involved. It never includes more than
 // maxDigestLen characters, so a local model with a small context can read it.
-func digest(events []storage.Record) string {
+//
+// It also returns the user names in it (the busiest users, and the users of the example
+// messages), so scrambling can find them wherever they are. The examples are written as they
+// were logged, not quoted: quoting would hide a name behind escapes ({\"user\":\"jdoe\"}, CORP\\jdoe)
+// where scrambling's patterns no longer see it.
+func digest(events []storage.Record) (string, []string) {
 	sev, progs, hosts, users, ips := tally{}, tally{}, tally{}, tally{}, tally{}
 	shapes := map[string]*shapeInfo{}
 	for _, e := range events {
@@ -143,7 +168,7 @@ func digest(events []storage.Record) string {
 		}
 		si := shapes[k]
 		if si == nil {
-			si = &shapeInfo{example: ai.Clip(spaces.ReplaceAllString(e.Message, " "), 200), program: e.Source, ips: map[string]bool{}, users: map[string]bool{}}
+			si = &shapeInfo{example: ai.Clip(logText(e.Message), 200), exampleUser: e.UserName, program: e.Source, ips: map[string]bool{}, users: map[string]bool{}}
 			shapes[k] = si
 		}
 		si.count++
@@ -156,17 +181,22 @@ func digest(events []storage.Record) string {
 		}
 	}
 	var b strings.Builder
+	var names []string
 	fmt.Fprintf(&b, "%d events.\n", len(events))
 	for _, l := range []struct {
 		name string
 		t    tally
 		n    int
 	}{{"By severity", sev, 6}, {"Programs", progs, topN}, {"Hosts", hosts, topN}, {"Users", users, topN}, {"Source addresses", ips, topN}} {
-		if top := l.t.top(l.n); top != "" {
+		top, shown := l.t.top(l.n)
+		if top != "" {
 			fmt.Fprintf(&b, "%s: %s\n", l.name, top)
 		}
+		if l.name == "Users" {
+			names = append(names, shown...)
+		}
 	}
-	b.WriteString("\nKinds of message, commonest first (# stands for a number; the example is one real message):\n")
+	b.WriteString("\nKinds of message, commonest first (# stands for a number; each line ends with one real message, as it was logged):\n")
 	type kv struct {
 		k string
 		s *shapeInfo
@@ -209,13 +239,16 @@ func digest(events []storage.Record) string {
 		add(e)
 	}
 	for _, e := range order {
-		line := fmt.Sprintf("- %d× [%s, up to severity %s] %q from %d addresses, %d users", e.s.count, orDash(e.s.program), sevName(e.s.maxSev), e.s.example, len(e.s.ips), len(e.s.users))
+		line := fmt.Sprintf("- %d× [%s, up to severity %s, from %d addresses, %d users] %s", e.s.count, orDash(logText(e.s.program)), sevName(e.s.maxSev), len(e.s.ips), len(e.s.users), "message: "+e.s.example)
 		if b.Len()+len(line) > maxDigestLen {
 			break
 		}
 		b.WriteString(line + "\n")
+		if e.s.exampleUser != "" {
+			names = append(names, e.s.exampleUser, logText(e.s.exampleUser))
+		}
 	}
-	return b.String()
+	return b.String(), names
 }
 
 func orDash(s string) string {
@@ -285,8 +318,9 @@ func (s *Service) propose(ctx context.Context, set Settings) (outcome, error) {
 	if err != nil {
 		return out, err
 	}
+	summary, names := digest(events)
 	var user strings.Builder
-	user.WriteString("<logs>\n" + digest(events) + "</logs>\n\nExisting rules (don't repeat these):\n")
+	user.WriteString("<logs>\n" + summary + "</logs>\n\nExisting rules (don't repeat these):\n")
 	for _, r := range rules {
 		user.WriteString(ruleLine(r) + "\n")
 	}
@@ -296,7 +330,8 @@ func (s *Service) propose(ctx context.Context, set Settings) (outcome, error) {
 			fmt.Fprintf(&user, "- %s\n", p.Name)
 		}
 	}
-	answer, err := s.model.Ask(ctx, fmt.Sprintf(systemPrompt, maxProposalsPerRun), user.String(), answerSchema)
+	// The user names in the summary, so a worker that scrambles them finds them anywhere.
+	answer, err := s.model.Ask(ai.WithUsers(ctx, names), fmt.Sprintf(systemPrompt, maxProposalsPerRun), user.String(), answerSchema)
 	if err != nil {
 		return out, err
 	}
