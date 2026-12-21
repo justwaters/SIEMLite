@@ -962,8 +962,9 @@ The same settings are in the API (admin only): `GET /api/v1/integrations/mcp`, `
 ## Keeping events
 
 SIEMLite keeps events for two years by default. Change it on the **System** page (**Keep events**: 30 days, 90 days, 1 year,
-2 years or any number of days up to ten years); it takes effect at once. Once a day, events older than that are deleted,
-whole days at a time, and making the period shorter deletes them straight away (after asking). Before the page sets it,
+2 years or any number of days up to ten years); it takes effect at once. Once a day, events older than that are deleted
+(the days before as whole files, then the older events of the day the period starts in), and making the period shorter
+deletes them straight away (after asking). Before the page sets it,
 `-retention-days` (`SIEMLITE_RETENTION_DAYS`) does.
 
 Each event is stored under its own date, even when it arrives late, such as a batch of old logs sent at once. An event dated
