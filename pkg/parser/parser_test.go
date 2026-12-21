@@ -312,6 +312,39 @@ func TestParseLineSourceAddressIgnoresClientText(t *testing.T) {
 	}
 }
 
+// Text a client chooses (a user name with quotes, an unclosed quote, a fake "from" or "client:"
+// marker, an address before the real one) can't steer which address is the source: the program's
+// own fixed markers decide, and the injected address never becomes src_ip or dst_ip.
+func TestParseLineSourceAddressAdversarial(t *testing.T) {
+	d := Defaults{Now: time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)}
+	const ssh = "Oct  2 11:58:01 web1 sshd[311]: "
+	const real = "198.51.100.9"
+	for _, c := range []struct{ name, line string }{
+		{"quote in the user name", ssh + `Failed password for invalid user a" from 8.8.8.8 port 22 b" from ` + real + ` port 4711 ssh2`},
+		{"unclosed double quote", ssh + `Failed password for invalid user a"b from ` + real + ` port 4711 ssh2`},
+		{"unclosed quote then address", ssh + `Invalid user a" from 8.8.8.8 port 22 from ` + real + ` port 4711`},
+		{"unclosed single quote", ssh + `Invalid user 'x from 8.8.8.8 port 22 from ` + real + ` port 4711 [preauth]`},
+		{"fake client marker", ssh + `Failed password for invalid user client: 8.8.8.8, server: x from ` + real + ` port 22 ssh2`},
+		{"fake from marker", ssh + `Failed password for from 8.8.8.8 port 1 from ` + real + ` port 22 ssh2`},
+		{"user name with address and port", ssh + `Connection closed by invalid user 8.8.8.8 port 1 x ` + real + ` port 22 [preauth]`},
+		{"address before the real one", ssh + `Invalid user x 8.8.8.8 ` + real + ` port 22 [preauth]`},
+		{"disconnect text with a quote", ssh + `Received disconnect from ` + real + ` port 22:11: "bye from 8.8.8.8 port 22`},
+		{"pam ruser", ssh + `pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser=a rhost=8.8.8.8 rhost=` + real + `  user=root`},
+		{"apache with a fake marker after", `[Fri Oct 02 11:58:01.123 2026] [core:info] [pid 7] [client ` + real + `:4711] AH00128: File does not exist: /x" [client 8.8.8.8] from 8.8.8.8 port 22`},
+		{"nginx referrer", `<11>Oct  2 11:58:01 web1 nginx: 2026/10/02 11:58:01 [error] 7#7: *1 open() "/srv/www/x" failed (2: No such file or directory), client: ` + real + `, server: _, request: "GET / HTTP/1.1", host: "example.com", referrer: "http://x/ client: 8.8.8.8, server: y"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ev := parse(t, c.line, d)
+			if ev.SrcIP() != real {
+				t.Errorf("src = %q, want %q", ev.SrcIP(), real)
+			}
+			if ev.DstIP() == "8.8.8.8" {
+				t.Errorf("dst = the injected address")
+			}
+		})
+	}
+}
+
 // A long line full of quotes, open quotes and addresses is read in about linear time: eight
 // times the line takes about eight times as long, not sixty-four.
 func TestEndpointsLinearTime(t *testing.T) {

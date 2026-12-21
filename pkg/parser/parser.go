@@ -148,6 +148,57 @@ var (
 	portAfter = regexp.MustCompile(`(?i)^\s+port\s+\d`)
 )
 
+// Fixed markers: places where a program, not the client, writes the address, found by where they
+// are in the line and not by any words a client could repeat in its own text. They are tried
+// before the general search below, so quotes, fake "from" or "client:" words and extra addresses
+// in a user name, a disconnect message or a URL don't change the choice.
+const ip4 = `((?:\d{1,3}\.){3}\d{1,3})`
+
+var (
+	// sshd's messages that begin with the address: "Received disconnect from 203.0.113.7 port 22:...".
+	// What follows (a client's disconnect text) is never looked at, except sshd's own "on 10.0.0.5 port 22".
+	sshdLead = regexp.MustCompile(`^(?:Received disconnect from|Disconnected from|Connection (?:from|reset by|closed by)|Did not receive identification string from|Unable to negotiate with|Timeout, client not responding from|banner exchange: Connection from)\s+` + ip4 + `\s+port\s+\d+(?::\d+:)?(?:\s+on\s+` + ip4 + `\s+port\s+\d+)?`)
+	// sshd's messages that end with the address (after the user name, which comes first):
+	// "... from 203.0.113.7 port 22 ssh2", "... 203.0.113.7 port 22 [preauth]". sshd writes the
+	// tail, so it is the last address followed by a port at the very end.
+	sshdTail = regexp.MustCompile(`(?:^|\s)` + ip4 + `\s+port\s+\d+(?:\s+ssh\d)?(?:\s+\[preauth\])?\s*$`)
+	// PAM writes rhost= before user=, and the client chose both ruser= (before) and the user
+	// name (after): the address is the one followed only by a user= word, or by nothing.
+	pamRhost = regexp.MustCompile(`(?:^|\s)rhost=` + ip4 + `(?:\s+user=\S*)?\s*$`)
+	// Apache's error log puts the client right after the time, module and process id.
+	apacheClient = regexp.MustCompile(`^\[[^\]]*\]\s+\[[^\]]*\]\s+(?:\[pid [^\]]*\]\s+)?\[client ` + ip4 + `(?::\d+)?\]`)
+	// nginx's error log: "... , client: 203.0.113.7, server: s, request: "GET /u HTTP/1.1", host: "h"".
+	// The first one whose request and host are written the way nginx writes them, and whose rest is
+	// nothing or a ", referrer: " the client sent. A client's text in the message before it can't
+	// supply the rest of that.
+	nginxClient = regexp.MustCompile(`, client: ` + ip4 + `, server: [^,\s"]*, request: "[A-Z]+ \S+ HTTP/[\d.]+"(?:, upstream: "[^"]*")?, host: "[^"]*"(?:$|, referrer: )`)
+)
+
+// anchored returns the source address at a fixed marker, and sshd's own address when it is written
+// at a fixed place too.
+func anchored(msg string) (src, dst string, ok bool) {
+	valid := func(a string) bool { _, err := netip.ParseAddr(a); return err == nil }
+	if m := apacheClient.FindStringSubmatch(msg); m != nil && valid(m[1]) {
+		return m[1], "", true
+	}
+	if m := sshdLead.FindStringSubmatch(msg); m != nil && valid(m[1]) {
+		if m[2] != "" && valid(m[2]) {
+			dst = m[2]
+		}
+		return m[1], dst, true
+	}
+	if m := nginxClient.FindStringSubmatch(msg); m != nil && valid(m[1]) {
+		return m[1], "", true
+	}
+	if m := pamRhost.FindStringSubmatch(msg); m != nil && valid(m[1]) {
+		return m[1], "", true
+	}
+	if m := sshdTail.FindStringSubmatch(msg); m != nil && valid(m[1]) {
+		return m[1], "", true
+	}
+	return "", "", false
+}
+
 // markWindow is how far before an address (or its host name) the words naming it are looked for.
 const markWindow = 32
 
@@ -167,6 +218,9 @@ type spot struct {
 // write the client's address before anything the client chose, so otherwise the first one counts.
 // A line that names no address gives its first address, and the next one as the destination.
 func endpoints(body string, msgStart int, user [2]int) (src, dst string) {
+	if s, d, ok := anchored(body[msgStart:]); ok {
+		return s, d
+	}
 	quoted := quotedSpans(body)
 	inQuotes := func(i int) bool {
 		k := sort.Search(len(quoted), func(k int) bool { return quoted[k][1] > i })
@@ -221,7 +275,11 @@ func endpoints(body string, msgStart int, user [2]int) (src, dst string) {
 	if len(all) == 0 {
 		return "", ""
 	}
+	named := len(srcs) > 0
 	srcs = slices.DeleteFunc(srcs, func(s spot) bool { return inQuotes(s.mark) })
+	if named && len(srcs) == 0 {
+		return "", "" // every named address is in quoted or untrusted text: none is trusted
+	}
 	if len(srcs) == 0 {
 		if len(all) > 1 {
 			dst = all[1].ip
@@ -230,9 +288,6 @@ func endpoints(body string, msgStart int, user [2]int) (src, dst string) {
 	}
 	first := srcs[0]
 	afterClient := clientBefore(body, first.mark)
-	for _, q := range quoted {
-		afterClient = afterClient || q[0] < first.mark
-	}
 	chosen := first
 	if afterClient {
 		chosen = srcs[len(srcs)-1]
@@ -248,14 +303,16 @@ func endpoints(body string, msgStart int, user [2]int) (src, dst string) {
 
 // quotedSpans returns where quoted text is in s, in order: "..." (with \" inside), <...> (Postfix's
 // HELO and sender), and '...' opened at the start or after a space or separator (sshd's banner), so
-// the apostrophe in "don't" opens nothing. Once a kind of quote is left open, later ones of that
-// kind are not looked for, so a line of open quotes is still read once.
+// the apostrophe in "don't" opens nothing. A " or ' that is never closed makes the rest of the line
+// quoted: text after it is untrusted, not unquoted.
 func quotedSpans(s string) [][2]int {
 	var out [][2]int
 	openDouble, openSingle := false, false
 	for i := 0; i < len(s); i++ {
 		end := -1
 		switch c := s[i]; {
+		case c == '\\' && i+1 < len(s) && s[i+1] == '"':
+			i++ // an escaped quote outside quotes (a log of a log) opens nothing
 		case c == '"' && !openDouble:
 			for j := i + 1; j < len(s) && end < 0; j++ {
 				if s[j] == '\\' {
@@ -265,6 +322,10 @@ func quotedSpans(s string) [][2]int {
 				}
 			}
 			openDouble = end < 0
+			if openDouble { // never closed: all that follows is untrusted
+				out = append(out, [2]int{i, len(s)})
+				return out
+			}
 		case c == '<':
 			if j := strings.IndexAny(s[i+1:], "<>"); j >= 0 && s[i+1+j] == '>' {
 				end = i + 2 + j
@@ -274,6 +335,10 @@ func quotedSpans(s string) [][2]int {
 				end = i + 2 + j
 			}
 			openSingle = end < 0
+			if openSingle {
+				out = append(out, [2]int{i, len(s)})
+				return out
+			}
 		}
 		if end > 0 {
 			out = append(out, [2]int{i, end})
