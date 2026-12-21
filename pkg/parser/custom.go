@@ -282,7 +282,7 @@ func (p *Parser) Parse(line string, d Defaults) (*Result, error) {
 		}
 	}
 
-	fields, err := p.extract(body)
+	fields, order, err := p.extract(body)
 	if err != nil {
 		return nil, err
 	}
@@ -295,7 +295,17 @@ func (p *Parser) Parse(line string, d Defaults) (*Result, error) {
 		names = append(names, name)
 	}
 	sort.Slice(names, func(i, j int) bool {
-		if ri, rj := p.rank(names[i]), p.rank(names[j]); ri != rj {
+		ri, rj := p.rank(names[i]), p.rank(names[j])
+		if order != nil {
+			// A key=value device writes its own fields before any free text, so of the names
+			// that fill one event field the first in the line wins (it is applied last); a
+			// name the parser maps still beats an alias.
+			if mi, mj := ri == 4, rj == 4; mi != mj {
+				return mj
+			}
+			return order[names[i]] > order[names[j]]
+		}
+		if ri != rj {
 			return ri < rj
 		}
 		return names[i] < names[j]
@@ -393,7 +403,10 @@ func SyslogBody(line string) (string, bool) {
 
 // Fields extracts the raw field values from a line body without building an
 // event, for tools that need to see what a format yields.
-func (p *Parser) Fields(body string) (map[string]string, error) { return p.extract(body) }
+func (p *Parser) Fields(body string) (map[string]string, error) {
+	fields, _, err := p.extract(body)
+	return fields, err
+}
 
 // apply sets one event field; it reports false when the value doesn't fit
 // (e.g. an invalid IP), so the caller keeps it as an extra field instead.
@@ -537,8 +550,11 @@ func lookup(obj map[string]any, path string) (any, bool) {
 	return nil, false
 }
 
-func (p *Parser) extract(body string) (map[string]string, error) {
+// extract returns the values of a line by name and, for a key=value line, where each name first
+// comes in it (nil for other formats).
+func (p *Parser) extract(body string) (map[string]string, map[string]int, error) {
 	out := map[string]string{}
+	var order map[string]int
 	visited, truncated := 0, false
 	var keep map[string]bool
 	put := func(k, v string) {
@@ -560,7 +576,7 @@ func (p *Parser) extract(body string) (map[string]string, error) {
 	case FormatPattern:
 		m := p.re.FindStringSubmatch(body)
 		if m == nil {
-			return nil, ErrNoMatch
+			return nil, nil, ErrNoMatch
 		}
 		for i, name := range p.names {
 			put(name, m[i+1])
@@ -568,7 +584,7 @@ func (p *Parser) extract(body string) (map[string]string, error) {
 	case FormatJSON:
 		var obj map[string]any
 		if err := json.Unmarshal([]byte(strings.TrimSpace(body)), &obj); err != nil {
-			return nil, ErrNoMatch
+			return nil, nil, ErrNoMatch
 		}
 		// Look the wanted names up first, so the bounded walk below can't run out
 		// before reaching them; the walk then fills the rest.
@@ -594,14 +610,19 @@ func (p *Parser) extract(body string) (map[string]string, error) {
 	case FormatKV:
 		pairs := kvPair.FindAllStringSubmatch(body, -1)
 		if len(pairs) == 0 {
-			return nil, ErrNoMatch
+			return nil, nil, ErrNoMatch
 		}
 		names := make([]string, 0, len(pairs))
 		for _, kv := range pairs {
 			names = append(names, kv[1])
 		}
 		keep = p.pickWanted(names)
+		order = map[string]int{}
 		for _, kv := range pairs {
+			if _, again := order[kv[1]]; again {
+				continue // a key that comes again (in free text a client chose) keeps its first value
+			}
+			order[kv[1]] = len(order)
 			v := kv[2]
 			if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
 				v = v[1 : len(v)-1]
@@ -612,7 +633,7 @@ func (p *Parser) extract(body string) (map[string]string, error) {
 	if truncated {
 		out["fields_truncated"] = "true"
 	}
-	return out, nil
+	return out, order, nil
 }
 
 // rfc5424Rest is APP-NAME PROCID MSGID STRUCTURED-DATA before the message.

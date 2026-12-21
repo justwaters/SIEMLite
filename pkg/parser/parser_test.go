@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -270,5 +271,64 @@ func TestOCSFLineKeepsOtherValues(t *testing.T) {
 		if _, ok := got[k]; ok {
 			t.Errorf("%s is a stored column and shouldn't be repeated as a field", k)
 		}
+	}
+}
+
+// The source address is the one the daemon names, not one a client put in the text: a user name,
+// a banner, a disconnect message, a URL or a HELO. sshd writes the address after the user name, so
+// with a user name before it the last named address counts; web servers, mail servers and
+// key=value devices write it first, so otherwise the first one counts. An address inside the user
+// name is never used.
+func TestParseLineSourceAddressIgnoresClientText(t *testing.T) {
+	d := Defaults{Now: time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)}
+	const ssh = "Oct  2 11:58:01 web1 sshd[311]: "
+	for _, c := range []struct{ name, line, src, dst string }{
+		{"user name is an address", ssh + "Failed password for invalid user 8.8.8.8 from 198.51.100.9 port 22 ssh2", "198.51.100.9", ""},
+		{"user name holds from-port", ssh + "Invalid user a from 8.8.8.8 port 22 from 198.51.100.9 port 4711", "198.51.100.9", ""},
+		{"user name holds src=", ssh + "Failed password for invalid user src=8.8.8.8 from 198.51.100.9 port 22 ssh2", "198.51.100.9", ""},
+		{"user name holds a client marker", ssh + "Invalid user [client 8.8.8.8 from 198.51.100.9 port 22", "198.51.100.9", ""},
+		{"closed by user with address", ssh + "Connection closed by invalid user x 8.8.8.8 port 1 198.51.100.9 port 22 [preauth]", "198.51.100.9", ""},
+		{"disconnected user is an address", ssh + "Disconnected from invalid user 8.8.8.8 198.51.100.9 port 22 [preauth]", "198.51.100.9", ""},
+		{"disconnect message after the address", ssh + "Received disconnect from 198.51.100.9 port 22:11: Failed password for root from 8.8.8.8 port 22 [preauth]", "198.51.100.9", ""},
+		{"banner before the address", ssh + "Bad protocol version identification 'x from 8.8.8.8 port 22' from 198.51.100.9 port 4711", "198.51.100.9", ""},
+		{"sshd's own address", ssh + `Connection from 198.51.100.9 port 4711 on 10.0.0.5 port 22 rdomain ""`, "198.51.100.9", "10.0.0.5"},
+		{"PAM rhost", ssh + "pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=198.51.100.9  user=root", "198.51.100.9", ""},
+		{"access log", `198.51.100.9 - x for root from 8.8.8.8 port 22 [03/Oct/2026:10:17:12 +0000] "GET /from 8.8.8.8 HTTP/1.1" 404 512 "-" "client 8.8.8.8"`, "198.51.100.9", ""},
+		{"nginx error", `<11>Oct  2 11:58:01 web1 nginx: 2026/10/02 11:58:01 [error] 7#7: *1 open() "/srv/www/for x from 8.8.8.8 port 22" failed (2: No such file or directory), client: 198.51.100.9, server: _, request: "GET /from%208.8.8.8 HTTP/1.1", host: "example.com"`, "198.51.100.9", ""},
+		{"apache error", `[Fri Oct 02 11:58:01.123 2026] [core:info] [pid 7] [client 198.51.100.9:4711] AH00128: File does not exist: /srv/www/x from 8.8.8.8 port 22`, "198.51.100.9", ""},
+		{"postfix helo", `Oct  2 11:58:01 mx1 postfix/smtpd[9]: NOQUEUE: reject: RCPT from unknown[198.51.100.9]: 554 5.7.1 <a@example.com>: Relay access denied; from=<x@example.org> to=<a@example.com> proto=ESMTP helo=<from x[8.8.8.8]>`, "198.51.100.9", ""},
+		{"key=value repeated", `src=198.51.100.9 dst=203.0.113.5 action=deny msg=login failed user=x src=8.8.8.8 dst=8.8.4.4`, "198.51.100.9", "203.0.113.5"},
+		{"pf", `<134>1 2026-10-02T11:58:01Z fw01 pf 77 - - block in on em0 from 198.51.100.9 to 203.0.113.5`, "198.51.100.9", "203.0.113.5"},
+		{"iptables", `Oct  2 11:58:01 fw1 kernel: [12345.678] IN=eth0 OUT= MAC=00:11:22:33:44:55 SRC=198.51.100.9 DST=203.0.113.5 LEN=60 PROTO=TCP SPT=4711 DPT=22`, "198.51.100.9", "203.0.113.5"},
+		{"only the user name", "login: user 8.8.8.8 signed in", "", ""},
+		{"no markers", "ping 198.51.100.9 203.0.113.5 ok", "198.51.100.9", "203.0.113.5"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ev := parse(t, c.line, d)
+			if ev.SrcIP() != c.src || ev.DstIP() != c.dst {
+				t.Errorf("src = %q, dst = %q; want %q, %q", ev.SrcIP(), ev.DstIP(), c.src, c.dst)
+			}
+		})
+	}
+}
+
+// A long line full of quotes, open quotes and addresses is read in about linear time: eight
+// times the line takes about eight times as long, not sixty-four.
+func TestEndpointsLinearTime(t *testing.T) {
+	took := func(n int) time.Duration {
+		body := strings.Repeat(`'a' "b" <c> `, n) + `\" for x ` + strings.Repeat(`from 198.51.100.9 port 22 `, n) + `"\"\"'`
+		best := time.Duration(1 << 62)
+		for range 3 {
+			start := time.Now()
+			if src, _ := endpoints(body, 0, [2]int{-1, -1}); src != "198.51.100.9" {
+				t.Fatalf("src = %q", src)
+			}
+			best = min(best, time.Since(start))
+		}
+		return best
+	}
+	small, large := took(2000), took(16000)
+	if ratio := float64(large) / float64(small); ratio > 20 {
+		t.Errorf("8x the line took %.0fx as long (%v, %v)", ratio, small, large)
 	}
 }
