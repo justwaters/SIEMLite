@@ -553,6 +553,10 @@ func (r *Repository) ruleWhere(ctx context.Context, ru Rule) ([]string, []any, e
 // WindowStat is a group's matching events within a rule's window.
 type WindowStat struct {
 	Count, First, Last int64
+	// Floor is the arrival number the count started after: the group's events up to it were
+	// covered by an alert that has been closed (see closedFloors); 0 when none was. A raise passes
+	// it back (AlertRaise.Floor) so an alert closed since can be noticed.
+	Floor int64
 }
 
 // maxWindowEvents bounds how many event times WindowCounts keeps in memory.
@@ -576,9 +580,19 @@ func (r *Repository) WindowCounts(ctx context.Context, ru Rule, groups []RuleGro
 		return nil, err
 	}
 	newMax := make(map[string]int64, len(groups))
+	// floor is each group's closed floor. A rule split by severity counts in groups of a user and a
+	// level, but its alerts, and so their closes, are the user's: the floor is the user's.
+	floor := make(map[string]int64, len(groups))
 	lo, hi := groups[0].NewMin, groups[0].NewMax
 	for _, g := range groups {
 		newMax[g.Value] = g.NewMax
+		alertGroup := g.Value
+		if ru.BySeverity {
+			if i := strings.LastIndex(alertGroup, GroupSep); i >= 0 {
+				alertGroup = alertGroup[:i]
+			}
+		}
+		floor[g.Value] = floors[alertGroup]
 		lo, hi = min(lo, g.NewMin), max(hi, g.NewMax)
 	}
 	// Event times per group, as time*2 plus 1 for an event that is new.
@@ -613,7 +627,7 @@ func (r *Repository) WindowCounts(ctx context.Context, ru Rule, groups []RuleGro
 				return nil, err
 			}
 			end, ok := newMax[v]
-			if !ok || seq <= floors[v] { // not a group with new events, or counted before its alert was closed
+			if !ok || seq <= floor[v] { // not a group with new events, or counted before its alert was closed
 				continue
 			}
 			if ts <= end && ts >= end-window { // the window ending at the group's newest new event
@@ -642,13 +656,16 @@ func (r *Repository) WindowCounts(ctx context.Context, ru Rule, groups []RuleGro
 			return nil, err
 		}
 	}
-	if over {
-		return out, nil
-	}
-	for v, ev := range times {
-		if st, ok := busiestWindow(ev, window); ok {
-			out[v] = st
+	if !over {
+		for v, ev := range times {
+			if st, ok := busiestWindow(ev, window); ok {
+				out[v] = st
+			}
 		}
+	}
+	for v, st := range out {
+		st.Floor = floor[v]
+		out[v] = st
 	}
 	return out, nil
 }
@@ -797,6 +814,14 @@ type AlertRaise struct {
 	Value                 string
 	NewCount, WindowCount int64
 	First, Last           int64
+	// Counted marks a raise whose WindowCount came from WindowCounts, counted after the group's
+	// closed floor Floor (WindowStat.Floor). A new alert then opens only if WindowCount reaches the
+	// rule's threshold and no alert of the group was closed after Floor: one closed while the check
+	// ran covered the events it counted (they had all arrived by then), so nothing opens from them,
+	// and the next check counts from the new floor. Improbable travel, whose alerts are not counts,
+	// leaves it false.
+	Counted bool
+	Floor   int64
 }
 
 // RaiseAlerts raises a rule's alerts for several groups in one transaction, so
@@ -836,6 +861,21 @@ func raiseAlertTx(ctx context.Context, tx *sql.Tx, ru Rule, a AlertRaise, nowMs 
 		_, err = tx.ExecContext(ctx, `UPDATE alerts SET count = count + ?, last_seen = MAX(last_seen, ?), first_seen = MIN(first_seen, ?),
 			severity = ?, updated_at = ? WHERE id = ?`, a.NewCount, a.Last, a.First, ru.Severity, nowMs, id)
 	case errors.Is(err, sql.ErrNoRows):
+		// The check may have counted the group while its alert was open (so below the threshold, only
+		// to add to it), or before an alert of the group was closed: see AlertRaise.Counted.
+		if a.Counted {
+			if a.WindowCount < int64(ru.Threshold) {
+				return false, nil
+			}
+			var closedSince bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM alerts WHERE rule_id = ? AND group_value = ?
+				AND status = 'closed' AND closed_seq > ?)`, ru.ID, a.Value, a.Floor).Scan(&closedSince); err != nil {
+				return false, fmt.Errorf("raise alert: %w", err)
+			}
+			if closedSince {
+				return false, nil
+			}
+		}
 		opened = true
 		_, err = tx.ExecContext(ctx, `INSERT INTO alerts (rule_id, rule_name, severity, group_by, group_value, status, count,
 			first_seen, last_seen, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)`,
@@ -881,10 +921,32 @@ func (r *Repository) CountSourceEvents(ctx context.Context, sourceID, from, to i
 	return total, nil
 }
 
+// alertClosedAt is the SQL for when alert a was last closed: the time of its last "closed" action,
+// or, for an alert closed before actions were kept, when it last changed (nothing changes a closed
+// alert of a volume rule).
+const alertClosedAt = `COALESCE((SELECT MAX(x.at) FROM alert_actions x WHERE x.alert_id = a.id AND x.status = 'closed'), a.updated_at)`
+
+// LastAlertClosed returns when the most recently closed of a rule's alerts was closed (ms), or 0
+// when none of them is closed. A volume rule counts from there: see RaiseVolumeAlert.
+func (r *Repository) LastAlertClosed(ctx context.Context, ruleID int64) (int64, error) {
+	var at int64
+	if err := r.db.Read.QueryRowContext(ctx, `SELECT COALESCE(MAX(`+alertClosedAt+`), 0) FROM alerts a
+		WHERE a.rule_id = ? AND a.status = 'closed'`, ruleID).Scan(&at); err != nil {
+		return 0, fmt.Errorf("last closed alert: %w", err)
+	}
+	return at, nil
+}
+
 // RaiseVolumeAlert records that a volume rule's condition holds, with the
 // events counted in the window [first, last]. An open or acknowledged alert
 // for the rule is updated (keeping the peak of a "more than" rule and the
 // lowest of a "fewer than" rule) instead of opening another.
+//
+// A closed alert settled the burst or silence it was about, so the engine
+// counts only after the rule's last close (LastAlertClosed). If an alert of the
+// rule was closed at or after first anyway, it was closed while the check ran
+// and covered part of what was counted: no alert opens, and the next check
+// counts from that close.
 func (r *Repository) RaiseVolumeAlert(ctx context.Context, ru Rule, count, first, last, nowMs int64) (opened bool, err error) {
 	tx, err := r.db.Write.BeginTx(ctx, nil)
 	if err != nil {
@@ -902,6 +964,11 @@ func (r *Repository) RaiseVolumeAlert(ctx context.Context, ru Rule, count, first
 		_, err = tx.ExecContext(ctx, `UPDATE alerts SET count = `+pick+`(count, ?), last_seen = MAX(last_seen, ?), severity = ?, updated_at = ?
 			WHERE id = ?`, count, last, ru.Severity, nowMs, id)
 	case errors.Is(err, sql.ErrNoRows):
+		var closedSince bool
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM alerts a WHERE a.rule_id = ? AND a.status = 'closed'
+			AND `+alertClosedAt+` >= ?)`, ru.ID, first).Scan(&closedSince); err != nil || closedSince {
+			break
+		}
 		opened = true
 		_, err = tx.ExecContext(ctx, `INSERT INTO alerts (rule_id, rule_name, severity, group_by, group_value, status, count,
 			first_seen, last_seen, created_at, updated_at) VALUES (?, ?, ?, '', '', 'open', ?, ?, ?, ?, ?)`,

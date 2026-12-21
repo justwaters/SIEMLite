@@ -77,7 +77,7 @@ func TestDueReportSchedules(t *testing.T) {
 	}
 
 	// Marking a run records it and pushes the next run out.
-	if err := repo.MarkReportScheduleRan(ctx, past, 500, 9999, "sent"); err != nil {
+	if err := repo.MarkReportScheduleRan(ctx, past, 500, 100, 9999, "sent"); err != nil {
 		t.Fatal(err)
 	}
 	s, _ := repo.GetReportSchedule(ctx, past)
@@ -89,6 +89,21 @@ func TestDueReportSchedules(t *testing.T) {
 		if d.ID == past {
 			t.Error("a schedule that just ran is still due")
 		}
+	}
+	// A run for a time the schedule no longer has (it was edited, or another run moved it on) is
+	// recorded, but the schedule keeps the time it has now.
+	if err := repo.MarkReportScheduleRan(ctx, past, 600, 100, 7777, "late"); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := repo.GetReportSchedule(ctx, past); s.LastRun != 600 || s.NextRun != 9999 || s.LastStatus != "late" {
+		t.Errorf("after a mark for an old time: %+v", s)
+	}
+	// A run made by hand is recorded and never moves the schedule.
+	if err := repo.RecordReportScheduleRun(ctx, exact, 700, "by hand"); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := repo.GetReportSchedule(ctx, exact); s.LastRun != 700 || s.NextRun != 500 || s.LastStatus != "by hand" {
+		t.Errorf("after a run by hand: %+v", s)
 	}
 }
 

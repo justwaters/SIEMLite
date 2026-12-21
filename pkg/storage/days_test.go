@@ -271,6 +271,33 @@ func TestRetentionDeletesWholeDays(t *testing.T) {
 	}
 }
 
+// With a limit above what the whole days hold, one call deletes them and trims the day the cutoff
+// falls in, and returns less than the limit: the caller's loop (stop below the limit) ends with
+// nothing older than the cutoff left.
+func TestRetentionTrimsCutDayInTheSameCall(t *testing.T) {
+	ctx := context.Background()
+	db, repo := openTemp(t)
+	base := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+	var recs []Record
+	for i := 0; i < 10*24; i++ {
+		recs = append(recs, Record{Timestamp: base + int64(i)*3600_000, CategoryUID: 1, ClassUID: 1001, SeverityID: 1, RawData: "x"})
+	}
+	if err := repo.InsertBatch(ctx, recs); err != nil {
+		t.Fatal(err)
+	}
+	cutoff := base + 6*dayMs + 12*3600_000
+	n, err := repo.DeleteOlderThan(ctx, cutoff, 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := db.CountEvents(ctx, "e.timestamp < ?", cutoff); n != 6*24+12 || left != 0 {
+		t.Errorf("one call deleted %d (want %d), leaving %d older than the cutoff", n, 6*24+12, left)
+	}
+	if n, _ := repo.DeleteOlderThan(ctx, cutoff, 5000); n != 0 {
+		t.Errorf("a second call deleted %d more", n)
+	}
+}
+
 // TestMoveWhileSearching moves events out of the main database in small
 // batches while searches run: each search sees every event exactly once.
 func TestMoveWhileSearching(t *testing.T) {

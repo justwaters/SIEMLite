@@ -39,6 +39,7 @@ type Store interface {
 	SetAlertCount(ctx context.Context, id, count, nowMs int64) error
 	SetAlertStatus(ctx context.Context, id int64, status, by, note string, nowMs int64) (*storage.Alert, error)
 	RaiseVolumeAlert(ctx context.Context, ru storage.Rule, count, first, last, nowMs int64) (bool, error)
+	LastAlertClosed(ctx context.Context, ruleID int64) (int64, error)
 	Setting(ctx context.Context, key, def string) (string, error)
 	SetSetting(ctx context.Context, key, value string) error
 }
@@ -209,7 +210,23 @@ func (e *Engine) checkVolume(ctx context.Context, rules []storage.Rule, now int6
 		if under && now-max(ru.UpdatedAt, e.started.UnixMilli()) < window {
 			continue
 		}
-		n, err := e.store.CountSourceEvents(ctx, *ru.SourceID, now-window, now)
+		// Closing an alert settles the burst or silence it was about, or the
+		// same one, still in the window, would open it again at every check.
+		// A "more than" rule counts only the events since the close; a "fewer
+		// than" rule waits a whole window after it, as after an edit.
+		closed, err := e.store.LastAlertClosed(ctx, ru.ID)
+		if err != nil {
+			e.log.Warn("alert rule failed", "rule", ru.Name, "err", err)
+			continue
+		}
+		from := now - window
+		if from <= closed {
+			if under {
+				continue
+			}
+			from = closed + 1
+		}
+		n, err := e.store.CountSourceEvents(ctx, *ru.SourceID, from, now)
 		if err != nil {
 			e.log.Warn("alert rule failed", "rule", ru.Name, "err", err)
 			continue
@@ -217,7 +234,7 @@ func (e *Engine) checkVolume(ctx context.Context, rules []storage.Rule, now int6
 		if (under && n >= int64(ru.Threshold)) || (!under && n <= int64(ru.Threshold)) {
 			continue
 		}
-		opened, err := e.store.RaiseVolumeAlert(ctx, ru, n, now-window, now, now)
+		opened, err := e.store.RaiseVolumeAlert(ctx, ru, n, from, now, now)
 		if err != nil {
 			e.log.Warn("alert rule failed", "rule", ru.Name, "err", err)
 			continue
@@ -260,7 +277,7 @@ func (e *Engine) checkRule(ctx context.Context, ru storage.Rule, from, maxID, no
 			continue
 		}
 		raises = append(raises, storage.AlertRaise{Value: g.Value, NewCount: g.New, WindowCount: st.Count,
-			First: st.First, Last: max(st.Last, g.NewMax)})
+			First: st.First, Last: max(st.Last, g.NewMax), Counted: true, Floor: st.Floor})
 	}
 	if len(raises) == 0 {
 		return nil

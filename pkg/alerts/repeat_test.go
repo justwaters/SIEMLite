@@ -282,6 +282,59 @@ func TestRepeatSeverityKeepsItsFilters(t *testing.T) {
 	}
 }
 
+// Closing a user's alert settles the events it counted, for every kind of repeat rule: one more
+// event of the same severity or keyword must not combine with them into a new alert (a rule split
+// by severity counts in groups of user and level, but the alert, and so its close, is the user's).
+// A whole new pile after the close still opens one.
+func TestRepeatClosedAlertDoesNotRefireFromOldEvents(t *testing.T) {
+	for _, kind := range []string{storage.RuleRepeatSeverity, storage.RuleRepeatKeyword, storage.RuleRepeatBoth} {
+		t.Run(kind, func(t *testing.T) {
+			repo, eng, told := repeatSetup(t)
+			ctx := context.Background()
+			query := "failed"
+			if kind == storage.RuleRepeatSeverity {
+				query = ""
+			}
+			repeatRule(t, repo, "Pile", kind, query, 5, 60)
+			t0 := time.Now().Add(-30 * time.Minute)
+			insert(t, repo, burst("alice", 4, "login failed", 5, t0)...)
+			check(t, eng)
+			got := mine(t, repo, "Pile")
+			if len(got) != 1 || got[0].Count != 5 {
+				t.Fatalf("first pile: %+v", got)
+			}
+			if _, err := repo.SetAlertStatus(ctx, got[0].ID, storage.AlertClosed, "test", "closed in the test", time.Now().UnixMilli()); err != nil {
+				t.Fatal(err)
+			}
+			insert(t, repo, ev("alice", 4, "login failed", t0.Add(time.Minute)))
+			check(t, eng)
+			if got := mine(t, repo, "Pile"); len(got) != 1 {
+				t.Fatalf("a closed alert opened again from the events it counted: %+v", got)
+			}
+			insert(t, repo, burst("alice", 4, "login failed", 5, t0.Add(2*time.Minute))...)
+			check(t, eng)
+			got = mine(t, repo, "Pile")
+			if len(got) != 2 {
+				t.Fatalf("a new pile after the close: %+v", got)
+			}
+			for _, a := range got { // the straggler and the new pile, all after the close
+				if a.Status == storage.AlertOpen && a.Count != 6 {
+					t.Errorf("the new alert should count the 6 events after the close: %+v", a)
+				}
+			}
+			n := 0
+			for _, x := range *told {
+				if x.Rule.Name == "Pile" {
+					n++
+				}
+			}
+			if n != 2 {
+				t.Errorf("announced %d times, want 2", n)
+			}
+		})
+	}
+}
+
 func TestRepeatManyRules(t *testing.T) {
 	repo, eng, _ := repeatSetup(t)
 	for i := 0; i < 3; i++ {
