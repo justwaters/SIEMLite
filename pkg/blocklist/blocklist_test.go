@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/netip"
 	"path/filepath"
 	"strings"
@@ -391,5 +392,76 @@ func TestParseValues(t *testing.T) {
 	vals, bad := ParseValues("203.0.113.7, 198.51.100.0/24 # office\n::ffff:192.0.2.1 10.0.0.0/33 nope 203.0.113.7 192.0.2.5/32")
 	if strings.Join(vals, " ") != "203.0.113.7 198.51.100.0/24 192.0.2.1 192.0.2.5" || strings.Join(bad, " ") != "10.0.0.0/33 nope" {
 		t.Errorf("vals %v bad %v", vals, bad)
+	}
+}
+
+// The firewall that polls a block list is never struck (striking it would cut the firewall off
+// from its own feed, or block the office behind it), and neither it nor a signed-in admin loses
+// that after a restart: both are kept in the database. A list's last fetch from before they were
+// kept counts too. Each still ends with its window.
+func TestFeedPollersAndAdminsSparedAcrossRestarts(t *testing.T) {
+	s, repo, c, _ := setup(t)
+	ctx := context.Background()
+	id := dynamicList(t, s, "Edge")
+	_, tok, err := s.RegenerateToken(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Feed(ctx, tok, "198.51.100.30", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	s.Peers().NoteAdmin(netip.MustParseAddr("203.0.113.60"))
+	// A list fetched before this version: only its last fetch is known.
+	old := dynamicList(t, s, "Old")
+	if err := repo.RecordBlockFetch(ctx, old, c.now().UnixMilli(), "198.51.100.31"); err != nil {
+		t.Fatal(err)
+	}
+	strike := func(s *Service, ip string) Result {
+		t.Helper()
+		r, err := s.Strike(ctx, id, netip.MustParseAddr(ip), Strike{Severity: 5})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if r := strike(s, "198.51.100.30"); r.Blocked || r.Reason != "a firewall that fetches a block list" {
+		t.Errorf("before the restart, the poller: %+v", r)
+	}
+	if err := s.Sweep(ctx); err != nil { // keeps them
+		t.Fatal(err)
+	}
+
+	restarted := New(repo, NewPeers(), nil, nil)
+	restarted.SetClock(c.now)
+	if err := restarted.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for ip, want := range map[string]string{
+		"198.51.100.30": "a firewall that fetches a block list",
+		"198.51.100.31": "a firewall that fetches a block list",
+		"203.0.113.60":  "a signed-in admin's address",
+	} {
+		if r := strike(restarted, ip); r.Blocked || r.Reason != want {
+			t.Errorf("after the restart, %s: %+v, want %q", ip, r, want)
+		}
+	}
+	ml, _, err := restarted.CreateList(ctx, ListSpec{Name: ptr("Pinned"), Kind: storage.BlockManual})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := restarted.AddManual(ctx, ml.ID, []string{"198.51.100.0/24"}, "", "admin"); err == nil || !strings.Contains(err.Error(), "a firewall that fetches a block list") {
+		t.Errorf("a range holding the poller: %v", err)
+	}
+
+	c.add(AdminWindow + time.Minute)
+	if r := strike(restarted, "203.0.113.60"); !r.Blocked {
+		t.Errorf("the admin's address after %v: %+v", AdminWindow, r)
+	}
+	if r := strike(restarted, "198.51.100.30"); r.Blocked {
+		t.Errorf("the poller after %v: %+v", AdminWindow, r)
+	}
+	c.add(FeedWindow)
+	if r := strike(restarted, "198.51.100.30"); !r.Blocked {
+		t.Errorf("the poller after %v: %+v", FeedWindow, r)
 	}
 }
