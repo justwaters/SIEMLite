@@ -380,3 +380,38 @@ func TestBadStagedRestoreLeavesLiveDatabaseAlone(t *testing.T) {
 		t.Error("rejected snapshot not set aside:", err)
 	}
 }
+
+// Start-up cleanup removes the temporary files and folders a backup job leaves, and nothing
+// else: files and folders somebody keeps in the backups folder survive, even ones that start
+// with a dot or end in .partial.
+func TestCleanTempRemovesOnlyItsOwn(t *testing.T) {
+	e := newEnv(t)
+	dir := e.m.dir
+	const name = "siemlite-20261003-120000-manual.tar.gz"
+	own := []string{name + ".partial", "." + name + ".snapshot", "." + name + ".upload", "." + name + ".upload.snapshot", ".verify-123456789"}
+	foreign := []string{".bashrc", "report.partial", ".emptyconf", ".verify-notes", ".siemlite-notes.upload", "x.tar.gz.partial", "." + name + ".keep"}
+	for _, n := range append(append([]string{}, own...), foreign...) {
+		p := filepath.Join(dir, n)
+		if n == ".emptyconf" || strings.HasSuffix(n, ".snapshot") || strings.HasPrefix(n, ".verify-") {
+			if err := os.MkdirAll(filepath.Join(p, "events"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			os.WriteFile(filepath.Join(p, "events", "f"), []byte("x"), 0o600)
+		} else if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A completed backup stays too.
+	os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600)
+	e.m.CleanTemp()
+	for _, n := range own {
+		if _, err := os.Lstat(filepath.Join(dir, n)); err == nil {
+			t.Errorf("%s was left", n)
+		}
+	}
+	for _, n := range append(foreign, name) {
+		if _, err := os.Lstat(filepath.Join(dir, n)); err != nil {
+			t.Errorf("%s was deleted", n)
+		}
+	}
+}
