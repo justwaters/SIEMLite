@@ -157,9 +157,6 @@ func TestNotifyPostsOnlySeriousAlertsInThePlatformsFormat(t *testing.T) {
 		}
 		b, _ := json.Marshal(h.got[0])
 		text := string(b)
-		if kind == Teams {
-			text = strings.ReplaceAll(text, `\\.`, ".") // a Teams card escapes markdown characters
-		}
 		for _, want := range []string{"SSH brute force", "203.0.113.7", "12", "High"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s: message lacks %q: %s", kind, want, text)
@@ -378,7 +375,7 @@ func TestTeamsCardTextCannotMakeALink(t *testing.T) {
 	if err := json.Unmarshal(b, &v); err != nil {
 		t.Fatal(err)
 	}
-	const want = `\[Open\_alert\]\(https://evil\.example/h\) \*\*bold\*\* \` + "`code\\` \\# x"
+	const want = `\[Open\_alert\]\(https://evil.example/h\) \*\*bold\*\* \` + "`code\\` # x"
 	n := 0
 	for _, blk := range v.Attachments[0].Content.Body {
 		var texts []string

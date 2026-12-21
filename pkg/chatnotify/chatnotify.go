@@ -440,12 +440,14 @@ func slackMessage(a Alert) any {
 	return map[string]any{"text": clip(esc(head), 3000), "attachments": []any{map[string]any{"color": sevColor[a.Severity], "blocks": blocks}}}
 }
 
-// mdEsc backslash-escapes the characters Teams reads as markdown, so a host name like
-// [Open_alert](https://evil.example) in a card is shown as text, not made a link.
+// mdEsc backslash-escapes the characters with which Teams makes links and emphasis, so a host
+// name like [Open_alert](https://evil.example) in a card is shown as text, not made a link.
+// Characters that are markdown only at the start of a line (. - + # !) are left alone, so
+// addresses and host names read as they are.
 func mdEsc(s string) string {
 	var b strings.Builder
 	for _, r := range s {
-		if strings.ContainsRune("\\`*_[]()#+-.!>~|{}<&", r) {
+		if strings.ContainsRune("\\`*_[]()~<>", r) {
 			b.WriteByte('\\')
 		}
 		b.WriteRune(r)
