@@ -110,7 +110,8 @@ func (e *Engine) checkRepeat(ctx context.Context, ru storage.Rule, from, maxID, 
 	raises := make([]storage.AlertRaise, len(users))
 	for i, u := range users {
 		h := best[u]
-		raises[i] = storage.AlertRaise{Value: u, NewCount: h.newCount, WindowCount: h.stat.Count, First: h.stat.First, Last: h.stat.Last}
+		raises[i] = storage.AlertRaise{Value: u, NewCount: h.newCount, WindowCount: h.stat.Count, First: h.stat.First, Last: h.stat.Last,
+			Counted: true, Floor: h.stat.Floor}
 	}
 	opened, err := e.store.RaiseAlerts(ctx, ru, raises, now)
 	if err != nil {

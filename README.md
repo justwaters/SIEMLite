@@ -717,6 +717,8 @@ a source that went quiet; "more than 5,000 in 10 minutes" is one flooding you). 
 window, by when the events happened, every 10 seconds, so a batch of old logs doesn't count as a burst. A "fewer than" rule
 waits a whole window after it is saved or edited, or after SIEMLite starts, before it can say a source went quiet, since
 SIEMLite being off looks the same. The alert's count is the highest number seen for "more than" and the lowest for "fewer than".
+Closing the alert settles the burst or the silence it was about: a "more than" rule then counts only the events since the
+close, and a "fewer than" rule waits a whole window after it, so the same burst still in the window doesn't open it again.
 A source can't be deleted while a rule watches it.
 
 No rule ever counts the audit events SIEMLite writes about alerts themselves (`alert.open`, `alert.acknowledged`, `alert.closed`
@@ -731,7 +733,8 @@ the real one. If SIEMLite can't tell which source is its own audit log for a mom
 count those events.
 
 While an alert is open or acknowledged, more matching events add to it instead of raising a new one. Once it's closed,
-the next match raises a new alert. Closing an alert needs a note saying why, from the Alerts page, the API or an AI agent; alerts SIEMLite closes by itself carry the note "Closed automatically: ...". Built-in rules can be edited or switched off but not deleted. The [log
+the events it covered (every event that had arrived when it was closed, even one not yet checked) don't count again: a
+new alert opens when the matches that arrive after the close reach the rule's number. Closing an alert needs a note saying why, from the Alerts page, the API or an AI agent; alerts SIEMLite closes by itself carry the note "Closed automatically: ...". Built-in rules can be edited or switched off but not deleted. The [log
 generator](#test-logs)'s attacks raise alerts too.
 
 ### Improbable travel

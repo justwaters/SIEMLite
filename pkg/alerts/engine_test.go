@@ -374,6 +374,94 @@ func TestVolumeUnderWaitsAWholeWindow(t *testing.T) {
 	}
 }
 
+// Closing a volume alert settles the burst (or the silence) it was about. A "more than" rule
+// counts only the events since the close, so the same burst still in the window doesn't open it
+// again at every check (each opening notifies and strikes a block list); a "fewer than" rule
+// waits a whole window after the close. A new burst, or silence that goes on, opens a new alert.
+func TestClosedVolumeAlertDoesNotReopenFromSameBurst(t *testing.T) {
+	repo, w, eng := setup(t)
+	ctx := context.Background()
+	loud, err := repo.CreateTokenSource(ctx, "loud", "k1", nil, false, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quiet, err := repo.CreateTokenSource(ctx, "quiet", "k2", nil, false, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	eng.now = func() time.Time { return now }
+	eng.started = now.Add(-2 * time.Hour)
+	told := map[string]int{}
+	eng.SetNotifier(func(_ context.Context, o Opened) { told[o.Rule.Name]++ })
+	for _, r := range []storage.Rule{
+		{Name: "over", Kind: storage.RuleVolumeOver, SourceID: &loud, Threshold: 20, WindowMinutes: 60},
+		{Name: "under", Kind: storage.RuleVolumeUnder, SourceID: &quiet, Threshold: 5, WindowMinutes: 10},
+	} {
+		r.Enabled, r.Severity = true, 4
+		if _, err := repo.SaveRule(ctx, r, now.Add(-2*time.Hour).UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send := func(n int, at time.Time) {
+		for i := 0; i < n; i++ {
+			if err := w.SubmitWith(ctx, event(at.Add(-time.Duration(i)*time.Second), "hello", "10.0.0.1"), ingest.SubmitOptions{SourceID: loud}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w.Drain(ctx)
+	}
+	closeAll := func(name string) {
+		t.Helper()
+		for _, a := range alertsByRule(t, repo)[name] {
+			if a.Status != storage.AlertClosed {
+				if _, err := repo.SetAlertStatus(ctx, a.ID, storage.AlertClosed, "test", "closed in the test", now.UnixMilli()); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	send(30, now)
+	check(t, eng)
+	got := alertsByRule(t, repo)
+	if len(got["over"]) != 1 || got["over"][0].Count != 30 || len(got["under"]) != 1 {
+		t.Fatalf("first check: %+v", got)
+	}
+	// Closed three times with no new events, a minute apart: the burst is still in the window.
+	for i := 0; i < 3; i++ {
+		closeAll("over")
+		closeAll("under")
+		now = now.Add(time.Minute)
+		check(t, eng)
+	}
+	got = alertsByRule(t, repo)
+	if len(got["over"]) != 1 || told["over"] != 1 {
+		t.Errorf("more than: %d alerts, %d announced; want 1 (%+v)", len(got["over"]), told["over"], got["over"])
+	}
+	if len(got["under"]) != 1 || told["under"] != 1 {
+		t.Errorf("fewer than: %d alerts, %d announced; want 1 (%+v)", len(got["under"]), told["under"], got["under"])
+	}
+	// 15 more after the close: with the old 30 that is 45 in the window, but only 15 since the close.
+	send(15, now)
+	check(t, eng)
+	if got := alertsByRule(t, repo)["over"]; len(got) != 1 {
+		t.Errorf("a closed alert reopened from events counted before the close: %+v", got)
+	}
+	// 6 more make 21 since the close: a new burst, and a new alert that counts only it.
+	now = now.Add(time.Minute)
+	send(6, now)
+	check(t, eng)
+	if got := alertsByRule(t, repo)["over"]; len(got) != 2 || got[0].Status != storage.AlertOpen || got[0].Count != 21 || told["over"] != 2 {
+		t.Errorf("a new burst after the close: %+v (announced %d)", got, told["over"])
+	}
+	// The quiet source stays quiet for a whole window after its alert was closed: it is said again.
+	now = now.Add(10 * time.Minute)
+	check(t, eng)
+	if got := alertsByRule(t, repo)["under"]; len(got) != 2 || told["under"] != 2 {
+		t.Errorf("silence for a whole window after the close: %+v (announced %d)", got, told["under"])
+	}
+}
+
 // The count is one source's events in the window, by event time: another
 // source's events, and events outside the window (a late batch stored under
 // its real date, or one dated ahead), don't count.
@@ -557,6 +645,90 @@ func TestClosedBeforeCheckDoesNotCountEarlierEvents(t *testing.T) {
 	eng.Check(ctx)
 	if got := alertsByRule(t, repo)["SSH brute force"]; len(got) != 1 {
 		t.Fatalf("unchecked events before the close: %+v", got)
+	}
+}
+
+// closesMidCheck closes a rule's open alerts just before the engine raises them, once armed: an
+// analyst closing an alert after the check counted its group but before it stored the result.
+type closesMidCheck struct {
+	*storage.Repository
+	armed bool
+}
+
+func (c *closesMidCheck) RaiseAlerts(ctx context.Context, ru storage.Rule, r []storage.AlertRaise, now int64) ([]bool, error) {
+	if c.armed {
+		c.armed = false
+		list, err := c.Repository.AlertsOfRule(ctx, ru.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range list {
+			if a.Status != storage.AlertClosed {
+				if _, err := c.SetAlertStatus(ctx, a.ID, storage.AlertClosed, "test", "closed mid-check", now); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	return c.Repository.RaiseAlerts(ctx, ru, r, now)
+}
+
+// An alert closed while a check runs covered the events that check counted (they arrived before the
+// close): no new alert opens from them, whether the group still reached the threshold or only had an
+// open alert to add to. The next burst is counted afresh.
+func TestAlertClosedDuringCheckDoesNotReopen(t *testing.T) {
+	repo, _, _ := setup(t)
+	ctx := context.Background()
+	store := &closesMidCheck{Repository: repo}
+	eng := New(store, nil)
+	opened := 0
+	eng.SetNotifier(func(_ context.Context, o Opened) {
+		if o.Rule.Name == "SSH brute force" {
+			opened++
+		}
+	})
+	clock := time.Now().Add(-2 * time.Hour)
+	fail := func(n int, gap time.Duration) {
+		var times []time.Time
+		for i := 0; i < n; i++ {
+			clock = clock.Add(gap)
+			times = append(times, clock)
+		}
+		failedPasswords(t, repo, "192.0.2.7", times...)
+	}
+	brute := func() []storage.Alert { return alertsByRule(t, repo)["SSH brute force"] }
+	fail(10, time.Second)
+	check(t, eng)
+	if got := brute(); len(got) != 1 || got[0].Count != 10 {
+		t.Fatalf("burst: %+v", got)
+	}
+	// An 11th failure; the alert is closed between the count (11, at the threshold) and the raise.
+	fail(1, time.Second)
+	store.armed = true
+	check(t, eng)
+	if got := brute(); len(got) != 1 || got[0].Status != storage.AlertClosed {
+		t.Fatalf("an alert closed mid-check opened again from the events it covered: %+v", got)
+	}
+	// Reopened, then a lone failure long after the burst (1 in the window, below the threshold): it
+	// would only be added to the open alert, which is closed before the raise.
+	if _, err := repo.SetAlertStatus(ctx, brute()[0].ID, storage.AlertOpen, "test", "", time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(time.Hour)
+	fail(1, time.Second)
+	store.armed = true
+	check(t, eng)
+	if got := brute(); len(got) != 1 || got[0].Status != storage.AlertClosed {
+		t.Fatalf("one failure opened an alert below the threshold: %+v", got)
+	}
+	// A new burst after the close opens a new alert, counting only itself.
+	fail(10, time.Second)
+	check(t, eng)
+	if got := brute(); len(got) != 2 || got[0].Status != storage.AlertOpen || got[0].Count != 10 {
+		t.Fatalf("a new burst: %+v", got)
+	}
+	if opened != 2 {
+		t.Errorf("announced %d alerts, want 2", opened)
 	}
 }
 

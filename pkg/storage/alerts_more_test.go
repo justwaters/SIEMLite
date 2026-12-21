@@ -186,6 +186,60 @@ func TestRaiseAlertGroupsAndStatus(t *testing.T) {
 	}
 }
 
+// A counted raise that finds no open alert opens one only if the count reaches the rule's threshold
+// and no alert of the group was closed after the floor it was counted from; an uncounted raise
+// (improbable travel) opens as before.
+func TestCountedRaiseRechecksBeforeOpening(t *testing.T) {
+	ctx := context.Background()
+	_, repo := openTemp(t)
+	ru := newRule(t, repo, Rule{Name: "r", Severity: 3, GroupBy: "src_ip", Threshold: 5, WindowMinutes: 5})
+	raise := func(a AlertRaise) bool {
+		t.Helper()
+		opened, err := repo.RaiseAlerts(ctx, ru, []AlertRaise{a}, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return opened[0]
+	}
+	if raise(AlertRaise{Value: "1.1.1.1", NewCount: 1, WindowCount: 4, First: 1, Last: 2, Counted: true}) {
+		t.Error("a counted raise below the threshold opened an alert")
+	}
+	if !raise(AlertRaise{Value: "1.1.1.1", NewCount: 1, WindowCount: 5, First: 1, Last: 2, Counted: true}) {
+		t.Fatal("a counted raise at the threshold didn't open an alert")
+	}
+	if err := repo.InsertBatch(ctx, []Record{{Timestamp: time.Now().UnixMilli(), CategoryUID: 1, ClassUID: 1001, SeverityID: 1, RawData: "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	al, _ := repo.AlertsOfRule(ctx, ru.ID)
+	if _, err := repo.SetAlertStatus(ctx, al[0].ID, AlertClosed, "jd", "closed in the test", 2000); err != nil {
+		t.Fatal(err)
+	}
+	var floor int64
+	repo.db.Read.QueryRow(`SELECT closed_seq FROM alerts WHERE id = ?`, al[0].ID).Scan(&floor)
+	if floor == 0 {
+		t.Fatal("closing didn't record an arrival number")
+	}
+	// Counted before that close (a lower floor): the close covered those events.
+	if raise(AlertRaise{Value: "1.1.1.1", NewCount: 1, WindowCount: 9, First: 1, Last: 2, Counted: true, Floor: floor - 1}) {
+		t.Error("a raise counted before the close opened an alert")
+	}
+	// Improbable travel doesn't count events: its raise opens whatever the threshold and floors.
+	if !raise(AlertRaise{Value: "1.1.1.1", NewCount: 1, WindowCount: 1, First: 1, Last: 2}) {
+		t.Error("an uncounted raise didn't open an alert")
+	}
+	al, _ = repo.AlertsOfRule(ctx, ru.ID)
+	if _, err := repo.SetAlertStatus(ctx, al[1].ID, AlertClosed, "jd", "closed in the test", 3000); err != nil {
+		t.Fatal(err)
+	}
+	// Counted from that close on: it opens.
+	if !raise(AlertRaise{Value: "1.1.1.1", NewCount: 1, WindowCount: 5, First: 1, Last: 2, Counted: true, Floor: floor}) {
+		t.Error("a raise counted after the close didn't open an alert")
+	}
+	if al, _ = repo.AlertsOfRule(ctx, ru.ID); len(al) != 3 {
+		t.Errorf("alerts = %+v", al)
+	}
+}
+
 func TestRaiseVolumeAlert(t *testing.T) {
 	ctx := context.Background()
 	_, repo := openTemp(t)
@@ -216,11 +270,24 @@ func TestRaiseVolumeAlert(t *testing.T) {
 			t.Errorf("%s alert: %+v, want count %d", ru.Name, al[0], want)
 		}
 	}
-	// After closing, a new one opens.
+	// After closing, a new one opens for a count made after the close (and the engine reads when that was)...
 	al, _ := repo.AlertsOfRule(ctx, over.ID)
 	repo.SetAlertStatus(ctx, al[0].ID, AlertClosed, "x", "closed in the test", 3000)
-	if opened, _ := repo.RaiseVolumeAlert(ctx, over, 11, 1, 2, 4000); !opened {
+	if at, err := repo.LastAlertClosed(ctx, over.ID); err != nil || at != 3000 {
+		t.Errorf("last closed = %d, %v; want 3000", at, err)
+	}
+	if at, _ := repo.LastAlertClosed(ctx, under.ID); at != 0 {
+		t.Errorf("a rule with no closed alert: last closed %d", at)
+	}
+	// ...but not for one whose span the close falls in: it was closed while the check counted.
+	if opened, _ := repo.RaiseVolumeAlert(ctx, over, 11, 3000, 3500, 4000); opened {
+		t.Error("a volume alert opened from a count that its close covered")
+	}
+	if opened, _ := repo.RaiseVolumeAlert(ctx, over, 11, 3001, 3500, 4000); !opened {
 		t.Error("closed volume alert should not be reused")
+	}
+	if al, _ := repo.AlertsOfRule(ctx, over.ID); len(al) != 2 || al[1].Status != AlertOpen || al[1].FirstSeen != 3001 {
+		t.Errorf("alerts = %+v", al)
 	}
 }
 
