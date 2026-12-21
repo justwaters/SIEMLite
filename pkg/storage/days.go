@@ -148,6 +148,7 @@ const (
 // transaction that checks the version again once it holds the lock, so two
 // processes opening the same files migrate it once.
 func migrateDay(ctx context.Context, path string) error {
+	ownerOnly(path)
 	db, err := sql.Open("sqlite", dayDSN(path, false))
 	if err != nil {
 		return err
@@ -247,6 +248,7 @@ func (s *shard) writer(ctx context.Context) (*sql.DB, error) {
 	if s.write != nil {
 		return s.write, nil
 	}
+	ownerOnly(s.path)
 	db, err := sql.Open("sqlite", dayDSN(s.path, false))
 	if err != nil {
 		return nil, err
@@ -259,6 +261,7 @@ func (s *shard) writer(ctx context.Context) (*sql.DB, error) {
 			return nil, fmt.Errorf("day file %s: %w", filepath.Base(s.path), err)
 		}
 	}
+	tighten(s.path) // the -wal and -shm files exist now
 	s.write = db
 	return db, nil
 }

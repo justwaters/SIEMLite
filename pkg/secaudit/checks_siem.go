@@ -78,6 +78,11 @@ func (e *Env) permTargets() []permTarget {
 	add(c.TLSKeyPath, 0o600)
 	add(c.DBPath, 0o600)
 	if c.DBPath != "" {
+		// SQLite's write-ahead log and shared memory files hold recent events and pages.
+		add(c.DBPath+"-wal", 0o600)
+		add(c.DBPath+"-shm", 0o600)
+	}
+	if c.DBPath != "" {
 		if dir := dataDir(c.DBPath); dir != "" {
 			add(dir, 0o700)
 		}
