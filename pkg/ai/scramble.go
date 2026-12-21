@@ -56,14 +56,22 @@ func WithUsers(ctx context.Context, users []string) context.Context {
 	return context.WithValue(ctx, usersKey{}, users)
 }
 
+// userName is what the patterns take for a user name: a letter or digit in any alphabet (Émilie,
+// Łukasz, 张伟), then more of them, accent marks, dots, underscores, hyphens and backslashes
+// (CORP\jdoe). An @ ends it: an email address is the Address setting's.
+const userName = `[\p{L}\p{N}][\p{L}\p{M}\p{N}._\\-]{0,63}`
+
 var (
 	// user=alice, "user_name":"alice", account: alice
-	userKVRe = regexp.MustCompile(`(?i)\b(user|username|user_name|user\.name|account|login|acct|src_user|dst_user|target_user)(["']?\s*[=:]\s*["']?)([A-Za-z0-9][A-Za-z0-9._\\-]{0,63})`)
+	userKVRe = regexp.MustCompile(`(?i)\b(user|username|user_name|user\.name|account|login|acct|src_user|dst_user|target_user)(["']?\s*[=:]\s*["']?)(` + userName + `)`)
 	// Failed password for alice from ..., Accepted publickey for invalid user bob from ...
-	userForRe   = regexp.MustCompile(`(?i)\bfor (invalid user )?([A-Za-z0-9][A-Za-z0-9._\\-]{0,63}) from\b`)
+	userForRe   = regexp.MustCompile(`(?i)\bfor (invalid user )?(` + userName + `) from\b`)
 	fakeUserRe  = regexp.MustCompile(`\buser[0-9]+\b`)
 	fakeHostRe  = regexp.MustCompile(`(?i)^host[0-9]+\.example\.net$`)
 	fakeEmailRe = regexp.MustCompile(`(?i)^mail[0-9]+@example\.com$`)
+	// An IPv6 address ending in an IPv4 one: ::ffff:192.0.2.7 (how a dual-stack server logs an
+	// IPv4 client), 64:ff9b::192.0.2.7.
+	mixedRe = regexp.MustCompile(`(?i)(?:[0-9a-f]{0,4}:){2,6}\d{1,3}(?:\.\d{1,3}){3}`)
 )
 
 // commonUsers are system accounts every install has; they say nothing about this one and help
@@ -79,6 +87,7 @@ type stableMasker struct {
 	toReal map[string]string
 	kinds  map[string]string // stand-in -> its kind
 	ips    []string          // real IP addresses replaced, for the facts about them
+	known  []string          // the task's user names that are replaced wherever they stand
 	err    error
 }
 
@@ -207,13 +216,47 @@ func ip4(n uint32) string {
 	return netip.AddrFrom4(b).String()
 }
 
+// parseIP4 reads a dotted quad, leading zeros and all: to a reader 010.001.002.003 is 10.1.2.3
+// (netip refuses it, as octal would be ambiguous).
+func parseIP4(s string) (netip.Addr, bool) {
+	parts := strings.Split(s, ".")
+	if len(parts) != 4 {
+		return netip.Addr{}, false
+	}
+	var b [4]byte
+	for i, p := range parts {
+		if p == "" || len(p) > 3 || strings.Trim(p, "0123456789") != "" {
+			return netip.Addr{}, false
+		}
+		n, _ := strconv.Atoi(p)
+		if n > 255 {
+			return netip.Addr{}, false
+		}
+		b[i] = byte(n)
+	}
+	return netip.AddrFrom4(b), true
+}
+
 func (m *stableMasker) fakeIP4(ctx context.Context, real string) string {
 	if f, ok := m.toFake[real]; ok {
 		return f
 	}
-	a, err := netip.ParseAddr(real)
-	if err != nil || !a.Is4() {
+	if _, isFake := m.toReal[real]; isFake {
+		return real // a stand-in an earlier step made (inside ::ffff:...)
+	}
+	a, ok := parseIP4(real)
+	if !ok {
 		return real
+	}
+	if canon := a.String(); canon != real {
+		// Written with leading zeros: the same stand-in as the address written plainly, which
+		// is what the answer gets back.
+		f := m.fakeIP4(ctx, canon)
+		if f == canon {
+			return real
+		}
+		m.toFake[real] = f
+		return f
 	}
 	b := a.As4()
 	if m.cfg.IP == "subnet" {
@@ -239,9 +282,22 @@ func (m *stableMasker) fakeIP6(ctx context.Context, real string) string {
 	if f, ok := m.toFake[real]; ok {
 		return f
 	}
+	if _, isFake := m.toReal[real]; isFake {
+		return real // a stand-in an earlier step made
+	}
 	a, err := netip.ParseAddr(real)
 	if err != nil || !a.Is6() {
 		return real
+	}
+	if head := carrierOf(a); head != "" {
+		// An IPv4 address written as IPv6 (::ffff:c0a8:105): the IPv4 address's stand-in, so
+		// keeping subnets can't keep the IPv4 address as an IPv6 host part.
+		v4 := netip.AddrFrom4([4]byte(a.AsSlice()[12:])).String()
+		f := m.fakeIP4(ctx, v4)
+		if f == v4 {
+			return real
+		}
+		return m.keep(real, head+f, "ip")
 	}
 	b := a.As16()
 	var f [16]byte
@@ -270,6 +326,91 @@ func (m *stableMasker) fakeIP6(ctx context.Context, real string) string {
 	m.ips = append(m.ips, real)
 	return m.keep(real, netip.AddrFrom16(f).String(), "ip")
 }
+
+// fakeMixed replaces an IPv6 address written with an IPv4 one at its end. One that only carries
+// an IPv4 address (::ffff:192.0.2.7 as a dual-stack server logs an IPv4 client, NAT64's
+// 64:ff9b::192.0.2.7) is that IPv4 address: it keeps its IPv6 part and gets the IPv4 address's
+// stand-in. Any other gets an IPv6 stand-in. What doesn't parse is left for the IPv4 and IPv6
+// steps, and the last check.
+func (m *stableMasker) fakeMixed(ctx context.Context, real string) string {
+	if f, ok := m.toFake[real]; ok {
+		return f
+	}
+	i := strings.LastIndex(real, ":")
+	head, tail := real[:i+1], real[i+1:]
+	v4, ok := parseIP4(tail)
+	if !ok {
+		return real
+	}
+	a, err := netip.ParseAddr(head + v4.String())
+	if err != nil {
+		return real
+	}
+	// (Written this way, ::192.0.2.7 carries an IPv4 address too.)
+	if b := a.As16(); carrierOf(a) != "" || [12]byte(b[:12]) == [12]byte{} {
+		f := m.fakeIP4(ctx, tail)
+		if f == tail {
+			return real
+		}
+		return m.keep(real, head+f, "ip")
+	}
+	canon := a.String()
+	f := m.fakeIP6(ctx, canon)
+	if f == canon {
+		return real
+	}
+	return m.keep(real, f, "ip")
+}
+
+// carrierOf is how an IPv6 address that only carries an IPv4 one is written before it
+// (::ffff: for an IPv4 client of a dual-stack server, 64:ff9b:: for NAT64), or "".
+func carrierOf(a netip.Addr) string {
+	switch {
+	case a.Is4In6():
+		return "::ffff:"
+	case nat64.Contains(a):
+		return "64:ff9b::"
+	}
+	return ""
+}
+
+// hardwareRun reports whether a run ipv6Re found is bytes written as two hex digits each,
+// joined by colons: a MAC address, or a firewall's MAC= field (two of them and the frame type).
+// IPv6 addresses in use are never written so (their first group has four digits, or they
+// start with ::), so these are left to the Address setting.
+func hardwareRun(v string) bool {
+	if strings.Contains(v, "::") {
+		return false
+	}
+	for _, p := range strings.Split(strings.Trim(v, ":"), ":") {
+		if len(p) != 2 {
+			return false
+		}
+	}
+	return true
+}
+
+// replaceIPv6 replaces the runs ipv6Re finds, except the IPv6 part of an address that ends in
+// IPv4 form (::ffff:240.0.0.7), which the mixed step has dealt with. (One it couldn't is
+// still found by the last check.)
+func replaceIPv6(s string, fn func(string) string) string {
+	var b strings.Builder
+	last := 0
+	for _, loc := range ipv6Re.FindAllStringIndex(s, -1) {
+		i, j := loc[0], loc[1]
+		if j+1 < len(s) && s[j] == '.' && s[j+1] >= '0' && s[j+1] <= '9' {
+			continue
+		}
+		b.WriteString(s[last:i])
+		b.WriteString(fn(s[i:j]))
+		last = j
+	}
+	b.WriteString(s[last:])
+	return b.String()
+}
+
+// isIPv6 reports whether a run ipv6Re found is to be treated as an IPv6 address.
+func isIPv6(v string) bool { return parser.IPv6Address(v) && !hardwareRun(v) }
 
 func (m *stableMasker) simple(ctx context.Context, kind, real, format string) string {
 	if f, ok := m.toFake[real]; ok {
@@ -345,6 +486,7 @@ func (m *stableMasker) mask(ctx context.Context, s string, users []string) strin
 		})
 	}
 	if m.cfg.IP != "none" {
+		s = mixedRe.ReplaceAllStringFunc(s, func(v string) string { return m.fakeMixed(ctx, v) })
 		s = ipv4Re.ReplaceAllStringFunc(s, func(v string) string {
 			if !parser.IPv4Address(v) {
 				return v
@@ -356,8 +498,8 @@ func (m *stableMasker) mask(ctx context.Context, s string, users []string) strin
 		s = macRe.ReplaceAllStringFunc(s, func(v string) string { return m.simple(ctx, "mac", v, "") })
 	}
 	if m.cfg.IP != "none" {
-		s = ipv6Re.ReplaceAllStringFunc(s, func(v string) string {
-			if !parser.IPv6Address(v) {
+		s = replaceIPv6(s, func(v string) string {
+			if !isIPv6(v) {
 				return v
 			}
 			return m.fakeIP6(ctx, v)
@@ -391,38 +533,54 @@ func (m *stableMasker) maskKnownUsers(ctx context.Context, s string, users []str
 		}
 	}
 	sort.Slice(names, func(i, j int) bool { return len(names[i]) > len(names[j]) })
-	isWord := func(r rune) bool {
-		return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '@' || r == '-' || r == '.'
-	}
+	m.known = names
 	for _, u := range names {
-		re, err := regexp.Compile(`(?i)` + regexp.QuoteMeta(u))
-		if err != nil {
+		spans := wholeWords(s, u)
+		if len(spans) == 0 {
 			continue
 		}
 		var b strings.Builder
-		last, pos := 0, 0
-		for pos <= len(s) {
-			loc := re.FindStringIndex(s[pos:])
-			if loc == nil {
-				break
-			}
-			i, j := pos+loc[0], pos+loc[1]
-			before, _ := utf8.DecodeLastRuneInString(s[:i])
-			after, _ := utf8.DecodeRuneInString(s[j:])
-			// A whole word: not inside a longer name (a dot after the name ends a sentence).
-			if (i > 0 && isWord(before)) || (j < len(s) && isWord(after) && after != '.') {
-				_, size := utf8.DecodeRuneInString(s[i:])
-				pos = i + max(size, 1)
-				continue
-			}
-			b.WriteString(s[last:i])
-			b.WriteString(m.simple(ctx, "user", s[i:j], "user%d"))
-			last, pos = j, j
+		last := 0
+		for _, sp := range spans {
+			b.WriteString(s[last:sp[0]])
+			b.WriteString(m.simple(ctx, "user", s[sp[0]:sp[1]], "user%d"))
+			last = sp[1]
 		}
 		b.WriteString(s[last:])
 		s = b.String()
 	}
 	return s
+}
+
+// wholeWords finds name in s wherever it stands as a whole word, in any case. After a match
+// that isn't a whole word it looks again from the next character.
+func wholeWords(s, name string) [][2]int {
+	re, err := regexp.Compile(`(?i)` + regexp.QuoteMeta(name))
+	if err != nil {
+		return nil
+	}
+	isWord := func(r rune) bool {
+		return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '@' || r == '-' || r == '.'
+	}
+	var out [][2]int
+	for pos := 0; pos <= len(s); {
+		loc := re.FindStringIndex(s[pos:])
+		if loc == nil {
+			break
+		}
+		i, j := pos+loc[0], pos+loc[1]
+		before, _ := utf8.DecodeLastRuneInString(s[:i])
+		after, _ := utf8.DecodeRuneInString(s[j:])
+		// A whole word: not inside a longer name (a dot after the name ends a sentence).
+		if (i > 0 && isWord(before)) || (j < len(s) && isWord(after) && after != '.') {
+			_, size := utf8.DecodeRuneInString(s[i:])
+			pos = i + max(size, 1)
+			continue
+		}
+		out = append(out, [2]int{i, j})
+		pos = j
+	}
+	return out
 }
 
 func isNumber(s string) bool {
@@ -444,13 +602,22 @@ func (m *stableMasker) leaks(text string) bool {
 	if m.cfg.Address && (check(emailRe, nil) || check(macRe, nil)) {
 		return true
 	}
-	if m.cfg.IP != "none" && (check(ipv4Re, parser.IPv4Address) || check(ipv6Re, parser.IPv6Address)) {
+	if m.cfg.IP != "none" && (check(ipv4Re, parser.IPv4Address) || m.leaksIPv6(text)) {
 		return true
 	}
 	if m.cfg.Domains && check(hostRe, nil) {
 		return true
 	}
-	low := strings.ToLower(text)
+	if m.cfg.Users {
+		for _, u := range m.known {
+			if len(wholeWords(text, u)) > 0 {
+				return true
+			}
+		}
+	}
+	// Pieces of replaced values are looked for outside the stand-ins: 240.0.0.1 holds 0.0.1,
+	// a piece of 10.0.0.1, without saying anything about it.
+	low := strings.ToLower(m.withoutStandIns(text))
 	for real, fake := range m.toFake {
 		if real == fake {
 			continue // a real value that only looks like a stand-in
@@ -466,6 +633,45 @@ func (m *stableMasker) leaks(text string) bool {
 		}
 	}
 	return false
+}
+
+// leaksIPv6 reports whether text holds an IPv6 address that isn't a stand-in. The IPv6 part of
+// a stand-in like ::ffff:240.0.0.7 is part of that stand-in.
+func (m *stableMasker) leaksIPv6(text string) bool {
+	for _, loc := range ipv6Re.FindAllStringIndex(text, -1) {
+		v := text[loc[0]:loc[1]]
+		if !isIPv6(v) || m.standIn(v) {
+			continue
+		}
+		if mx := mixedRe.FindStringIndex(text[loc[0]:]); mx != nil && mx[0] == 0 {
+			if _, ok := m.toReal[text[loc[0]:loc[0]+mx[1]]]; ok {
+				continue
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// withoutStandIns is text with the stand-ins in it blanked out, longest first.
+func (m *stableMasker) withoutStandIns(text string) string {
+	var fakes []string
+	for f, r := range m.toReal {
+		if f != r {
+			fakes = append(fakes, f)
+		}
+	}
+	if len(fakes) == 0 {
+		return text
+	}
+	sort.Slice(fakes, func(i, j int) bool {
+		return len(fakes[i]) > len(fakes[j]) || len(fakes[i]) == len(fakes[j]) && fakes[i] < fakes[j]
+	})
+	pairs := make([]string, 0, 2*len(fakes))
+	for _, f := range fakes {
+		pairs = append(pairs, f, " ")
+	}
+	return strings.NewReplacer(pairs...).Replace(text)
 }
 
 func (m *stableMasker) standIn(v string) bool {
