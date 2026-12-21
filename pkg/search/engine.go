@@ -14,6 +14,10 @@ import (
 const (
 	DefaultLimit = 100
 	MaxLimit     = 1000
+	// MaxWindow is how deep a search reads: offset plus limit. Each day read holds that many
+	// hits in memory, so an unbounded offset costs memory in proportion to the stored events.
+	// The UI loads 100 at a time and stops here.
+	MaxWindow = storage.MaxSearchWindow
 )
 
 // InvalidQueryError marks a caller mistake (bad bounds, malformed FTS5
@@ -79,6 +83,8 @@ func (e *Engine) Search(ctx context.Context, q Query) (*Result, error) {
 		return nil, &InvalidQueryError{fmt.Sprintf("limit must be between 1 and %d", MaxLimit)}
 	case q.Offset < 0:
 		return nil, &InvalidQueryError{"offset must not be negative"}
+	case q.Offset > MaxWindow || q.Limit > MaxWindow-q.Offset: // not offset+limit > MaxWindow: that can overflow
+		return nil, &InvalidQueryError{fmt.Sprintf("offset plus limit must not be more than %d: a search reads that many events from each day, so narrow it with a time range or a filter instead of paging deeper", MaxWindow)}
 	case !q.Start.IsZero() && !q.End.IsZero() && q.End.Before(q.Start):
 		return nil, &InvalidQueryError{"end is before start"}
 	}

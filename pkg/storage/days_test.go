@@ -159,7 +159,7 @@ func TestSearchAcrossDaysMatchesOneFile(t *testing.T) {
 		{Restrict: true},
 		{Match: "zeta"},
 	} {
-		for _, page := range [][2]int{{10, 0}, {100, 0}, {50, 37}, {7, 900}, {1000, 0}, {20, 3990}, {5, 10000}} {
+		for _, page := range [][2]int{{10, 0}, {100, 0}, {50, 37}, {7, 900}, {1000, 0}, {20, 3990}, {5, 9990}} {
 			f.Limit, f.Offset = page[0], page[1]
 			for _, dense := range []bool{false, true} {
 				denseMatches, denseFactor = 1_000_000, 20

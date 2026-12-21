@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -459,9 +460,17 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		events = []ocsf.Event{one}
-	} else if err := json.Unmarshal(body, &events); err != nil {
-		writeError(w, http.StatusBadRequest, "body must be a JSON array of events: "+err.Error())
-		return
+	} else {
+		// Read the array one event at a time and stop as soon as there are too many, so a body
+		// of millions of tiny events isn't all decoded into memory first.
+		var tooMany bool
+		if events, tooMany, err = decodeEvents(body, maxBatchEvents); err != nil {
+			writeError(w, http.StatusBadRequest, "body must be a JSON array of events: "+err.Error())
+			return
+		} else if tooMany {
+			writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("at most %d events per request", maxBatchEvents))
+			return
+		}
 	}
 	if len(events) == 0 {
 		writeError(w, http.StatusBadRequest, "no events supplied")
@@ -511,6 +520,65 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, resp)
 }
 
+// decodeEvents reads a JSON array of events one at a time. It stops once there are more than max
+// (tooMany), and gives the same events as json.Unmarshal into a slice for a body within it:
+// null is no events, anything but an array is an error, and nothing may follow the array.
+func decodeEvents(body []byte, max int) (events []ocsf.Event, tooMany bool, err error) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	tok, err := dec.Token()
+	if err != nil {
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
+		return nil, false, err
+	}
+	if tok == nil {
+		return nil, false, nil // null
+	}
+	if d, ok := tok.(json.Delim); !ok || d != '[' {
+		return nil, false, &json.UnmarshalTypeError{Value: "non-array", Type: reflect.TypeFor[[]ocsf.Event]()}
+	}
+	for dec.More() {
+		if len(events) >= max {
+			return nil, true, nil
+		}
+		var ev ocsf.Event
+		if err := dec.Decode(&ev); err != nil {
+			return nil, false, err
+		}
+		events = append(events, ev)
+	}
+	if _, err := dec.Token(); err != nil { // the closing ]
+		return nil, false, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, false, errors.New("invalid character after top-level value")
+	}
+	return events, false, nil
+}
+
+// nonBlankLines returns the lines of b that aren't blank, without the newline, or ok=false as soon
+// as there are more than max of them. Blank lines cost nothing: they are skipped as they are read,
+// so a body of newlines can't make the handler allocate for each one.
+func nonBlankLines(b []byte, max int) (lines [][]byte, ok bool) {
+	for len(b) > 0 {
+		line := b
+		if i := bytes.IndexByte(b, '\n'); i >= 0 {
+			line, b = b[:i], b[i+1:]
+		} else {
+			b = nil
+		}
+		if len(bytes.TrimSpace(line)) == 0 {
+			continue
+		}
+		if len(lines) == max {
+			return nil, false
+		}
+		lines = append(lines, line)
+	}
+	return lines, true
+}
+
 // handleLogs stores raw log text: one log per line. Syslog, JSON lines and
 // plain text are parsed into OCSF events; the original line is kept verbatim.
 // Optional query params: source (product name), severity (override, 0-6/99).
@@ -540,11 +608,21 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	// One log per line; a body that is all JSON (pretty-printed objects, or
 	// arrays of them) gives one log per object instead.
-	lines := bytes.Split(body, []byte("\n"))
-	if objs, ok := parser.JSONValues(body); ok {
+	// Too many are refused before anything is split, allocated or parsed.
+	var lines [][]byte
+	if objs, ok, tooMany := parser.JSONValuesMax(body, maxLogLines); tooMany {
+		writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("at most %d lines per request", maxLogLines))
+		return
+	} else if ok {
 		lines = make([][]byte, len(objs))
 		for i, o := range objs {
 			lines[i] = []byte(o)
+		}
+	} else {
+		var ok bool
+		if lines, ok = nonBlankLines(body, maxLogLines); !ok {
+			writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("at most %d lines per request", maxLogLines))
+			return
 		}
 	}
 	events := make([]*ocsf.Event, 0, len(lines))

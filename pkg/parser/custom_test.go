@@ -356,3 +356,41 @@ func TestParseTimeZoneAbbreviations(t *testing.T) {
 		}
 	}
 }
+
+// In a key=value line a device writes its own fields first and free text later, so a key that
+// comes again (in a message a client chose) doesn't replace it: the first value of each field
+// wins, and so does the first of the names that fill one event field. A name the parser maps
+// explicitly still beats an alias wherever it is.
+func TestKeyValueFirstValueWins(t *testing.T) {
+	p, err := Compile(Definition{Name: "kv", Format: FormatKV})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{
+		`src=198.51.100.9 dst=203.0.113.5 user=alice msg=login failed user=x src=8.8.8.8 dst=8.8.4.4`,
+		`src=198.51.100.9 dst=203.0.113.5 user=alice msg="login failed" src_ip=8.8.8.8 dst_ip=8.8.4.4 username=x`,
+	} {
+		res, err := p.Parse(line, Defaults{Now: time.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ev := res.Event; ev.SrcIP() != "198.51.100.9" || ev.DstIP() != "203.0.113.5" || ev.UserName() != "alice" {
+			t.Errorf("%s: src=%q dst=%q user=%q", line, ev.SrcIP(), ev.DstIP(), ev.UserName())
+		}
+		if res.Fields["src"] != "198.51.100.9" {
+			t.Errorf("%s: src field = %q", line, res.Fields["src"])
+		}
+	}
+
+	mapped, err := Compile(Definition{Name: "kv", Format: FormatKV, Fields: map[string]string{"srcaddr": "src_ip"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := mapped.Parse(`src=8.8.8.8 srcaddr=198.51.100.9`, Defaults{Now: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Event.SrcIP() != "198.51.100.9" {
+		t.Errorf("mapped name: src=%q", res.Event.SrcIP())
+	}
+}

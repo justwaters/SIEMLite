@@ -1,7 +1,9 @@
 package blocklist
 
 import (
+	"cmp"
 	"net/netip"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -61,8 +63,10 @@ func ReservedOverlap(p netip.Prefix) bool {
 }
 
 // Peers remembers SIEMLite's own clients: the addresses of signed-in admins and of log sources that
-// have sent lately. Neither is ever blocked. It lives in memory: after a restart an admin counts
-// again at their next request, and a source at its next message.
+// have sent lately. Neither is ever blocked. Admins are kept in the database too (Service.Restore
+// reads them back at start); sources count again from their next message after a restart. A
+// firewall that fetches a feed is not spared by that: holding a feed URL proves nothing, so an
+// admin must choose it (a friendly list).
 type Peers struct {
 	admins, sources tracker
 	now             func() time.Time
@@ -178,4 +182,28 @@ func (t *tracker) any(r netip.Prefix, now time.Time, window time.Duration) bool 
 		}
 	}
 	return false
+}
+
+// recent returns the addresses seen within window, at most max of them (the latest), with when
+// each was last seen (Unix seconds).
+func (t *tracker) recent(now time.Time, window time.Duration, max int) map[string]int64 {
+	cut := now.Add(-window).Unix()
+	type seenAt struct {
+		a   netip.Addr
+		sec int64
+	}
+	var all []seenAt
+	t.mu.RLock()
+	for a, v := range t.m {
+		if sec := v.Load(); sec >= cut {
+			all = append(all, seenAt{a, sec})
+		}
+	}
+	t.mu.RUnlock()
+	slices.SortFunc(all, func(x, y seenAt) int { return cmp.Compare(y.sec, x.sec) })
+	out := map[string]int64{}
+	for _, x := range all[:min(len(all), max)] {
+		out[x.a.String()] = x.sec
+	}
+	return out
 }

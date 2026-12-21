@@ -349,6 +349,10 @@ func run() error {
 	}
 	// Block lists (Intel, Block lists): alerts strike addresses on them; firewalls poll them.
 	blockSvc := blocklist.New(repo, blocklist.NewPeers(), auditLog, slog.Default())
+	// Signed-in admins are never blocked; their addresses are kept across restarts.
+	if err := blockSvc.Restore(ctx); err != nil {
+		slog.Warn("couldn't read back the admin addresses that are never blocked", "err", err)
+	}
 	alertEngine.SetBlocker(blockSvc.StrikeAlert)
 	wg.Add(1)
 	go func() {

@@ -1431,7 +1431,7 @@
       </section>
       <section class="panel" id="ipane-blocklists" role="tabpanel" aria-labelledby="bl-title" hidden>
         <h2 id="bl-title">Block lists</h2>
-        <p class="hint">Addresses for your firewall to block. Each list has a secret URL that serves its addresses as plain text, one per line, for a firewall&rsquo;s external or dynamic block list to poll. A <b>dynamic</b> list is filled by alert rules (and by hand) with three strikes: every strike blocks the address for longer, and the level is forgotten after a quiet spell. A <b>manual</b> list holds addresses and ranges you add, until you remove them. Friendly, private and reserved addresses, your log sources and signed-in admins are never blocked.</p>
+        <p class="hint">Addresses for your firewall to block. Each list has a secret URL that serves its addresses as plain text, one per line, for a firewall&rsquo;s external or dynamic block list to poll. A <b>dynamic</b> list is filled by alert rules (and by hand) with three strikes: every strike blocks the address for longer, and the level is forgotten after a quiet spell. A <b>manual</b> list holds addresses and ranges you add, until you remove them. Friendly, private and reserved addresses, your log sources and signed-in admins are never blocked. A firewall that fetches a list isn&rsquo;t spared by that (anyone holding the URL can fetch): use <b>Never block this address</b> beside the list&rsquo;s last fetch to put it on a friendly list.</p>
         <form class="bl-new" id="bl-new">
           <label class="field-label">List name <input class="input" id="bl-name" maxlength="60" required placeholder="Edge firewall"></label>
           <label class="field-label">Kind <select class="select" id="bl-kind">
@@ -2220,7 +2220,7 @@
   <form method="dialog" id="syslog-form">
     <h2 id="syslog-title">Manage Syslog</h2>
     <p>Syslog has no sign-in, so SIEMLite only takes messages from the addresses listed here. List one IP address or network
-      (like <code>192.0.2.0/24</code>) per line. A change applies at once; a sender already connected over TCP is let go when it reconnects.</p>
+      (like <code>192.0.2.0/24</code>) per line. A change applies at once: a sender you remove is disconnected, and a sender may hold up to 16 TCP or TLS connections at a time.</p>
     <label class="field-label" for="syslog-allow">Allowed senders
       <textarea id="syslog-allow" rows="8" spellcheck="false" placeholder="192.0.2.10&#10;198.51.100.0/24"></textarea>
     </label>
@@ -3761,6 +3761,7 @@ const srcSel = (() => {
 const FILTERS = { "f-source": "source", "f-severity": "severity", "f-category": "category", "f-src_ip": "src_ip", "f-dst_ip": "dst_ip",
                   "f-user": "user", "f-program": "program", "f-host": "host", "f-country": "country" };
 const PAGE = 100; // events loaded at a time
+const SEARCH_DEPTH = 10000; // the server reads no deeper than this many events (offset plus limit)
 let offset = 0, shown = new Set(), searchSeq = 0, moreBusy = false, activeQuery = "";
 async function openDatabase(params) {
   await fillSourceFilter();
@@ -3853,11 +3854,12 @@ async function runSearch() {
       : "No events match. Widen the dates or remove a filter.";
     body.replaceChildren(el("tr", { className: "empty" }, el("td", { colSpan: 7, textContent: msg })));
   } else body.replaceChildren(...data.events.map(renderRow));
-  showCount(data, data.count === PAGE);
+  showCount(data, data.count === PAGE && offset + PAGE <= SEARCH_DEPTH);
 }
 function showCount(data, more) {
   $("summary").textContent = shown.size
     ? `${more ? "Showing " : ""}${nf.format(shown.size)} ${shown.size === 1 ? "event" : "events"}, found in ${data.took_ms.toFixed(1)} ms`
+      + (!more && offset + PAGE > SEARCH_DEPTH && data.count === PAGE ? `. That is as deep as a search reads: narrow it with dates or a filter.` : "")
     : `Nothing found in ${data.took_ms.toFixed(1)} ms`;
   $("more-wrap").hidden = !more;
   $("more").disabled = false; $("more").textContent = "Show more events";
@@ -3877,7 +3879,7 @@ async function showMore() {
     for (const ev of fresh) shown.add(ev.id);
     offset += data.events.length;
     $("results").append(...fresh.map(renderRow));
-    showCount(data, data.count === PAGE);
+    showCount(data, data.count === PAGE && offset + PAGE <= SEARCH_DEPTH);
   } catch (err) {
     if (seq === searchSeq) { $("db-error").textContent = err.message; $("db-error").hidden = false; $("more").disabled = false; $("more").textContent = "Show more events"; }
   } finally { moreBusy = false; }
@@ -6686,7 +6688,10 @@ function blockCard(l, all) {
   const meta = el("div", { className: "bl-meta" },
     el("span", { textContent: dyn ? `${nf.format(l.active)} blocked now, ${nf.format(l.total)} remembered` : `${nf.format(l.total)} ${l.total === 1 ? "entry" : "entries"}` }),
     dyn ? el("span", { textContent: `Alerts of ${SEV[l.min_severity].toLowerCase()} severity or more · ladder ${l.ladder.map(durShort).join(", ")} · up to ${nf.format(l.max_entries)}` }) : "",
-    el("span", { textContent: l.last_fetch_at ? `Last fetched ${alertWhen(l.last_fetch_at)} from ${l.last_fetch_ip}` : "Not fetched yet" }),
+    el("span", {}, l.last_fetch_at ? `Last fetched ${alertWhen(l.last_fetch_at)} from ${l.last_fetch_ip} ` : "Not fetched yet",
+      l.last_fetch_at && l.last_fetch_ip ? el("button", { className: "btn btn-small", type: "button", textContent: "Never block this address",
+        title: "Add it to a friendly list: a fetch alone doesn't keep it from being blocked, since anyone holding the URL can fetch",
+        onclick: (e) => openAddIP(l.last_fetch_ip, e.currentTarget) }) : ""),
     full ? el("span", { className: "bl-full", textContent: "Full: new strikes are refused until blocks end or the cap is raised." }) : "");
   const token = el("button", { className: "btn btn-small", type: "button", textContent: "New URL" });
   token.onclick = async () => {

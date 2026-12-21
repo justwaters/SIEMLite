@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/netip"
 	"path/filepath"
 	"strings"
@@ -391,5 +392,73 @@ func TestParseValues(t *testing.T) {
 	vals, bad := ParseValues("203.0.113.7, 198.51.100.0/24 # office\n::ffff:192.0.2.1 10.0.0.0/33 nope 203.0.113.7 192.0.2.5/32")
 	if strings.Join(vals, " ") != "203.0.113.7 198.51.100.0/24 192.0.2.1 192.0.2.5" || strings.Join(bad, " ") != "10.0.0.0/33 nope" {
 		t.Errorf("vals %v bad %v", vals, bad)
+	}
+}
+
+// Fetching a feed proves only that someone holds the URL, so it never spares the address that
+// fetched (a leaked token must not let an attacker exempt themselves, before or after a restart,
+// even for a list whose last fetch is recorded). An admin choosing the address (a friendly list)
+// does. A signed-in admin's address is kept across restarts and still ends with its window.
+func TestFeedFetchDoesNotSpareButAdminChoicesDo(t *testing.T) {
+	s, repo, c, _ := setup(t)
+	ctx := context.Background()
+	id := dynamicList(t, s, "Edge")
+	_, tok, err := s.RegenerateToken(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Feed(ctx, tok, "198.51.100.30", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	s.Peers().NoteAdmin(netip.MustParseAddr("203.0.113.60"))
+	strike := func(s *Service, ip string) Result {
+		t.Helper()
+		r, err := s.Strike(ctx, id, netip.MustParseAddr(ip), Strike{Severity: 5})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if r := strike(s, "198.51.100.30"); !r.Blocked {
+		t.Errorf("a fetch with a valid token made the address unblockable: %+v", r)
+	}
+	if err := s.Sweep(ctx); err != nil { // keeps the admin
+		t.Fatal(err)
+	}
+	restarted := New(repo, NewPeers(), nil, nil)
+	restarted.SetClock(c.now)
+	if err := restarted.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r := strike(restarted, "198.51.100.31"); !r.Blocked {
+		t.Errorf("an address with no admin choice: %+v", r)
+	}
+	if r := strike(restarted, "203.0.113.60"); r.Blocked || r.Reason != "a signed-in admin's address" {
+		t.Errorf("after the restart, the admin: %+v", r)
+	}
+	// The admin confirms the fetching address: it goes on a friendly list.
+	fid, err := repo.CreateFriendlyList(ctx, "Firewalls", "", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.AddFriendlyEntries(ctx, fid, []string{"198.51.100.32"}, "", 1); err != nil {
+		t.Fatal(err)
+	}
+	if r := strike(restarted, "198.51.100.32"); r.Blocked || !strings.HasPrefix(r.Reason, "a friendly address") {
+		t.Errorf("a friendly address: %+v", r)
+	}
+	ml, _, err := restarted.CreateList(ctx, ListSpec{Name: ptr("Pinned"), Kind: storage.BlockManual})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := restarted.AddManual(ctx, ml.ID, []string{"198.51.100.32"}, "", "admin"); err == nil || !strings.Contains(err.Error(), "friendly") {
+		t.Errorf("a manual block of a friendly address: %v", err)
+	}
+	if _, _, err := restarted.AddManual(ctx, ml.ID, []string{"198.51.100.30"}, "", "admin"); err != nil {
+		t.Errorf("a manual block of an address that only fetched a feed: %v", err)
+	}
+	c.add(AdminWindow + time.Minute)
+	if r := strike(restarted, "203.0.113.60"); !r.Blocked {
+		t.Errorf("the admin's address after %v: %+v", AdminWindow, r)
 	}
 }

@@ -40,13 +40,20 @@ func SplitSamples(text string) []string {
 // It reports false when b isn't entirely JSON, so the caller can read it as
 // lines instead.
 func JSONValues(b []byte) ([]string, bool) {
+	out, ok, _ := JSONValuesMax(b, -1)
+	return out, ok
+}
+
+// JSONValuesMax is JSONValues that stops once there are more than max objects (max < 0: no
+// limit), so a body of millions of tiny values isn't all turned into strings first. tooMany
+// reports that it stopped, with ok true.
+func JSONValuesMax(b []byte, max int) (out []string, ok, tooMany bool) {
 	t := bytes.TrimSpace(b)
 	if len(t) == 0 || (t[0] != '{' && t[0] != '[') {
-		return nil, false
+		return nil, false, false
 	}
 	dec := json.NewDecoder(bytes.NewReader(t))
 	dec.UseNumber()
-	var out []string
 	add := func(v json.RawMessage) bool {
 		var c bytes.Buffer
 		if json.Compact(&c, v) != nil {
@@ -60,26 +67,37 @@ func JSONValues(b []byte) ([]string, bool) {
 		if err := dec.Decode(&v); err == io.EOF {
 			break
 		} else if err != nil {
-			return nil, false
+			return nil, false, false
 		}
 		v = bytes.TrimSpace(v)
 		if len(v) > 0 && v[0] == '[' {
-			var items []json.RawMessage
-			if json.Unmarshal(v, &items) != nil {
-				return nil, false
+			// Read the items one at a time, so the count can stop it.
+			inner := json.NewDecoder(bytes.NewReader(v))
+			if _, err := inner.Token(); err != nil {
+				return nil, false, false
 			}
-			for _, it := range items {
-				if !add(it) {
-					return nil, false
+			for inner.More() {
+				var it json.RawMessage
+				if inner.Decode(&it) != nil || !add(it) {
+					return nil, false, false
 				}
+				if max >= 0 && len(out) > max {
+					return nil, true, true
+				}
+			}
+			if _, err := inner.Token(); err != nil {
+				return nil, false, false
 			}
 			continue
 		}
 		if !add(v) {
-			return nil, false
+			return nil, false, false
+		}
+		if max >= 0 && len(out) > max {
+			return nil, true, true
 		}
 	}
-	return out, len(out) > 0
+	return out, len(out) > 0, false
 }
 
 // Draft writes a parser that reads the sample lines, without a model.
