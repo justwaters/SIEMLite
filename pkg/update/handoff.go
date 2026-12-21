@@ -60,7 +60,14 @@ func same(a, b string) bool {
 // current, running from self), or "" to carry on as this one. A non-empty
 // note explains a saved update that was dropped. Calling it counts as one
 // handover attempt until MarkHealthy.
+//
+// Only in a container: that is where an update is saved here (the program file there is part of
+// the image). On a host install the program file is what gets replaced, and a program found in
+// the data folder is not something to run, so nothing is handed over and nothing is removed.
 func Override(dataDir, current, self string) (path, note string) {
+	if !InContainer() {
+		return "", ""
+	}
 	bin := OverridePath(dataDir)
 	if _, err := os.Stat(bin); err != nil || same(self, bin) {
 		return "", "" // nothing saved, or this already is the saved update

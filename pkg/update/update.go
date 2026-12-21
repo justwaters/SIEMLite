@@ -329,9 +329,18 @@ func (c *Checker) inContainer() bool {
 	if c.InContainer != nil {
 		return c.InContainer()
 	}
+	return InContainer()
+}
+
+// containerDetect is how a container is recognized: Docker puts /.dockerenv in it.
+var containerDetect = func() bool {
 	_, err := os.Stat("/.dockerenv")
 	return err == nil
 }
+
+// InContainer reports whether this runs in a container. Checker.inContainer decides with it and
+// so does Override, so an update is saved and handed over to in exactly the same places.
+func InContainer() bool { return containerDetect() }
 
 // target is where an update is written: the program file itself, or in a
 // container (whose program file is part of the image) a copy in the data
