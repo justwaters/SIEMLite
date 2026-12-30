@@ -71,8 +71,25 @@ func TestFailedSignInsRaiseAnAlert(t *testing.T) {
 	if got := e.call(sam, "GET", "/api/v1/alerts?status=bogus", nil, nil, nil); got != 400 {
 		t.Errorf("bad status filter = %d", got)
 	}
+	// Acknowledging needs a note, as closing does (below); a refused one changes nothing.
+	for name, body := range map[string]map[string]any{
+		"no note": {"status": "acknowledged"}, "blank": {"status": "acknowledged", "note": "  \n\t "},
+		"too short": {"status": "acknowledged", "note": "ok"}, "too long": {"status": "acknowledged", "note": strings.Repeat("x", 1001)},
+		"control": {"status": "acknowledged", "note": "bad\x07note"},
+	} {
+		var er struct {
+			Error string `json:"error"`
+		}
+		if got := e.call(sam, "PATCH", path, body, &er, nil); got != 400 || er.Error != "Say why you're acknowledging this alert." {
+			t.Errorf("acknowledge with %s = %d %q", name, got, er.Error)
+		}
+	}
+	e.call(sam, "GET", "/api/v1/alerts?status=open", nil, &list, nil)
+	if len(list.Alerts) != 1 {
+		t.Fatalf("a refused acknowledgement changed the alert: %+v", list.Alerts)
+	}
 	var a storage.Alert
-	if got := e.call(sam, "PATCH", path, map[string]any{"status": "acknowledged"}, &a, nil); got != 200 ||
+	if got := e.call(sam, "PATCH", path, map[string]any{"status": "acknowledged", "note": "Looking into it."}, &a, nil); got != 200 ||
 		a.Status != "acknowledged" || a.UpdatedBy != "sam" {
 		t.Fatalf("acknowledge = %d %+v", got, a)
 	}
@@ -153,7 +170,7 @@ func TestFailedSignInsRaiseAnAlert(t *testing.T) {
 	if n := one.Actions[1].Note; !strings.Contains(n, "pen test") {
 		t.Errorf("close action note = %q", n)
 	}
-	// An acknowledgement may give a reason, but a bad one is refused.
+	// The reason for an acknowledgement is kept with the action.
 	if got := e.call(sam, "PATCH", path, map[string]any{"status": "acknowledged", "note": "x"}, nil, nil); got != 400 {
 		t.Errorf("acknowledge with a one-character reason = %d", got)
 	}
