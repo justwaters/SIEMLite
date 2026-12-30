@@ -462,3 +462,44 @@ func TestFeedFetchDoesNotSpareButAdminChoicesDo(t *testing.T) {
 		t.Errorf("the admin's address after %v: %+v", AdminWindow, r)
 	}
 }
+
+// When the kept admin addresses couldn't be read at start, the next sweep reads them before it
+// saves, so they aren't lost; a value that can't be understood is set aside.
+func TestFailedRestoreKeepsSavedAdmins(t *testing.T) {
+	s, repo, c, _ := setup(t)
+	ctx := context.Background()
+	s.Peers().NoteAdmin(netip.MustParseAddr("203.0.113.60"))
+	if err := s.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	next := New(repo, NewPeers(), nil, nil)
+	next.SetClock(c.now)
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := next.Restore(gone); err == nil {
+		t.Fatal("Restore with a cancelled context didn't fail")
+	}
+	next.Peers().NoteAdmin(netip.MustParseAddr("203.0.113.61"))
+	if err := next.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !next.Peers().Admin(netip.MustParseAddr("203.0.113.60")) {
+		t.Error("the saved admin wasn't read back by the sweep")
+	}
+	v, err := repo.Setting(ctx, peersKey, "")
+	if err != nil || !strings.Contains(v, "203.0.113.60") || !strings.Contains(v, "203.0.113.61") {
+		t.Errorf("saved: %s (%v)", v, err)
+	}
+
+	if err := repo.SetSetting(ctx, peersKey, "not JSON"); err != nil {
+		t.Fatal(err)
+	}
+	last := New(repo, NewPeers(), nil, nil)
+	last.SetClock(c.now)
+	if err := last.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := repo.Setting(ctx, peersKey+".unreadable", ""); v != "not JSON" {
+		t.Errorf("the unreadable value was not set aside: %q", v)
+	}
+}

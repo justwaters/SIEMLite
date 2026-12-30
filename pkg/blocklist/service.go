@@ -60,9 +60,11 @@ type Service struct {
 	now   func() time.Time
 	// mu makes changes to entries one at a time: a strike reads an entry and then writes it.
 	mu sync.Mutex
-	// keptPeers is what was last saved of the admins and firewalls never blocked (see savePeers).
+	// keptPeers is what was last saved of the admins never blocked (see savePeers), and restored
+	// whether the ones kept before were read back: until then nothing is saved over them.
 	keepMu    sync.Mutex
 	keptPeers string
+	restored  bool
 }
 
 // New returns a service. peers and auditor may be nil.
@@ -403,8 +405,19 @@ type keptPeers struct {
 }
 
 // Restore reads back the signed-in admins that are never blocked, as savePeers kept them. main
-// calls it at start, before any alert can strike. Nothing learned from a feed fetch is restored.
+// calls it at start, before any alert can strike. If it fails, savePeers tries again before it
+// saves anything. Nothing learned from a feed fetch is restored.
 func (s *Service) Restore(ctx context.Context) error {
+	s.keepMu.Lock()
+	defer s.keepMu.Unlock()
+	return s.restore(ctx)
+}
+
+// restore is Restore with keepMu held; it does nothing once it has succeeded.
+func (s *Service) restore(ctx context.Context) error {
+	if s.restored {
+		return nil
+	}
 	v, err := s.repo.Setting(ctx, peersKey, "")
 	if err != nil {
 		return err
@@ -412,6 +425,10 @@ func (s *Service) Restore(ctx context.Context) error {
 	if v != "" {
 		var k keptPeers
 		if err := json.Unmarshal([]byte(v), &k); err != nil {
+			// Set the unreadable value aside rather than save over it.
+			if err := s.repo.SetSetting(ctx, peersKey+".unreadable", v); err != nil {
+				return err
+			}
 			s.log.Warn("block lists: the kept admin addresses can't be read; they count again from their next request", "err", err)
 		}
 		for ip, sec := range k.Admins {
@@ -420,6 +437,7 @@ func (s *Service) Restore(ctx context.Context) error {
 			}
 		}
 	}
+	s.restored = true
 	return nil
 }
 
@@ -427,6 +445,11 @@ func (s *Service) Restore(ctx context.Context) error {
 // changed: a new address, or one seen again ten minutes or more after it was last kept. Sweep
 // calls it every minute.
 func (s *Service) savePeers(ctx context.Context) error {
+	s.keepMu.Lock()
+	defer s.keepMu.Unlock()
+	if err := s.restore(ctx); err != nil {
+		return err
+	}
 	now := s.now()
 	round := func(m map[string]int64) map[string]int64 {
 		for k, sec := range m {
@@ -440,8 +463,6 @@ func (s *Service) savePeers(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.keepMu.Lock()
-	defer s.keepMu.Unlock()
 	if string(b) == s.keptPeers {
 		return nil
 	}
