@@ -153,7 +153,7 @@ func TestOnlyMicrosoftSignIn(t *testing.T) {
 	if got, _ := e.at(main, root, "PUT", "/api/v1/system/signin", on, nil); got != 400 {
 		t.Errorf("admin account that isn't an Admin = %d", got)
 	}
-	e.repo.DeleteUser(t.Context(), "admin")
+	e.repo.DeleteUser(t.Context(), "admin", "test")
 	e.user("admin", auth.RoleAdmin)
 
 	sam := e.client()

@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -724,5 +725,133 @@ func TestRepeatedMicrosoftCallbackIsNotAFailure(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if n := failures(); n != 0 {
 		t.Errorf("%d failed sign-ins recorded for one sign-in", n)
+	}
+}
+
+// TestDeletedMicrosoftAccountStaysRemoved: deleting a Microsoft account signs the person out and keeps them out, even
+// while they are still in the Entra access group; their next sign-in used to make a new account that saw every source.
+// The Users page lists who was removed, and an admin can allow them again.
+func TestDeletedMicrosoftAccountStaysRemoved(t *testing.T) {
+	e := newEnv(t)
+	e.user("root", auth.RoleAdmin)
+	e.user("sam", auth.RoleStandard)
+	root, sam := e.client(), e.client()
+	e.login(root, "root", password)
+	e.login(sam, "sam", password)
+	e.ms.Set(entratest.AccessGroup, annOID, true)
+	if got := e.call(root, "PUT", "/api/v1/integrations/entra", entraForm(e), nil, nil); got != 200 {
+		t.Fatalf("save = %d", got)
+	}
+	signIn := func() (*http.Client, string) {
+		br := e.browser()
+		authURL, state := e.startSSO(br)
+		e.ms.Expect(authURL, annOID, "jane.doe@example.com")
+		resp := e.get(br, "/api/v1/auth/entra/callback?code="+entratest.Code+"&state="+state)
+		if c := setCookie(resp, auth.CookieName); c != nil && resp.Header.Get("Location") != "/" {
+			t.Errorf("a refused sign-in set a session cookie")
+		}
+		return br, resp.Header.Get("Location")
+	}
+	type user struct {
+		ID       int64   `json:"id"`
+		Username string  `json:"username"`
+		Limited  bool    `json:"limited"`
+		Sources  []int64 `json:"sources"`
+	}
+	jane := func() *user {
+		var users []user
+		e.call(root, "GET", "/api/v1/users", nil, &users, nil)
+		for _, u := range users {
+			if u.Username == "jane.doe@example.com" {
+				return &u
+			}
+		}
+		return nil
+	}
+
+	br, loc := signIn()
+	if loc != "/" || jane() == nil {
+		t.Fatalf("first sign-in went to %q", loc)
+	}
+	var src struct {
+		Source struct{ ID int64 } `json:"source"`
+	}
+	if got := e.call(root, "POST", "/api/v1/sources", map[string]any{"name": "web"}, &src, nil); got != 201 {
+		t.Fatalf("create source = %d", got)
+	}
+	id := jane().ID
+	if got := e.call(root, "PATCH", fmt.Sprintf("/api/v1/users/%d", id), map[string]any{"sources": []int64{src.Source.ID}}, nil, nil); got != 200 {
+		t.Fatalf("limit = %d", got)
+	}
+	// Nothing to list yet: the Users page shows no Removed panel.
+	var removed []map[string]any
+	if got := e.call(root, "GET", "/api/v1/users/removed", nil, &removed, nil); got != 200 || removed == nil || len(removed) != 0 {
+		t.Fatalf("removed before any = %d %v", got, removed)
+	}
+
+	// Deleted: her session ends at once, and she can't sign in again, still in the group.
+	if got := e.call(root, "DELETE", fmt.Sprintf("/api/v1/users/%d", id), nil, nil, nil); got != 200 {
+		t.Fatalf("delete = %d", got)
+	}
+	if got := e.call(br, "GET", "/api/v1/me", nil, nil, nil); got != 401 {
+		t.Errorf("a deleted person's session still works = %d", got)
+	}
+	if _, loc := signIn(); loc != "/?sso_error=removed" {
+		t.Errorf("a deleted person signing in again went to %q", loc)
+	}
+	if u := jane(); u != nil {
+		t.Fatalf("a deleted person got a new account: %+v", u)
+	}
+
+	// Admins see who was removed; nobody else does.
+	if got := e.call(root, "GET", "/api/v1/users/removed", nil, &removed, nil); got != 200 || len(removed) != 1 {
+		t.Fatalf("removed = %d %v", got, removed)
+	}
+	r := removed[0]
+	if r["username"] != "jane.doe@example.com" || r["display_name"] != "Test Person" || r["provider"] != "entra" || r["removed_by"] != "root" || r["removed_at"] == float64(0) {
+		t.Errorf("removed entry = %v", r)
+	}
+	if raw, _ := json.Marshal(r); strings.Contains(string(raw), annOID) {
+		t.Errorf("the Microsoft object ID is shown: %s", raw)
+	}
+	rid := int64(r["id"].(float64))
+	if got := e.call(sam, "GET", "/api/v1/users/removed", nil, nil, nil); got != 403 {
+		t.Errorf("a standard user listed removed accounts = %d", got)
+	}
+	if got := e.call(sam, "DELETE", fmt.Sprintf("/api/v1/users/removed/%d", rid), nil, nil, nil); got != 403 {
+		t.Errorf("a standard user allowed a removed account = %d", got)
+	}
+
+	// Allowed again: she signs in and gets a new account.
+	if got := e.call(root, "DELETE", fmt.Sprintf("/api/v1/users/removed/%d", rid), nil, nil, nil); got != 200 {
+		t.Fatalf("allow again = %d", got)
+	}
+	if got := e.call(root, "DELETE", fmt.Sprintf("/api/v1/users/removed/%d", rid), nil, nil, nil); got != 404 {
+		t.Errorf("allowing twice = %d, want 404", got)
+	}
+	if e.call(root, "GET", "/api/v1/users/removed", nil, &removed, nil); len(removed) != 0 {
+		t.Errorf("still listed after allowing: %v", removed)
+	}
+	br, loc = signIn()
+	if u := jane(); loc != "/" || u == nil || u.ID == id {
+		t.Errorf("allowed again: went to %q, account %+v", loc, u)
+	}
+	if got := e.call(br, "GET", "/api/v1/me", nil, nil, nil); got != 200 {
+		t.Errorf("signed in again = %d", got)
+	}
+	// Both are in the audit log.
+	deadline := time.Now().Add(3 * time.Second)
+	var deleted, allowed bool
+	for !(deleted && allowed) && time.Now().Before(deadline) {
+		var ev struct{ Events []struct{ Message string } }
+		e.call(root, "GET", "/api/v1/search?limit=50&q="+url.QueryEscape("jane.doe@example.com"), nil, &ev, nil)
+		for _, x := range ev.Events {
+			deleted = deleted || strings.Contains(x.Message, "root deleted the user jane.doe@example.com")
+			allowed = allowed || strings.Contains(x.Message, "root allowed jane.doe@example.com to sign in with Microsoft again")
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	if !deleted || !allowed {
+		t.Errorf("audit: deleted %v, allowed %v", deleted, allowed)
 	}
 }

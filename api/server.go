@@ -216,6 +216,8 @@ func (s *Server) Handler() http.Handler {
 	admin("PATCH /api/v1/users/{id}", s.handleUpdateUser)
 	admin("POST /api/v1/users/{id}/password", s.handleSetPassword)
 	admin("DELETE /api/v1/users/{id}", s.handleDeleteUser)
+	admin("GET /api/v1/users/removed", s.handleListRemoved)
+	admin("DELETE /api/v1/users/removed/{id}", s.handleAllowRemoved)
 	admin("GET /api/v1/parsers", s.handleListParsers)
 	admin("GET /api/v1/parsers/templates", s.handleParserTemplates)
 	admin("GET /api/v1/parsers/severity-defaults", s.handleParserSeverityDefaults)

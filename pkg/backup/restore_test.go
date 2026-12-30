@@ -200,6 +200,7 @@ func (o oldSnapshotter) SnapshotTo(ctx context.Context, dir string) error {
 	}
 	defer db.Close()
 	for _, stmt := range []string{
+		`DROP TABLE removed_accounts`,                              // v30
 		`ALTER TABLE alerts DROP COLUMN block_outcome`,             // v29
 		`ALTER TABLE alert_rules DROP COLUMN block_list_id`,        // v29
 		`DROP TABLE block_strikes`,                                 // v29

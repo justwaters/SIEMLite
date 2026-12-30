@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"sort"
@@ -235,5 +236,114 @@ func TestIngestOverview(t *testing.T) {
 	}
 	if got := e.call(e.client(), "GET", "/api/v1/ingest/overview", nil, nil, nil); got != 401 {
 		t.Errorf("anonymous = %d, want 401", got)
+	}
+}
+
+// TestAdminRoleKeepsTheSourceLimitForLater: a limited user made an admin sees everything while an admin (the limit is
+// ignored), and made Standard again has the limit back; it used to be cleared on the way up, so they came back down
+// seeing every source. The Users page sends only the role for an admin.
+func TestAdminRoleKeepsTheSourceLimitForLater(t *testing.T) {
+	f := newSourceFilterEnv(t)
+	all := "alpha beta delta gamma"
+	limited := "beta gamma"
+	got := func() string { n, _ := f.names(f.sam, ""); return strings.Join(n, " ") }
+	if s := got(); s != limited {
+		t.Fatalf("sam to start = %q", s)
+	}
+	var users []storage.User
+	f.call(f.root, "GET", "/api/v1/users", nil, &users, nil)
+	var id int64
+	for _, u := range users {
+		if u.Username == "sam" {
+			id = u.ID
+		}
+	}
+	patch := func(body map[string]any) {
+		t.Helper()
+		if code := f.call(f.root, "PATCH", fmt.Sprintf("/api/v1/users/%d", id), body, nil, nil); code != 200 {
+			t.Fatalf("PATCH %v = %d", body, code)
+		}
+	}
+
+	patch(map[string]any{"role": "admin"})
+	if s := got(); s != all {
+		t.Errorf("sam as an admin sees %q, want every source", s)
+	}
+	var me struct {
+		Role    string  `json:"role"`
+		Limited bool    `json:"limited"`
+		Sources []int64 `json:"sources"`
+	}
+	if f.call(f.sam, "GET", "/api/v1/me", nil, &me, nil); me.Role != "admin" || me.Limited || len(me.Sources) != 0 {
+		t.Errorf("an admin's session = %+v, want unlimited", me)
+	}
+	var visible []map[string]any
+	if f.call(f.sam, "GET", "/api/v1/sources", nil, &visible, nil); len(visible) < 4 {
+		t.Errorf("an admin sees %d sources", len(visible))
+	}
+	if code := f.call(f.sam, "GET", "/api/v1/alerts", nil, nil, nil); code != 200 {
+		t.Errorf("an admin's alerts = %d", code)
+	}
+
+	patch(map[string]any{"role": "standard"})
+	if s := got(); s != limited {
+		t.Errorf("sam made Standard again sees %q, want %q as before", s, limited)
+	}
+	if code := f.call(f.sam, "GET", "/api/v1/alerts", nil, nil, nil); code != 403 {
+		t.Errorf("limited again, alerts = %d, want 403", code)
+	}
+	// Choosing every source on the way down still widens it, as asked.
+	patch(map[string]any{"role": "admin"})
+	patch(map[string]any{"role": "standard", "limited": false})
+	if s := got(); s != all {
+		t.Errorf("made Standard seeing every source, sam sees %q", s)
+	}
+}
+
+// TestAnAdminsKeptLimitIsAudited: an admin's stored limit has no effect until they are made Standard, so changing or
+// clearing it is recorded; and an admin made with a limit keeps it for then.
+func TestAnAdminsKeptLimitIsAudited(t *testing.T) {
+	f := newSourceFilterEnv(t)
+	var ada storage.User
+	if code := f.call(f.root, "POST", "/api/v1/users", map[string]any{"username": "ada", "password": password, "role": "admin",
+		"limited": true, "sources": []int64{f.ids[0]}}, &ada, nil); code != 201 {
+		t.Fatalf("create ada = %d", code)
+	}
+	if ada.Role != "admin" || !ada.Limited || len(ada.Sources) != 1 {
+		t.Errorf("an admin made with a limit = %+v, want it kept", ada)
+	}
+	patch := func(body map[string]any) (u storage.User) {
+		t.Helper()
+		if code := f.call(f.root, "PATCH", fmt.Sprintf("/api/v1/users/%d", ada.ID), body, &u, nil); code != 200 {
+			t.Fatalf("PATCH %v = %d", body, code)
+		}
+		return u
+	}
+	patch(map[string]any{"role": "admin"}) // nothing kept changes, so nothing is said
+	if u := patch(map[string]any{"role": "standard"}); !u.Limited || len(u.Sources) != 1 || u.Sources[0] != f.ids[0] {
+		t.Errorf("made Standard = %+v, want limited to alpha", u)
+	}
+	patch(map[string]any{"role": "admin"})
+	patch(map[string]any{"sources": []int64{f.ids[2], f.ids[1]}})
+	patch(map[string]any{"limited": false})
+	f.worker.Drain(context.Background())
+
+	var res search.Result
+	f.call(f.root, "GET", "/api/v1/search?limit=1000&q=ada", nil, &res, nil)
+	got := map[string]int{}
+	for _, ev := range res.Events {
+		if strings.HasPrefix(ev.Message, "root ") {
+			got[ev.Message]++
+		}
+	}
+	want := map[string]int{
+		"root added the admin user ada (if made standard: limited to 1 sources)":                  1,
+		"root changed ada's access: admin, every source":                                          2,
+		"root changed ada's access: standard, limited to 1 sources":                               1,
+		"root changed ada's access: admin, every source (if made standard: limited to 2 sources)": 1,
+		"root changed ada's access: admin, every source (if made standard: every source)":         1,
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("audit log = %v\nwant %v", got, want)
 	}
 }

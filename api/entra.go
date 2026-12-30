@@ -329,7 +329,7 @@ func (s *Server) completeEntra(r *http.Request, ip, code, state, cookie string) 
 		s.deps.Logger.Warn("sign-in with Microsoft failed", "code", le.Code, "detail", le.Detail, "remote", ip)
 		msg := "Sign-in with Microsoft failed"
 		switch le.Code {
-		case entra.CodeNotInGroup, entra.CodeNameTaken:
+		case entra.CodeNotInGroup, entra.CodeNameTaken, entra.CodeRemoved:
 			// The detail starts with the verified account name.
 			msg = "Sign-in with Microsoft refused: " + le.Detail
 		case entra.CodeFailed, entra.CodeExpired:

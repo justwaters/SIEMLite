@@ -362,11 +362,34 @@ func (m *Manager) StageRestore(ctx context.Context, name string) (Backup, error)
 type RestoreInfo struct {
 	Backup  string `json:"backup"`   // the backup restored
 	SavedAs string `json:"saved_as"` // the database before it, as a backup
+	// SessionsEnded is how many browser sessions the backup held; all of them
+	// were ended, so everyone signs in again.
+	SessionsEnded int64 `json:"-"`
+	// RemovedAgain are the accounts the backup held for people an admin had
+	// removed; they were deleted from it, so those people stay out.
+	RemovedAgain []string `json:"-"`
+	// NoAdmin means that left the restored database without an enabled admin; the
+	// database says so too (storage.NeedsAdminKey), and the start that follows
+	// makes a new one.
+	NoAdmin bool `json:"-"`
+	// RemovalsUnread is why the replaced database's removed accounts couldn't be
+	// carried over (the backup's own are kept); "" if they were.
+	RemovalsUnread string `json:"-"`
 }
 
 // ApplyPendingRestore swaps a staged restore into place: the main database
 // and all the day files. Call it before opening the database. It returns what
 // was restored, or nil if nothing.
+//
+// The backup's browser sessions are ended before it goes in: they were open
+// when it was made, and may have been ended since (by signing out, a password
+// change, or deleting the account), so nobody is signed in after a restore.
+// Agent and access tokens are credentials an admin made, not sessions, and stay.
+//
+// Accounts an admin removed (or allowed again) since the backup was made stay
+// so: the live database's list is carried into the backup before it goes in.
+// The live database is only read, and is not moved until the staged copy holds
+// its list, so a crash or a failure at any step can't lose it.
 func ApplyPendingRestore(dbPath string, log *slog.Logger) (*RestoreInfo, error) {
 	pending := PendingPath(dbPath)
 	fi, err := os.Stat(pending)
@@ -391,6 +414,12 @@ func ApplyPendingRestore(dbPath string, log *slog.Logger) (*RestoreInfo, error) 
 		_, err = storage.CheckFile(context.Background(), main)
 	}
 	if err != nil {
+		return nil, setAside(pending, err)
+	}
+	if info.SessionsEnded, err = storage.EndSessionsInFile(context.Background(), main); err != nil {
+		return nil, setAside(pending, fmt.Errorf("couldn't end the sessions it holds: %w", err))
+	}
+	if err := carryRemovals(dbPath, main, info, log); err != nil {
 		return nil, setAside(pending, err)
 	}
 	// Nothing of the live database is deleted until the restore has gone in:

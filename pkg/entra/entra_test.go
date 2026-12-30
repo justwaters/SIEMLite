@@ -589,3 +589,103 @@ func TestSyncSaysWhoWasKeptBecauseTheyAreTheLastAdmin(t *testing.T) {
 		t.Errorf("sync with another admin = %+v %v", st, err)
 	}
 }
+
+// TestDeletedAccountStaysRemoved: an admin who deletes a Microsoft account means to cut the person off. While they are
+// still in the access group their next sign-in must not make them a new account (one that would see every source).
+func TestDeletedAccountStaysRemoved(t *testing.T) {
+	e := newEnv(t)
+	e.repo.CreateUser(bg(), "root", "h", "admin", 1)
+	e.ms.Set(accessGroup, janeDoe, true)
+	u, err := e.signIn(janeDoe, "jane.doe@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := e.repo.CreateTokenSource(bg(), "web", "hash-web", nil, false, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.repo.UpdateUserAccess(bg(), u.ID, "standard", true, []int64{src}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.repo.DeleteUserByID(bg(), u.ID, "root"); err != nil {
+		t.Fatal(err)
+	}
+
+	back, err := e.signIn(janeDoe, "jane.doe@example.com")
+	if code(err) != CodeRemoved || back != nil {
+		t.Fatalf("a deleted person signed in again: %+v %v", back, err)
+	}
+	if _, err := e.repo.FindExternalUser(bg(), "entra", janeDoe); !errors.Is(err, storage.ErrUserNotFound) {
+		t.Fatal("a new account was made for a person an admin deleted")
+	}
+	// Someone else in the group is unaffected.
+	e.ms.Set(accessGroup, janeDoe2, true)
+	if _, err := e.signIn(janeDoe2, "jane.doe2@example.com"); err != nil {
+		t.Errorf("another member: %v", err)
+	}
+	// An admin lets her back: her next sign-in makes a new account.
+	removed, err := e.repo.ListRemovedAccounts(bg())
+	if err != nil || len(removed) != 1 || removed[0].Username != "jane.doe@example.com" || removed[0].Provider != "entra" ||
+		removed[0].RemovedBy != "root" || removed[0].ExternalID != janeDoe {
+		t.Fatalf("removed = %+v %v", removed, err)
+	}
+	if _, err := e.repo.AllowRemovedAccount(bg(), removed[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	again, err := e.signIn(janeDoe, "jane.doe@example.com")
+	if err != nil || again.ID == u.ID || again.Limited {
+		t.Errorf("allowed again = %+v %v", again, err)
+	}
+}
+
+// TestAdminGroupKeepsTheSourceLimit: a Microsoft user limited to some sources who passes through the admin group comes
+// back out with the same limit, not seeing every source.
+func TestAdminGroupKeepsTheSourceLimit(t *testing.T) {
+	e := newEnv(t)
+	cfg := e.cfg
+	cfg.AdminGroupID = adminGroup
+	if err := e.svc.Save(bg(), cfg, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.repo.CreateUser(bg(), "root", "h", "admin", 1)
+	src, err := e.repo.CreateTokenSource(bg(), "web", "hash-web", nil, false, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limitedToSrc := func(u *storage.User) bool {
+		return u != nil && u.Role == "standard" && u.Limited && len(u.Sources) == 1 && u.Sources[0] == src
+	}
+	e.ms.Set(accessGroup, janeDoe, true)
+	u, err := e.signIn(janeDoe, "jane.doe@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.repo.UpdateUserAccess(bg(), u.ID, "standard", true, []int64{src}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Promoted at sign-in, demoted by the membership check.
+	e.ms.Set(adminGroup, janeDoe, true)
+	if u, err = e.signIn(janeDoe, "jane.doe@example.com"); err != nil || u.Role != "admin" {
+		t.Fatalf("promoted = %+v %v", u, err)
+	}
+	e.ms.Remove(adminGroup, janeDoe)
+	if _, err := e.svc.Sync(bg()); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ = e.repo.GetUser(bg(), u.ID); !limitedToSrc(u) {
+		t.Errorf("after the check demoted her: %+v, want standard limited to source %d", u, src)
+	}
+	// Promoted by the membership check, demoted at sign-in.
+	e.ms.Set(adminGroup, janeDoe, true)
+	if _, err := e.svc.Sync(bg()); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ = e.repo.GetUser(bg(), u.ID); u.Role != "admin" {
+		t.Fatalf("promoted by the check = %+v", u)
+	}
+	e.ms.Remove(adminGroup, janeDoe)
+	if u, err = e.signIn(janeDoe, "jane.doe@example.com"); err != nil || !limitedToSrc(u) {
+		t.Errorf("after signing in demoted: %+v %v, want standard limited to source %d", u, err, src)
+	}
+}

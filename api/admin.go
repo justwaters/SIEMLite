@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -467,8 +468,8 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	if req.Limited != nil {
 		limited = *req.Limited
 	}
-	limited = limited && role != auth.RoleAdmin
-	if limited && len(req.Sources) == 0 {
+	// An admin's limit is kept for if they are made Standard, as in handleUpdateUser.
+	if role != auth.RoleAdmin && limited && len(req.Sources) == 0 {
 		writeError(w, http.StatusBadRequest, errNoSources)
 		return
 	}
@@ -483,15 +484,20 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.deps.Repo.UpdateUserAccess(r.Context(), id, role, limited, req.Sources); err != nil {
 		// Don't leave an account that was meant to be limited with access to everything.
-		_ = s.deps.Repo.DeleteUserByID(r.Context(), id)
+		_ = s.deps.Repo.DeleteUserByID(r.Context(), id, auth.FromContext(r.Context()).Name)
 		s.internal(w, "set user sources", err)
 		return
 	}
-	s.deps.Logger.Info("user created", "user", req.Username, "role", role, "limited", limited, "by", auth.FromContext(r.Context()).Name)
-	s.audit(r, audit.Entry{Action: "user.create", Class: audit.AccountChange,
+	sees := limited && role != auth.RoleAdmin // what they can see now
+	s.deps.Logger.Info("user created", "user", req.Username, "role", role, "limited", sees, "by", auth.FromContext(r.Context()).Name)
+	entry := audit.Entry{Action: "user.create", Class: audit.AccountChange,
 		Message: fmt.Sprintf("%s added the %s user %s", auth.FromContext(r.Context()).Name, role, req.Username),
-		Fields:  map[string]string{"target": req.Username, "role": role, "limited": strconv.FormatBool(limited)}})
+		Fields:  map[string]string{"target": req.Username, "role": role, "limited": strconv.FormatBool(sees)}}
 	u, err := s.deps.Repo.GetUser(r.Context(), id)
+	if err == nil {
+		auditKeptLimit(&entry, &storage.User{}, u)
+	}
+	s.audit(r, entry)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "the user was created and has since been removed")
 		return
@@ -499,8 +505,29 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, u)
 }
 
+// auditKeptLimit adds to e the limit stored for an admin, if this change set or
+// cleared it: it has no effect while they are an admin, but decides what they
+// see if they are made Standard again.
+func auditKeptLimit(e *audit.Entry, before, after *storage.User) {
+	if after.Role != auth.RoleAdmin || before.Limited == after.Limited && (!after.Limited || slices.Equal(before.Sources, after.Sources)) {
+		return
+	}
+	kept, ids := "every source", []string{}
+	if after.Limited {
+		for _, id := range after.Sources {
+			ids = append(ids, strconv.FormatInt(id, 10))
+		}
+		kept = fmt.Sprintf("limited to %d sources", len(ids))
+	}
+	e.Message += " (if made standard: " + kept + ")"
+	e.Fields["kept_limited"] = strconv.FormatBool(after.Limited)
+	e.Fields["kept_sources"] = strings.Join(ids, ",")
+}
+
 // handleUpdateUser changes a user's role, limit or sources. Fields left out
-// keep their current values, so a partial update never widens access.
+// keep their current values, so a partial update never widens access. An
+// admin's limit and sources are kept too (an admin sees everything whatever
+// they are), so making them Standard again brings back the limit they had.
 func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
 	if !ok {
@@ -541,8 +568,9 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	if !s.validSources(r.Context(), w, sources) {
 		return
 	}
-	limited = limited && role != auth.RoleAdmin
-	if limited && len(sources) == 0 {
+	// An admin's kept limit may have lost its sources (they were deleted); it
+	// narrows to nothing if they are made Standard, so it doesn't block a save.
+	if role != auth.RoleAdmin && limited && len(sources) == 0 {
 		writeError(w, http.StatusBadRequest, errNoSources)
 		return
 	}
@@ -559,11 +587,14 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "that user was removed meanwhile")
 		return
 	}
-	s.audit(r, audit.Entry{Action: "user.update", Class: audit.AccountChange, Severity: 2,
+	sees := limited && role != auth.RoleAdmin // what they can see now
+	entry := audit.Entry{Action: "user.update", Class: audit.AccountChange, Severity: 2,
 		Message: fmt.Sprintf("%s changed %s's access: %s, %s", auth.FromContext(r.Context()).Name, u.Username, role,
-			map[bool]string{true: fmt.Sprintf("limited to %d sources", len(sources)), false: "every source"}[limited]),
-		Fields: map[string]string{"target": u.Username, "role": role, "limited": strconv.FormatBool(limited)}})
-	s.deps.Logger.Info("user access changed", "user", u.Username, "role", role, "limited", limited,
+			map[bool]string{true: fmt.Sprintf("limited to %d sources", len(sources)), false: "every source"}[sees]),
+		Fields: map[string]string{"target": u.Username, "role": role, "limited": strconv.FormatBool(sees)}}
+	auditKeptLimit(&entry, cur, u)
+	s.audit(r, entry)
+	s.deps.Logger.Info("user access changed", "user", u.Username, "role", role, "limited", sees,
 		"sources", len(sources), "by", auth.FromContext(r.Context()).Name)
 	writeJSON(w, http.StatusOK, u)
 }
@@ -614,7 +645,11 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "get user", err)
 		return
 	}
-	switch err := s.deps.Repo.DeleteUserByID(r.Context(), id); {
+	who := auth.FromContext(r.Context()).Name
+	// Sessions end with the account (they cascade). An account that signs in
+	// with Microsoft is also remembered as removed, so the person can't come
+	// back as a new account while they are still in the Entra access group.
+	switch err := s.deps.Repo.DeleteUserByID(r.Context(), id, who); {
 	case errors.Is(err, storage.ErrLastAdmin):
 		writeError(w, http.StatusConflict, err.Error())
 		return
@@ -622,10 +657,47 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "delete user", err)
 		return
 	}
-	s.deps.Logger.Info("user deleted", "user", u.Username, "by", auth.FromContext(r.Context()).Name)
+	msg := who + " deleted the user " + u.Username
+	if u.AuthProvider != storage.ProviderLocal {
+		msg += "; they can't sign in with Microsoft again until an admin allows it"
+	}
+	s.deps.Logger.Info("user deleted", "user", u.Username, "by", who)
 	s.audit(r, audit.Entry{Action: "user.delete", Class: audit.AccountChange, Severity: 3,
-		Message: auth.FromContext(r.Context()).Name + " deleted the user " + u.Username, Fields: map[string]string{"target": u.Username}})
+		Message: msg, Fields: map[string]string{"target": u.Username}})
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// handleListRemoved lists the deleted accounts that signed in with Microsoft,
+// who can't sign in again until an admin allows them.
+func (s *Server) handleListRemoved(w http.ResponseWriter, r *http.Request) {
+	list, err := s.deps.Repo.ListRemovedAccounts(r.Context())
+	if err != nil {
+		s.internal(w, "list removed accounts", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// handleAllowRemoved lets a removed person sign in again: their next sign-in
+// with Microsoft makes them a new account.
+func (s *Server) handleAllowRemoved(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	a, err := s.deps.Repo.AllowRemovedAccount(r.Context(), id)
+	if errors.Is(err, storage.ErrNotRemoved) {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	} else if err != nil {
+		s.internal(w, "allow a removed account", err)
+		return
+	}
+	who := auth.FromContext(r.Context()).Name
+	s.deps.Logger.Info("removed account allowed again", "user", a.Username, "by", who)
+	s.audit(r, audit.Entry{Action: "user.allow", Class: audit.AccountChange, Severity: 3,
+		Message: who + " allowed " + a.Username + " to sign in with Microsoft again", Fields: map[string]string{"target": a.Username}})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "allowed"})
 }
 
 // --- Parsers ---

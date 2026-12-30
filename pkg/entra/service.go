@@ -40,6 +40,7 @@ type Store interface {
 const (
 	CodeNotInGroup = "not_in_group"
 	CodeNameTaken  = "name_taken"
+	CodeRemoved    = "removed"
 	CodeExpired    = "expired"
 	CodeDenied     = "denied"
 	CodeFailed     = "failed"
@@ -563,6 +564,11 @@ func (s *Service) CompleteLogin(ctx context.Context, code, state, flowCookie str
 		id, cerr := s.repo.CreateExternalUser(ctx, Provider, c.ObjectID, username, role, time.Now().UnixMilli())
 		if errors.Is(cerr, storage.ErrUserExists) {
 			return nil, &LoginError{CodeNameTaken, "an account named " + username + " already exists"}
+		}
+		// An admin deleted their account: being in the access group isn't enough
+		// to come back until an admin allows them again.
+		if errors.Is(cerr, storage.ErrAccountRemoved) {
+			return nil, &LoginError{CodeRemoved, username + " was removed from SIEMLite by an admin"}
 		}
 		if cerr != nil {
 			return nil, failed("create the account: %v", cerr)
