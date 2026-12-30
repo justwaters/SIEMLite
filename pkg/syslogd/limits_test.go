@@ -1,22 +1,31 @@
 package syslogd
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
 	"net"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
 	"siemlite/pkg/ocsf"
 )
 
-func dialFrom(t *testing.T, local, remote string) net.Conn {
+// senders gives each connection of a test server the sender address its dial chose: loopback
+// addresses other than 127.0.0.1 can't be dialled from everywhere (macOS has only that one).
+type senders chan netip.Addr
+
+func (q senders) peer(net.Conn) (netip.Addr, bool) { return <-q, true }
+
+// dial connects as the sender; the server accepts connections in the order they are made.
+func (q senders) dial(t *testing.T, sender, remote string) net.Conn {
 	t.Helper()
-	d := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(local)}, Timeout: 2 * time.Second}
-	c, err := d.Dial("tcp", remote)
+	q <- netip.MustParseAddr(sender)
+	c, err := net.DialTimeout("tcp", remote, 2*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,25 +41,26 @@ func closedByServer(c net.Conn) bool {
 	return err != nil && !(errors.As(err, &ne) && ne.Timeout())
 }
 
-// One allowed host can't hold every connection slot: past maxConnsPerSender its new
+// One allowed host can't hold every connection slot: past DefaultMaxConnsPerSender its new
 // connections are refused, while another sender still gets in. Idle connections stay open.
 func TestPerSenderConnectionCap(t *testing.T) {
 	var got sink
-	srv, err := Start(Config{TCPAddr: "127.0.0.1:0", Submit: got.submit})
+	from := make(senders, 64)
+	srv, err := Start(Config{TCPAddr: "127.0.0.1:0", Submit: got.submit, peer: from.peer})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer srv.Close()
 	addr := srv.StreamAddrs()[0].String()
 	var held []net.Conn
-	for range maxConnsPerSender {
-		held = append(held, dialFrom(t, "127.0.0.1", addr))
+	for range DefaultMaxConnsPerSender {
+		held = append(held, from.dial(t, "127.0.0.1", addr))
 	}
-	extra := dialFrom(t, "127.0.0.1", addr)
+	extra := from.dial(t, "127.0.0.1", addr)
 	if !closedByServer(extra) {
 		t.Error("a connection past the per-sender cap was kept")
 	}
-	other := dialFrom(t, "127.0.0.2", addr)
+	other := from.dial(t, "127.0.0.2", addr)
 	if _, err := io.WriteString(other, "<13>Oct  2 12:00:00 web1 app: from another sender\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -63,26 +73,78 @@ func TestPerSenderConnectionCap(t *testing.T) {
 	// A slot freed by a sender's own connection closing is usable again.
 	held[0].Close()
 	deadline := time.Now().Add(2 * time.Second)
-	for srv.senderConns(netip.MustParseAddr("127.0.0.1")) >= maxConnsPerSender && time.Now().Before(deadline) {
+	for srv.senderConns(netip.MustParseAddr("127.0.0.1")) >= DefaultMaxConnsPerSender && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	again := dialFrom(t, "127.0.0.1", addr)
+	again := from.dial(t, "127.0.0.1", addr)
 	if closedByServer(again) {
 		t.Error("a freed slot was not usable")
+	}
+}
+
+// The cap is a setting, and the log line of a refusal names it.
+func TestPerSenderCapIsConfigurable(t *testing.T) {
+	var got sink
+	var logged bytes.Buffer
+	from := make(senders, 64)
+	srv, err := Start(Config{TCPAddr: "127.0.0.1:0", Submit: got.submit, peer: from.peer, MaxConnsPerSender: 2,
+		Logger: slog.New(slog.NewTextHandler(&logged, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := srv.StreamAddrs()[0].String()
+	for i := range 2 {
+		if closedByServer(from.dial(t, "10.0.0.1", addr)) {
+			t.Fatalf("connection %d of 2 was refused", i+1)
+		}
+	}
+	if !closedByServer(from.dial(t, "10.0.0.1", addr)) {
+		t.Error("a third connection was kept")
+	}
+	srv.Close() // the log is written by the server's goroutines
+	if s := logged.String(); !strings.Contains(s, "-syslog-max-conns-per-sender") || !strings.Contains(s, "limit=2") {
+		t.Errorf("log: %s", s)
+	}
+}
+
+// A sender checked against the old allowlist, whose connection is registered only after the new
+// list was applied, is refused then: SetAllow couldn't see the connection to close it.
+func TestSetAllowBetweenCheckAndRegister(t *testing.T) {
+	var got sink
+	srv, err := Start(Config{Submit: got.submit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	a := netip.MustParseAddr("10.0.0.1")
+	if !srv.allowed(a) {
+		t.Fatal("not allowed by the default list")
+	}
+	srv.SetAllow([]netip.Prefix{netip.MustParsePrefix("192.168.0.0/16")})
+	c, other := net.Pipe()
+	defer c.Close()
+	defer other.Close()
+	if srv.register(c, a) {
+		srv.wg.Done()
+		t.Error("a sender no longer allowed was registered")
+	}
+	if n := srv.senderConns(a); n != 0 {
+		t.Errorf("%d connections counted", n)
 	}
 }
 
 // Removing a sender from the allowlist closes its connections that are open; others stay.
 func TestSetAllowClosesConnectionsOfRemovedSenders(t *testing.T) {
 	var got sink
-	srv, err := Start(Config{TCPAddr: "127.0.0.1:0", Submit: got.submit})
+	from := make(senders, 64)
+	srv, err := Start(Config{TCPAddr: "127.0.0.1:0", Submit: got.submit, peer: from.peer})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer srv.Close()
 	addr := srv.StreamAddrs()[0].String()
-	gone := dialFrom(t, "127.0.0.1", addr)
-	stays := dialFrom(t, "127.0.0.2", addr)
+	gone := from.dial(t, "127.0.0.1", addr)
+	stays := from.dial(t, "127.0.0.2", addr)
 	io.WriteString(gone, "<13>Oct  2 12:00:00 web1 app: x\n")
 	io.WriteString(stays, "<13>Oct  2 12:00:00 web1 app: y\n")
 	got.wait(t, 2)

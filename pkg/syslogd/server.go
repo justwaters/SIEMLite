@@ -30,13 +30,14 @@ import (
 const (
 	// MaxMessageSize is the largest message accepted; longer ones are dropped.
 	MaxMessageSize = 64 << 10
-	maxConns       = 512
-	// maxConnsPerSender is how many connections one sender address may hold open, so a single
-	// allowed host can't take every slot and reset the real senders. A relay or a busy host
-	// needs a handful; idle connections are still kept open.
-	maxConnsPerSender = 16
-	udpSubmitWait     = 200 * time.Millisecond
-	tcpSubmitWait     = 5 * time.Second
+	// DefaultMaxConnsPerSender is how many connections one sender address may hold open, so a
+	// single allowed host can't take every slot and reset the real senders. A relay or a busy
+	// host needs a handful; many senders behind one NAT address need more (MaxConnsPerSender).
+	DefaultMaxConnsPerSender = 16
+	// MaxConns is how many TCP and TLS connections are open at once.
+	MaxConns      = 512
+	udpSubmitWait = 200 * time.Millisecond
+	tcpSubmitWait = 5 * time.Second
 )
 
 // A quiet sender keeps its connection: rsyslog and others hold one open and
@@ -87,9 +88,14 @@ type Config struct {
 	TLSAddr   string
 	TLSConfig *tls.Config // required with TLSAddr
 	Allow     []netip.Prefix
-	Parse     ParseFunc
-	Submit    SubmitFunc
-	Logger    *slog.Logger
+	// MaxConnsPerSender is how many TCP and TLS connections one sender address may hold open
+	// (0: DefaultMaxConnsPerSender).
+	MaxConnsPerSender int
+	Parse             ParseFunc
+	Submit            SubmitFunc
+	Logger            *slog.Logger
+
+	peer func(net.Conn) (netip.Addr, bool) // who a connection is from; tests replace it
 }
 
 // Stats counts messages since start.
@@ -137,7 +143,13 @@ func Start(cfg Config) (*Server, error) {
 			return parser.ParseLine(line, parser.Defaults{}), nil, nil
 		}
 	}
-	s := &Server{cfg: cfg, conns: map[net.Conn]netip.Addr{}, perIP: map[netip.Addr]int{}, slots: make(chan struct{}, maxConns)}
+	if cfg.MaxConnsPerSender <= 0 {
+		cfg.MaxConnsPerSender = DefaultMaxConnsPerSender
+	}
+	if cfg.peer == nil {
+		cfg.peer = func(c net.Conn) (netip.Addr, bool) { return addrOf(c.RemoteAddr()) }
+	}
+	s := &Server{cfg: cfg, conns: map[net.Conn]netip.Addr{}, perIP: map[netip.Addr]int{}, slots: make(chan struct{}, MaxConns)}
 	s.SetAllow(cfg.Allow)
 
 	fail := func(err error) (*Server, error) {
@@ -244,9 +256,11 @@ func (s *Server) SetAllow(allow []netip.Prefix) {
 			cp = append(cp, p)
 		}
 	}
-	s.allow.Store(&cp)
+	// Stored under the lock that register takes: a connection is either registered already and
+	// checked below, or is checked against the new list when it registers.
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.allow.Store(&cp)
 	for c, a := range s.conns {
 		if !matches(cp, a) {
 			c.Close() // serveConn sees the close and lets go of its slot
@@ -385,7 +399,7 @@ func (s *Server) serveStream(ln net.Listener) {
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
-		addr, ok := addrOf(conn.RemoteAddr())
+		addr, ok := s.cfg.peer(conn)
 		if !ok || !s.allowed(addr) {
 			conn.Close()
 			continue
@@ -393,36 +407,43 @@ func (s *Server) serveStream(ln net.Listener) {
 		select {
 		case s.slots <- struct{}{}:
 		default:
-			s.cfg.Logger.Warn("syslog connection limit reached; refusing", "sender", addr, "limit", maxConns)
+			s.cfg.Logger.Warn("syslog connection limit reached; refusing", "sender", addr, "limit", MaxConns)
 			conn.Close()
 			continue
 		}
-		s.mu.Lock()
-		if s.closed {
-			s.mu.Unlock()
-			conn.Close()
-			<-s.slots
-			return
-		}
-		if s.perIP[addr] >= maxConnsPerSender {
-			logIt := time.Since(s.lastCapLog) >= time.Minute
-			if logIt {
-				s.lastCapLog = time.Now()
-			}
-			s.mu.Unlock()
-			if logIt { // at most once a minute, so a flood can't fill the log
-				s.cfg.Logger.Warn("syslog sender holds too many connections; refusing more", "sender", addr, "limit", maxConnsPerSender)
-			}
+		if !s.register(conn, addr) {
 			conn.Close()
 			<-s.slots
 			continue
 		}
-		s.conns[conn] = addr
-		s.perIP[addr]++
-		s.wg.Add(1)
-		s.mu.Unlock()
 		go s.serveConn(conn, addr)
 	}
+}
+
+// register takes note of an accepted connection, or reports false when it must be refused: the
+// server is closing, the allowlist changed since the sender was checked, or the sender holds as
+// many connections as it may.
+func (s *Server) register(conn net.Conn, addr netip.Addr) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return false // the closed listener ends the accept loop
+	}
+	if !s.allowed(addr) {
+		return false
+	}
+	if s.perIP[addr] >= s.cfg.MaxConnsPerSender {
+		if time.Since(s.lastCapLog) >= time.Minute { // at most once a minute, so a flood can't fill the log
+			s.lastCapLog = time.Now()
+			s.cfg.Logger.Warn("syslog sender holds too many connections; refusing more (raise -syslog-max-conns-per-sender if many senders share this address)",
+				"sender", addr, "limit", s.cfg.MaxConnsPerSender)
+		}
+		return false
+	}
+	s.conns[conn] = addr
+	s.perIP[addr]++
+	s.wg.Add(1)
+	return true
 }
 
 func (s *Server) serveConn(conn net.Conn, addr netip.Addr) {

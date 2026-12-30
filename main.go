@@ -131,6 +131,7 @@ func run() error {
 	syslogTCP := flag.String("syslog-tcp", "", "syslog TCP listen address, e.g. :514 (off when empty)")
 	syslogTLS := flag.String("syslog-tls", "", "syslog over TLS listen address, e.g. :6514 (off when empty)")
 	syslogAllow := flag.String("syslog-allow", "", "comma-separated networks allowed to send syslog (default: loopback and private ranges)")
+	syslogPerSender := flag.Int("syslog-max-conns-per-sender", syslogd.DefaultMaxConnsPerSender, "TCP and TLS syslog connections one sender address may hold open; raise it when many senders share one address (NAT)")
 	aiURL := flag.String("ai-url", "", "Ollama server for the starting worker, e.g. http://ollama:11434: a worker on this server does every task until the Agents page saves its own settings")
 	aiModel := flag.String("ai-model", ai.DefaultModel, "Ollama model for that worker, with -ai-url")
 	updateCheck := flag.Bool("update-check", true, "check GitHub for new releases and offer updates on the System page")
@@ -140,6 +141,9 @@ func run() error {
 	}
 	flag.Parse()
 
+	if *syslogPerSender < 1 || *syslogPerSender > syslogd.MaxConns {
+		return fmt.Errorf("-syslog-max-conns-per-sender must be 1 to %d", syslogd.MaxConns)
+	}
 	allow, err := parsePrefixes(*syslogAllow)
 	if err != nil {
 		return fmt.Errorf("-syslog-allow: %w", err)
@@ -478,7 +482,8 @@ func run() error {
 			}
 		}
 		cfg := syslogd.Config{
-			UDPAddr: *syslogUDP, TCPAddr: *syslogTCP, TLSAddr: *syslogTLS, Allow: allow,
+			MaxConnsPerSender: *syslogPerSender,
+			UDPAddr:           *syslogUDP, TCPAddr: *syslogTCP, TLSAddr: *syslogTLS, Allow: allow,
 			Parse: func(ctx context.Context, line string) (*ocsf.Event, map[string]string, error) {
 				return router.Parse(ctx, syslogID, line, parser.Defaults{})
 			},
