@@ -297,13 +297,19 @@ func (p *Parser) Parse(line string, d Defaults) (*Result, error) {
 	sort.Slice(names, func(i, j int) bool {
 		ri, rj := p.rank(names[i]), p.rank(names[j])
 		if order != nil {
-			// A key=value device writes its own fields before any free text, so of the names
-			// that fill one event field the first in the line wins (it is applied last); a
-			// name the parser maps still beats an alias.
-			if mi, mj := ri == 4, rj == 4; mi != mj {
-				return mj
+			// A key=value device writes its own addresses before any free text, so of the names
+			// that fill one address the first in the line wins (it is applied last); a name the
+			// parser maps still beats an alias. Other fields keep the order of their spellings.
+			ai, aj := p.fillsAddress(names[i]), p.fillsAddress(names[j])
+			if ai != aj {
+				return aj
 			}
-			return order[names[i]] > order[names[j]]
+			if ai {
+				if mi, mj := ri == 4, rj == 4; mi != mj {
+					return mj
+				}
+				return order[names[i]] > order[names[j]]
+			}
 		}
 		if ri != rj {
 			return ri < rj
@@ -502,6 +508,15 @@ func (p *Parser) rank(name string) int {
 		return 3
 	}
 	return 2
+}
+
+// fillsAddress reports whether a name fills the source or destination address or port.
+func (p *Parser) fillsAddress(name string) bool {
+	target, ok := p.def.Fields[name]
+	if !ok {
+		target = aliases[strings.ToLower(name)]
+	}
+	return target == "src_ip" || target == "dst_ip" || target == "src_port" || target == "dst_port"
 }
 
 // pickWanted chooses the names kept past the field cap: every mapped name, and

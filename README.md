@@ -277,7 +277,8 @@ Point rsyslog, syslog-ng, firewalls, switches or anything else that speaks syslo
   writes only when it has something to send). A sender that has gone away is found by TCP keepalive and its
   connection closed after about 4 minutes of silence with no reply. A TLS sender has 30 seconds to finish the handshake.
   Up to 512 TCP and TLS connections are open at once, and one sender address may hold up to 16 of them; past either, new
-  ones are refused and logged (at most once a minute). When you change the allowlist, connections from senders it no
+  ones are refused and logged (at most once a minute). When many senders share one address (behind NAT), raise the 16 with
+  `-syslog-max-conns-per-sender`. When you change the allowlist, connections from senders it no
   longer allows are closed at once. A link-local sender (`fe80::1%eth0`) is matched without its zone, and a network written
   as IPv4-mapped IPv6 (`::ffff:10.0.0.0/104`) means its IPv4 network (`10.0.0.0/8`).
 - Ports below 1024 need root or `sudo setcap cap_net_bind_service=+ep ./siemlite`.
@@ -413,14 +414,24 @@ is heuristic; use `?severity=` to override it, or give the source a parser. The 
 text after the syslog header (the whole line when there isn't one). A line that only starts with a timestamp, such as
 `2026-10-04T13:42:07Z ERROR payment failed`, gets its time from it but no hostname.
 
-**The source address** is taken only where the program itself names it, never from text a client chose (a user name,
-a URL, a banner, a disconnect message), because alerts and [block lists](#block-lists) act on it: an SSH login attempt as
-user `8.8.8.8` must not make `8.8.8.8` the source. sshd's address is the one it writes after the user name
-(`from 203.0.113.7 port 22`, or the one a message begins with), PAM's is `rhost=`, nginx's and Apache's are `client`,
-Postfix's is `from host[203.0.113.7]`, and firewalls' are `src=`/`SRC=`. These fixed places are read only on a line from that
-program (by its syslog tag or the source's name). An address inside the user name, or in quoted text, never counts. If a
-line names none, its first address is the source, and the next one the destination. In a custom key=value parser the first
-value of a repeated key counts.
+**The source address** matters, because alerts and [block lists](#block-lists) act on it, and a client can put any text it
+likes in a log line: an SSH login attempt as user `8.8.8.8` must not make `8.8.8.8` the source. In these formats it is only
+read from the place where the program itself writes it, IPv4 or IPv6: sshd, dropbear, PAM (`rhost=`), nginx's and Apache's error logs
+(`client`), common and combined access logs (with or without the virtual host first), Postfix (`host[address]`), Dovecot (`rip=`) and
+vsftpd. When that place holds a host name, or the client's text makes it unclear which place is the program's, the event
+has **no source** rather than a guess. sshd, dropbear, Postfix and Dovecot lines are recognised by their syslog tag (or, without a
+tag, by the source's name); the others, and sshd's messages without a tag, by how the line begins.
+
+In any other line the first address is the source, unless it is given as a user name (`user 8.8.8.8`), and the next one is
+the destination. **Remaining risk:** if such a program writes text a client chose before the client's address, that
+text can choose the source; and a client of a known program can make its own line lose the source (by asking nginx
+for a path that imitates nginx's log, say), though not choose another. For a program of your own, write the address first, send JSON
+or OCSF events, or use a custom parser. A web server set to log names instead of addresses, or to log the `Host` header or
+`X-Forwarded-For` before the client's address, needs a custom parser too.
+
+In a custom key=value parser, the first value of a repeated key counts, and of several names for an address
+(`src`, `srcip`) the first in the line. Quote values that hold a client's text: in `user=x src=8.8.8.8 src=198.51.100.9` a
+parser can't tell that the first `src` is part of the user name.
 
 This is the **Automatic** setting of a source. **None** skips detection: each line is stored as it is, with the line as
 its message, the time it arrived, Informational severity and no addresses, user or host. `?source=` and `?severity=`
@@ -1356,6 +1367,7 @@ by spaces.
 | `-tls-hosts` | | Extra DNS names or IPs for a generated certificate |
 | `-syslog-udp`, `-syslog-tcp`, `-syslog-tls` | | Syslog listen addresses, e.g. `:514`, `:514`, `:6514` (each off when empty) |
 | `-syslog-allow` | loopback and private networks | Comma-separated IPs/CIDRs allowed to send syslog (the Syslog source's Manage dialog overrides it) |
+| `-syslog-max-conns-per-sender` | `16` | TCP and TLS syslog connections one sender address may hold open (1-512); raise it when many senders share one address (NAT) |
 | `-geoip-city` | | Your own MaxMind or DB-IP City/Country `.mmdb`; optional, SIEMLite downloads DB-IP's itself without it |
 | `-geoip-asn` | | Your own MaxMind or DB-IP ASN `.mmdb`; optional, as above |
 | `-intel-feed` | | Threat intel feed as `name=https://url`; repeat for several |

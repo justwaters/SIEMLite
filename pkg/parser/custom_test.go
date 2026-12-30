@@ -394,3 +394,24 @@ func TestKeyValueFirstValueWins(t *testing.T) {
 		t.Errorf("mapped name: src=%q", res.Event.SrcIP())
 	}
 }
+
+// Only addresses go by place in the line; which name fills the program, the user or the host
+// keeps its order of preference, wherever each comes.
+func TestKeyValueAliasOrder(t *testing.T) {
+	p, err := Compile(Definition{Name: "kv", Format: FormatKV})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{
+		`service="HTTPS" app="Web" username=x user=alice device=d host=h srcip=198.51.100.9 msg=a src=8.8.8.8 src_ip=8.8.8.8`,
+		`srcip=198.51.100.9 app="Web" service="HTTPS" user=alice username=x host=h device=d app=again src=8.8.8.8`,
+	} {
+		res, err := p.Parse(line, Defaults{Now: time.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ev := res.Event; ev.ProductName() != "Web" || ev.UserName() != "alice" || ev.DeviceName() != "h" || ev.SrcIP() != "198.51.100.9" {
+			t.Errorf("%s: program=%q user=%q host=%q src=%q", line, ev.ProductName(), ev.UserName(), ev.DeviceName(), ev.SrcIP())
+		}
+	}
+}
