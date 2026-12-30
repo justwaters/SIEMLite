@@ -322,6 +322,7 @@ def main(binary, loggen):
             check(page.locator("#users-body tr").filter(has_text="jane.doe@example.com").count() == 0, "the deleted account is gone from the users")
             gone.first.locator("button", has_text="Allow again").click()
             page.wait_for_selector("#dlg-confirm[open]")
+            check("sees every source until you limit it" in page.inner_text("#dlg-confirm"), "allowing again warns that the new account sees every source")
             page.click("#c-ok")
             page.wait_for_selector("#removed-panel", state="hidden")
             check("can sign in again" in page.inner_text("#users-msg"), "allowing a removed account again says so, and the panel goes")

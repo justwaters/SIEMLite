@@ -365,6 +365,15 @@ type RestoreInfo struct {
 	// SessionsEnded is how many browser sessions the backup held; all of them
 	// were ended, so everyone signs in again.
 	SessionsEnded int64 `json:"-"`
+	// RemovedAgain are the accounts the backup held for people an admin had
+	// removed; they were deleted from it, so those people stay out.
+	RemovedAgain []string `json:"-"`
+	// KeptAdmin is a removed person whose account was kept, because the backup
+	// has no other enabled admin; "" if none.
+	KeptAdmin string `json:"-"`
+	// RemovalsUnread is why the replaced database's removed accounts couldn't be
+	// carried over (the backup's own are kept); "" if they were.
+	RemovalsUnread string `json:"-"`
 }
 
 // ApplyPendingRestore swaps a staged restore into place: the main database
@@ -375,6 +384,11 @@ type RestoreInfo struct {
 // when it was made, and may have been ended since (by signing out, a password
 // change, or deleting the account), so nobody is signed in after a restore.
 // Agent and access tokens are credentials an admin made, not sessions, and stay.
+//
+// Accounts an admin removed (or allowed again) since the backup was made stay
+// so: the live database's list is carried into the backup before it goes in.
+// The live database is only read, and is not moved until the staged copy holds
+// its list, so a crash or a failure at any step can't lose it.
 func ApplyPendingRestore(dbPath string, log *slog.Logger) (*RestoreInfo, error) {
 	pending := PendingPath(dbPath)
 	fi, err := os.Stat(pending)
@@ -403,6 +417,9 @@ func ApplyPendingRestore(dbPath string, log *slog.Logger) (*RestoreInfo, error) 
 	}
 	if info.SessionsEnded, err = storage.EndSessionsInFile(context.Background(), main); err != nil {
 		return nil, setAside(pending, fmt.Errorf("couldn't end the sessions it holds: %w", err))
+	}
+	if err := carryRemovals(dbPath, main, info, log); err != nil {
+		return nil, setAside(pending, err)
 	}
 	// Nothing of the live database is deleted until the restore has gone in:
 	// the old main file, its -wal/-shm (so a stale WAL can never be replayed
@@ -450,6 +467,31 @@ func ApplyPendingRestore(dbPath string, log *slog.Logger) (*RestoreInfo, error) 
 	os.RemoveAll(pending)
 	log.Warn("restored the database from a backup", "db", dbPath, "backup", info.Backup)
 	return info, nil
+}
+
+// carryRemovals carries the live database's removed accounts into the staged
+// one. A live database that can't be read (it may be why there is a restore)
+// doesn't stop the restore: that is logged and noted in info.
+func carryRemovals(live, staged string, info *RestoreInfo, log *slog.Logger) error {
+	if _, err := os.Stat(live); errors.Is(err, os.ErrNotExist) {
+		return nil // nothing is replaced, or an interrupted restore already carried them
+	}
+	list, err := storage.ReadRemovedAccounts(context.Background(), live)
+	if err != nil {
+		info.RemovalsUnread = err.Error()
+		log.Warn("restore: the accounts removed from the current database couldn't be carried over; the backup's own list of removed accounts is used", "err", err)
+		return nil
+	}
+	if info.RemovedAgain, info.KeptAdmin, err = storage.CarryRemovedAccounts(context.Background(), staged, list); err != nil {
+		return fmt.Errorf("couldn't carry over the removed accounts: %w", err)
+	}
+	if len(info.RemovedAgain) > 0 {
+		log.Warn("restore: accounts an admin had removed were deleted from the backup's users", "users", strings.Join(info.RemovedAgain, ", "))
+	}
+	if info.KeptAdmin != "" {
+		log.Warn("restore: a removed account was kept because the backup has no other enabled admin; make another admin, then delete it", "user", info.KeptAdmin)
+	}
+	return nil
 }
 
 func setAside(pending string, err error) error {

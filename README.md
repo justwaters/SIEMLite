@@ -1026,6 +1026,11 @@ parsers, rules, alerts and settings), made while SIEMLite keeps running and logg
   comes back with the backup in place, usually within seconds. To undo, restore the "Before a restore" backup.
   Everyone is signed out and signs in again: the sign-ins the backup held are ended, since some may have ended after it
   was made. Agent and source access tokens are kept as they were in the backup.
+  Microsoft accounts you removed stay removed: the current list of them (not the backup's) decides, so accounts the backup
+  still has for them are deleted, and someone you allowed again since the backup was made stays allowed. People only the
+  backup lists as removed, as when moving to a new server, stay removed too. If a removed person is the only enabled admin in the backup,
+  their account is kept so that someone can still manage SIEMLite: make another admin, then delete it. If the current database
+  can't be read, the backup is restored with its own list. The audit log's `backup.restored` entry says when any of this happened.
   Backups from older versions are upgraded as they open; backups from newer versions are refused. Version 0.7 and
   earlier can't restore backups made by 0.8 or later.
 - **Download** a backup to keep a copy off the server, and **Upload** one (a `.tar.gz`, a `.db.gz` from before version
@@ -1224,7 +1229,8 @@ People sign in with a username and password. Manage them on the Users page or fr
   see only those sources' events, in search and on the dashboard.
 
 An admin sees every source. A limited user made an admin (by hand, or by the Entra admin group) keeps their limit for
-later: made Standard again, they see the same sources as before, not every source.
+later: made Standard again, they see the same sources as before, not every source. Setting or clearing an admin's kept limit is in the
+audit log.
 
 There must always be at least one admin, and admins can't delete themselves.
 
@@ -1242,7 +1248,8 @@ they see.
 Deleting a user signs them out at once. Deleting a Microsoft account also keeps the person out: while they are still in the Entra
 access group, signing in again would otherwise make them a new account, so SIEMLite remembers them (by their Microsoft object ID) and
 refuses them with "An admin removed this account from SIEMLite". They are listed under **Removed Microsoft accounts** on the Users page
-(shown only when there are some); **Allow again** lets them sign in, as a new account, the next time. Both are in the
+(shown only when there are some); **Allow again** lets them sign in, as a new account, the next time; it sees every
+source until you limit it. An account deleted with `siemlite users delete` is allowed again on the Users page too. Both are in the
 [audit log](#audit-log) (`user.delete`, `user.allow`).
 
 Anyone with a local account can change their own password on the **Account** page (it asks for the current one, and signs them out

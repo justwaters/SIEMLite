@@ -255,7 +255,7 @@ func (r *Repository) DeleteUserByID(ctx context.Context, id int64, by string) er
 	if provider != ProviderLocal && externalID != "" {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO removed_accounts (auth_provider, external_id, username, display_name, removed_by, removed_at)
 			VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (auth_provider, external_id) DO UPDATE SET username = excluded.username,
-			display_name = excluded.display_name, removed_by = excluded.removed_by, removed_at = excluded.removed_at`,
+			display_name = excluded.display_name, removed_by = excluded.removed_by, removed_at = excluded.removed_at, allowed_at = 0`,
 			provider, externalID, username, displayName, by, time.Now().UnixMilli()); err != nil {
 			return fmt.Errorf("remember the removed account: %w", err)
 		}
@@ -280,34 +280,23 @@ type RemovedAccount struct {
 	DisplayName string `json:"display_name"`
 	RemovedBy   string `json:"removed_by"`
 	RemovedAt   int64  `json:"removed_at"`
+	// AllowedAt is when an admin allowed them again, or 0. Allowed people are kept
+	// only so that restoring an older backup doesn't remove them again.
+	AllowedAt int64 `json:"-"`
 }
 
 // ListRemovedAccounts returns the removed accounts, the most recent first.
 func (r *Repository) ListRemovedAccounts(ctx context.Context) ([]RemovedAccount, error) {
-	rows, err := r.db.Read.QueryContext(ctx, `SELECT id, auth_provider, external_id, username, display_name, removed_by, removed_at
-		FROM removed_accounts ORDER BY removed_at DESC, id DESC`)
-	if err != nil {
-		return nil, fmt.Errorf("list removed accounts: %w", err)
-	}
-	defer rows.Close()
-	out := []RemovedAccount{}
-	for rows.Next() {
-		var a RemovedAccount
-		if err := rows.Scan(&a.ID, &a.Provider, &a.ExternalID, &a.Username, &a.DisplayName, &a.RemovedBy, &a.RemovedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return removedAccounts(ctx, r.db.Read, `WHERE allowed_at = 0 ORDER BY removed_at DESC, id DESC`)
 }
 
 // AllowRemovedAccount takes a removed account off the list, so the person can
 // sign in again (as a new account), and returns what it was.
 func (r *Repository) AllowRemovedAccount(ctx context.Context, id int64) (*RemovedAccount, error) {
 	var a RemovedAccount
-	err := r.db.Write.QueryRowContext(ctx, `DELETE FROM removed_accounts WHERE id = ?
-		RETURNING id, auth_provider, external_id, username, display_name, removed_by, removed_at`, id).
-		Scan(&a.ID, &a.Provider, &a.ExternalID, &a.Username, &a.DisplayName, &a.RemovedBy, &a.RemovedAt)
+	err := r.db.Write.QueryRowContext(ctx, `UPDATE removed_accounts SET allowed_at = ? WHERE id = ? AND allowed_at = 0
+		RETURNING id, auth_provider, external_id, username, display_name, removed_by, removed_at, allowed_at`, time.Now().UnixMilli(), id).
+		Scan(&a.ID, &a.Provider, &a.ExternalID, &a.Username, &a.DisplayName, &a.RemovedBy, &a.RemovedAt, &a.AllowedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotRemoved
 	}
@@ -479,7 +468,7 @@ func (r *Repository) CreateExternalUser(ctx context.Context, provider, externalI
 	}
 	res, err := r.db.Write.ExecContext(ctx,
 		`INSERT INTO users (username, password_hash, role, created_at, auth_provider, external_id) SELECT ?, '!', ?, ?, ?, ?
-		 WHERE NOT EXISTS (SELECT 1 FROM removed_accounts WHERE auth_provider = ? AND external_id = ?)`,
+		 WHERE NOT EXISTS (SELECT 1 FROM removed_accounts WHERE auth_provider = ? AND external_id = ? AND allowed_at = 0)`,
 		username, role, nowMs, provider, externalID, provider, externalID)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE constraint failed") {

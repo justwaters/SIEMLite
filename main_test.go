@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"io"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
 	"siemlite/pkg/auth"
+	"siemlite/pkg/backup"
 	"siemlite/pkg/storage"
 )
 
@@ -149,5 +152,85 @@ func TestSigninReset(t *testing.T) {
 	}
 	if runSignin(nil) == nil || runSignin([]string{"bogus"}) == nil {
 		t.Error("bad usage accepted")
+	}
+}
+
+// TestUsersDeleteSaysMicrosoftAccountsAreBlocked: deleting a Microsoft account from the command line says, there and in
+// the audit log, that the person can't sign in again; deleting a local account doesn't.
+func TestUsersDeleteSaysMicrosoftAccountsAreBlocked(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "t.db")
+	db, repo, err := openForCLI(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.CreateUser(ctx, "root", "h", "admin", 1)
+	repo.CreateUser(ctx, "sam", "h", "standard", 1)
+	if _, err := repo.CreateExternalUser(ctx, "entra", "oid-jane", "jane.doe@example.com", "standard", 1); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	del := func(name string) string {
+		t.Helper()
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		stdout := os.Stdout
+		os.Stdout = w
+		err = runUsers([]string{"delete", "-db", dbPath, "-username", name})
+		os.Stdout = stdout
+		w.Close()
+		out, _ := io.ReadAll(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	const blocked = "can't sign in with Microsoft again"
+	if out := del("Jane.Doe@example.com"); !strings.Contains(out, blocked) || !strings.Contains(out, "Users page") {
+		t.Errorf("deleting a Microsoft account printed %q", out)
+	}
+	if out := del("sam"); strings.Contains(out, "Microsoft") {
+		t.Errorf("deleting a local account printed %q", out)
+	}
+
+	if db, repo, err = openForCLI(dbPath); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	recs, err := repo.Search(ctx, storage.Filter{Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said, deletes int
+	for _, r := range recs {
+		if strings.Contains(r.Message, "deleted the user") {
+			deletes++
+			if strings.Contains(r.Message, blocked) {
+				said++
+			}
+		}
+	}
+	if deletes != 2 || said != 1 {
+		t.Errorf("%d deletions in the audit log, %d saying the person is blocked; want 2 and 1", deletes, said)
+	}
+}
+
+// TestRestoredEntry: the audit entry for a restore says what became of removed accounts.
+func TestRestoredEntry(t *testing.T) {
+	plain := restoredEntry(&backup.RestoreInfo{Backup: "b", SavedAs: "s"})
+	if strings.Contains(plain.Message, "emoved") || len(plain.Fields) != 3 {
+		t.Errorf("a plain restore = %+v", plain)
+	}
+	e := restoredEntry(&backup.RestoreInfo{Backup: "b", SavedAs: "s", RemovedAgain: []string{"jane", "ann"}, KeptAdmin: "bob", RemovalsUnread: "broken"})
+	for _, want := range []string{"stay removed: jane, ann", "bob had been removed, but was kept", "couldn't be read"} {
+		if !strings.Contains(e.Message, want) {
+			t.Errorf("the entry doesn't say %q: %s", want, e.Message)
+		}
+	}
+	if e.Fields["removed"] != "jane, ann" || e.Fields["kept_admin"] != "bob" || e.Fields["removals_unread"] != "broken" {
+		t.Errorf("fields = %v", e.Fields)
 	}
 }

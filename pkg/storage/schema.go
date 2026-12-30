@@ -572,18 +572,10 @@ var upgrades = map[int][]string{
 	},
 	// v30: accounts that sign in elsewhere (Microsoft) and that an admin deleted. The person is remembered by the
 	// provider's id for them, so signing in again doesn't make a new account while they are still in the access group;
-	// an admin can allow them again (the row goes).
+	// an admin can allow them again (allowed_at is set; the row stays, so restoring a backup that still lists them as
+	// removed doesn't shut them out again).
 	29: {
-		`CREATE TABLE IF NOT EXISTS removed_accounts (
-			id            INTEGER PRIMARY KEY AUTOINCREMENT,
-			auth_provider TEXT NOT NULL,
-			external_id   TEXT NOT NULL,
-			username      TEXT NOT NULL DEFAULT '',
-			display_name  TEXT NOT NULL DEFAULT '',
-			removed_by    TEXT NOT NULL DEFAULT '',
-			removed_at    INTEGER NOT NULL,
-			UNIQUE (auth_provider, external_id)
-		)`,
+		removedAccountsTable,
 	},
 }
 

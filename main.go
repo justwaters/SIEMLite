@@ -314,11 +314,7 @@ func run() error {
 	auditLog := audit.New(worker, router, nil)
 	lateAudit.Store(auditLog)
 	if restored != nil {
-		auditLog.Record(ctx, audit.Entry{Action: "backup.restored", Actor: "SIEMLite", Severity: 4,
-			Message: "SIEMLite restarted with the database restored from the backup " + restored.Backup +
-				"; the database before it was saved as " + restored.SavedAs + ". Everyone was signed out and signs in again.",
-			Fields: map[string]string{"target": restored.Backup, "saved_as": restored.SavedAs,
-				"sessions": strconv.FormatInt(restored.SessionsEnded, 10)}})
+		auditLog.Record(ctx, restoredEntry(restored))
 	}
 	// Nobody stays signed in across an update (or a rollback): people sign in again on the new version.
 	if prev, ended, changed, err := repo.RollVersion(ctx, version()); err != nil {
@@ -635,6 +631,29 @@ func run() error {
 	return runErr
 }
 
+// restoredEntry is the audit entry for a restore that was applied.
+func restoredEntry(ri *backup.RestoreInfo) audit.Entry {
+	e := audit.Entry{Action: "backup.restored", Actor: "SIEMLite", Severity: 4,
+		Message: "SIEMLite restarted with the database restored from the backup " + ri.Backup +
+			"; the database before it was saved as " + ri.SavedAs + ". Everyone was signed out and signs in again.",
+		Fields: map[string]string{"target": ri.Backup, "saved_as": ri.SavedAs,
+			"sessions": strconv.FormatInt(ri.SessionsEnded, 10)}}
+	if len(ri.RemovedAgain) > 0 {
+		names := strings.Join(ri.RemovedAgain, ", ")
+		e.Message += " Accounts removed since the backup was made stay removed: " + names + "."
+		e.Fields["removed"] = names
+	}
+	if ri.KeptAdmin != "" {
+		e.Message += " " + ri.KeptAdmin + " had been removed, but was kept because the backup has no other enabled admin: make another admin, then delete that account."
+		e.Fields["kept_admin"] = ri.KeptAdmin
+	}
+	if ri.RemovalsUnread != "" {
+		e.Message += " The accounts removed since the backup was made couldn't be read, so check the Users page for people who shouldn't be back."
+		e.Fields["removals_unread"] = ri.RemovalsUnread
+	}
+	return e
+}
+
 // bootstrapAdminUser creates a first admin account when no users exist, so a
 // fresh install is never open and never locked out. The password is generated
 // and printed once.
@@ -866,6 +885,10 @@ func runUsers(args []string) error {
 		fmt.Printf("Password updated for %q; their sessions were ended\n", *username)
 		cliAudit(repo, audit.Entry{Action: "user.password", Class: audit.AccountChange, Severity: 2, Message: cliActor() + " changed the password for " + *username, Fields: map[string]string{"target": *username}})
 	case "delete":
+		blocked := ""
+		if u, _, err := repo.GetUserForLogin(ctx, *username); err == nil && u.AuthProvider != storage.ProviderLocal {
+			blocked = "; they can't sign in with Microsoft again until an admin allows it"
+		}
 		ok, err := repo.DeleteUser(ctx, *username, cliActor())
 		if err != nil {
 			return err
@@ -873,8 +896,11 @@ func runUsers(args []string) error {
 		if !ok {
 			return fmt.Errorf("no user %q", *username)
 		}
-		fmt.Printf("Deleted user %q\n", *username)
-		cliAudit(repo, audit.Entry{Action: "user.delete", Class: audit.AccountChange, Severity: 3, Message: cliActor() + " deleted the user " + *username, Fields: map[string]string{"target": *username}})
+		fmt.Printf("Deleted user %q%s\n", *username, blocked)
+		if blocked != "" {
+			fmt.Println("To allow them, choose Allow again under Removed Microsoft accounts on the Users page.")
+		}
+		cliAudit(repo, audit.Entry{Action: "user.delete", Class: audit.AccountChange, Severity: 3, Message: cliActor() + " deleted the user " + *username + blocked, Fields: map[string]string{"target": *username}})
 	case "list":
 		users, err := repo.ListUsers(ctx)
 		if err != nil {

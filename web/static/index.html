@@ -1248,7 +1248,7 @@
       <p class="notice" id="users-msg" role="status" hidden></p>
       <section class="panel removed-panel" id="removed-panel" aria-labelledby="removed-title" hidden>
         <h2 id="removed-title">Removed Microsoft accounts</h2>
-        <p class="hint">Deleted accounts that signed in with Microsoft. They can&rsquo;t sign in again, even while they&rsquo;re in the Entra access group, until you allow them. Allowed again, they get a new account the next time they sign in.</p>
+        <p class="hint">Deleted accounts that signed in with Microsoft. They can&rsquo;t sign in again, even while they&rsquo;re in the Entra access group, until you allow them. Allowed again, they get a new account the next time they sign in, which sees every source until you limit it.</p>
         <div class="table-wrap">
           <table class="data">
             <thead><tr><th>Name</th><th>Removed</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
@@ -4584,7 +4584,7 @@ function showRemoved(list) {
 }
 async function allowRemoved(a) {
   if (!(await confirmAction(`Allow ${a.username} again?`,
-    "They can sign in with Microsoft again while they're in the Entra access group, and get a new account the next time they do.", "Allow again"))) return;
+    "They can sign in with Microsoft again while they're in the Entra access group. That makes them a new account, which sees every source until you limit it.", "Allow again"))) return;
   try {
     await apiJSON(`/api/v1/users/removed/${a.id}`, { method: "DELETE" });
     await openUsers();
@@ -7857,6 +7857,7 @@ async function restoreBackup(b) {
   if (!(await confirmAction(`Restore the backup from ${when}?`,
     "SIEMLite restarts and everything stored since then is replaced by the backup, including users, sources and parsers. " +
     "Everyone is signed out, you included, and signs in again. " +
+    "Microsoft accounts you removed stay removed, even if the backup has them. " +
     "The current database is backed up first, so you can restore it again if you change your mind.", "Restore and restart"))) return;
   notice($("system-msg"), "Checking the backup and saving the current database…", true);
   try { await apiJSON("/api/v1/backups/" + encodeURIComponent(b.name) + "/restore", { method: "POST" }); }
