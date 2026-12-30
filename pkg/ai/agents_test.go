@@ -720,8 +720,8 @@ func TestScramblingFindsUserNamesInAnyAlphabet(t *testing.T) {
 		t.Errorf("answer = %s", out)
 	}
 	m := s.newStableMasker(nil, Masking{IP: "none", Users: true})
-	m.known = []string{"jdoe"}
-	if !m.leaks("signed in as JDOE today") || m.leaks("signed in as jdoes today") {
+	m.known = NewNames([]string{"jdoe"})
+	if !m.leaks("signed in as JDOE today", false) || m.leaks("signed in as jdoes today", false) {
 		t.Error("the leak check doesn't look for the task's user names")
 	}
 }

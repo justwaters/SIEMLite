@@ -16,8 +16,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 
@@ -87,7 +85,7 @@ type stableMasker struct {
 	toReal map[string]string
 	kinds  map[string]string // stand-in -> its kind
 	ips    []string          // real IP addresses replaced, for the facts about them
-	known  []string          // the task's user names that are replaced wherever they stand
+	known  *Names            // the task's user names, replaced wherever they stand
 	err    error
 }
 
@@ -96,21 +94,23 @@ func (s *Service) newStableMasker(next chatter, cfg Masking) *stableMasker {
 }
 
 func (m *stableMasker) chat(ctx context.Context, msgs []map[string]string, schema any) (string, error) {
-	users, _ := ctx.Value(usersKey{}).([]string)
+	if m.cfg.Users {
+		m.known = m.knownUsers(ctx)
+	}
 	masked := make([]map[string]string, len(msgs))
 	for i, msg := range msgs {
 		c := map[string]string{}
 		for k, v := range msg {
 			c[k] = v
 		}
-		c["content"] = m.mask(ctx, c["content"], users)
+		c["content"] = m.mask(ctx, c["content"], ownWords(c))
 		masked[i] = c
 	}
 	if m.err != nil {
 		return "", fmt.Errorf("couldn't scramble what was to be sent: %w", m.err)
 	}
 	for _, c := range masked {
-		if m.leaks(c["content"]) {
+		if m.leaks(c["content"], ownWords(c)) {
 			return "", errCouldntMask
 		}
 	}
@@ -120,6 +120,24 @@ func (m *stableMasker) chat(ctx context.Context, msgs []map[string]string, schem
 		return "", err
 	}
 	return m.unmaskAnswer(ctx, out), nil
+}
+
+// ownWords reports whether a message is SIEMLite's own instructions, the same for every install.
+// They hold no user names, and a user called "query" or "web1" mustn't change what they say.
+func ownWords(msg map[string]string) bool { return msg["role"] == "system" }
+
+// knownUsers are the user names the task knows. One written as an email address is left to the
+// Address setting when that is on.
+func (m *stableMasker) knownUsers(ctx context.Context) *Names {
+	users, _ := ctx.Value(usersKey{}).([]string)
+	names := make([]string, 0, len(users))
+	for _, u := range users {
+		if m.cfg.Address && emailRe.FindString(u) == u {
+			continue
+		}
+		names = append(names, u)
+	}
+	return NewNames(names)
 }
 
 // unmaskAnswer changes an answer back. A JSON answer is changed inside each string and written
@@ -299,11 +317,17 @@ func (m *stableMasker) fakeIP6(ctx context.Context, real string) string {
 		}
 		return m.keep(real, head+f, "ip")
 	}
+	return m.standInIP6(ctx, real, a, embedsIP4(a))
+}
+
+// standInIP6 makes an IPv6 stand-in. An address with an IPv4 one in its host part gets a stand-in of
+// its own even when subnets are kept: keeping the host part would send the IPv4 address in hex.
+func (m *stableMasker) standInIP6(ctx context.Context, real string, a netip.Addr, holdsIP4 bool) string {
 	b := a.As16()
 	var f [16]byte
 	copy(f[:], []byte{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x5c})
 	subnet := false
-	if m.cfg.IP == "subnet" {
+	if m.cfg.IP == "subnet" && !holdsIP4 {
 		// Stand-in networks are 2001:db8:5dXX:XXXX::/64, room for 2^24; past that, addresses
 		// get stand-ins of their own.
 		n, ok := m.seq(ctx, "net6", hex.EncodeToString(b[:8]))
@@ -354,12 +378,26 @@ func (m *stableMasker) fakeMixed(ctx context.Context, real string) string {
 		}
 		return m.keep(real, head+f, "ip")
 	}
-	canon := a.String()
-	f := m.fakeIP6(ctx, canon)
-	if f == canon {
-		return real
+	return m.standInIP6(ctx, real, a, true)
+}
+
+// embedsIP4 reports whether an IPv6 address has an IPv4 address in its last 64 bits: ISATAP
+// (fe80::5efe:192.168.1.5), IPv4-translated (::ffff:0:192.168.1.5), IPv4-compatible, Teredo, 6to4
+// hosts, NAT64 with a local prefix, and a private IPv4 address used as the host part
+// (2001:db8::192.168.1.5). They are usually logged in hex.
+func embedsIP4(a netip.Addr) bool {
+	b := a.As16()
+	zero := func(p []byte) bool { return len(bytes.Trim(p, "\x00")) == 0 }
+	switch {
+	case b[8]&^2 == 0 && b[9] == 0 && b[10] == 0x5e && b[11] == 0xfe, // ISATAP
+		zero(b[:8]) && b[8] == 0xff && b[9] == 0xff && zero(b[10:12]), // IPv4-translated
+		zero(b[:12]) && b[12] != 0,                                    // IPv4-compatible
+		b[0] == 0x20 && b[1] == 0x01 && zero(b[2:4]),                  // Teredo
+		b[0] == 0x20 && b[1] == 0x02,                                  // 6to4
+		b[0] == 0 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b:     // NAT64
+		return true
 	}
-	return m.keep(real, f, "ip")
+	return zero(b[8:12]) && netip.AddrFrom4([4]byte(b[12:])).IsPrivate()
 }
 
 // carrierOf is how an IPv6 address that only carries an IPv4 one is written before it
@@ -409,6 +447,15 @@ func hardwareSpan(s string, i, j int) int {
 	return j
 }
 
+// mixedAt is where an IPv6 address written with an IPv4 one at its end, starting at i, ends; or 0.
+func mixedAt(s string, i int) int {
+	const longest = 6*5 + 15
+	if mx := mixedRe.FindStringIndex(s[i:min(len(s), i+longest)]); mx != nil && mx[0] == 0 {
+		return i + mx[1]
+	}
+	return 0
+}
+
 // replaceIPv6 replaces the runs ipv6Re finds, except the IPv6 part of an address that ends in
 // IPv4 form (::ffff:240.0.0.7), which the mixed step has dealt with. (One it couldn't is
 // still found by the last check.)
@@ -425,7 +472,8 @@ func replaceIPv6(s string, fn func(string) string) string {
 			last = end
 			continue
 		}
-		if j+1 < len(s) && s[j] == '.' && s[j+1] >= '0' && s[j+1] <= '9' {
+		// (Not a port after a dot, as tcpdump writes one: 2001:db8::1.443.)
+		if mixedAt(s, i) > j {
 			continue
 		}
 		b.WriteString(s[last:i])
@@ -461,15 +509,16 @@ func isExample(host string) bool {
 	return l == "example.com" || l == "example.net" || strings.HasSuffix(l, ".example.com") || strings.HasSuffix(l, ".example.net")
 }
 
-// preserve notes real values that look like stand-ins (a user really called user1), so they are
-// neither replaced nor, when the model repeats them, marked as made up.
+// preserve notes real values that look like stand-ins (240.1.2.3, mail1@example.com), so they are
+// neither replaced nor, when the model repeats them, marked as made up. (A user really called user1 is
+// replaced like any other: see maskUsers.)
 func (m *stableMasker) preserve(s string) {
-	for _, re := range []*regexp.Regexp{fakeUserRe, emailRe, hostRe, ipv4Re, ipv6Re} {
+	for _, re := range []*regexp.Regexp{emailRe, hostRe, ipv4Re, ipv6Re} {
 		for _, v := range re.FindAllString(s, -1) {
 			if _, ok := m.toReal[v]; ok {
 				continue
 			}
-			fake := fakeUserRe.MatchString(v) && re == fakeUserRe || fakeEmailRe.MatchString(v) || fakeHostRe.MatchString(v)
+			fake := fakeEmailRe.MatchString(v) || fakeHostRe.MatchString(v)
 			if a, err := netip.ParseAddr(v); err == nil && fakeIP(a) {
 				fake = true
 			}
@@ -480,29 +529,14 @@ func (m *stableMasker) preserve(s string) {
 	}
 }
 
-func (m *stableMasker) mask(ctx context.Context, s string, users []string) string {
+func (m *stableMasker) mask(ctx context.Context, s string, own bool) string {
 	// One spelling for every accented letter (É, not E plus an accent mark), so a name matches
 	// however its log source encoded it and gets the same stand-in each time.
 	s = norm.NFC.String(s)
 	m.preserve(s)
-	if m.cfg.Users {
+	if m.cfg.Users && !own {
 		// Users first, so a user name that looks like a host isn't taken for one.
-		s = userKVRe.ReplaceAllStringFunc(s, func(v string) string {
-			sm := userKVRe.FindStringSubmatch(v)
-			name := sm[3]
-			if commonUsers[strings.ToLower(name)] || strings.Contains(name, "@") || isNumber(name) || fakeUserRe.MatchString(name) {
-				return v
-			}
-			return sm[1] + sm[2] + m.simple(ctx, "user", name, "user%d")
-		})
-		s = userForRe.ReplaceAllStringFunc(s, func(v string) string {
-			sm := userForRe.FindStringSubmatch(v)
-			if commonUsers[strings.ToLower(sm[2])] || fakeUserRe.MatchString(sm[2]) {
-				return v
-			}
-			return "for " + sm[1] + m.simple(ctx, "user", sm[2], "user%d") + " from"
-		})
-		s = m.maskKnownUsers(ctx, s, users)
+		s = m.maskUsers(ctx, s)
 	}
 	if m.cfg.Address {
 		s = emailRe.ReplaceAllStringFunc(s, func(v string) string {
@@ -543,71 +577,60 @@ func (m *stableMasker) mask(ctx context.Context, s string, users []string) strin
 	return s
 }
 
-// maskKnownUsers replaces the task's user names wherever they stand as whole words, one name at
-// a time, longest first, matching case in any alphabet (Émile and ÉMILE) and
-// however the accents are encoded (the caller has put the text in NFC). After a match that
-// isn't a whole word it looks again from the next character, so a name inside a longer one
-// (jdoe in jdoe.admins) is still found.
-func (m *stableMasker) maskKnownUsers(ctx context.Context, s string, users []string) string {
-	seen := map[string]bool{}
-	var names []string
-	for _, u := range users {
-		u = norm.NFC.String(u)
-		l := strings.ToLower(u)
-		if utf8.RuneCountInString(u) >= 3 && !commonUsers[l] && !strings.Contains(u, "@") && !seen[l] {
-			seen[l] = true
-			names = append(names, u)
+// maskUsers replaces user names: where the usual patterns find one, and the names the task knows
+// wherever they stand. Everything is found in the text as it was and replaced in one go, so a
+// stand-in is never taken for a name. That lets a user really called user1 be replaced like any other
+// (so is any user<number>): what is sent holds no user<number> that isn't a stand-in, and the answer
+// can't mix the two up.
+func (m *stableMasker) maskUsers(ctx context.Context, s string) string {
+	spans := m.known.Find(s)
+	for _, x := range userKVRe.FindAllStringSubmatchIndex(s, -1) {
+		if name := s[x[6]:x[7]]; !commonUsers[strings.ToLower(name)] && !isNumber(name) {
+			spans = append(spans, [2]int{x[6], x[7]})
 		}
 	}
-	sort.Slice(names, func(i, j int) bool { return len(names[i]) > len(names[j]) })
-	m.known = names
-	for _, u := range names {
-		spans := wholeWords(s, u)
-		if len(spans) == 0 {
-			continue
+	for _, x := range userForRe.FindAllStringSubmatchIndex(s, -1) {
+		if !commonUsers[strings.ToLower(s[x[4]:x[5]])] {
+			spans = append(spans, [2]int{x[4], x[5]})
 		}
-		var b strings.Builder
-		last := 0
-		for _, sp := range spans {
-			b.WriteString(s[last:sp[0]])
-			b.WriteString(m.simple(ctx, "user", s[sp[0]:sp[1]], "user%d"))
-			last = sp[1]
-		}
-		b.WriteString(s[last:])
-		s = b.String()
 	}
-	return s
+	for _, x := range fakeUserRe.FindAllStringIndex(s, -1) {
+		spans = append(spans, [2]int{x[0], x[1]})
+	}
+	sort.Slice(spans, func(i, j int) bool { return spans[i][0] < spans[j][0] })
+	var b strings.Builder
+	last := 0
+	for i := 0; i < len(spans); {
+		// Names that overlap (jdoe in CORP\jdoe) are one name, so no part of either is left.
+		from, to := spans[i][0], spans[i][1]
+		for i++; i < len(spans) && spans[i][0] < to; i++ {
+			to = max(to, spans[i][1])
+		}
+		b.WriteString(s[last:from])
+		b.WriteString(m.fakeUser(ctx, s[from:to]))
+		last = to
+	}
+	b.WriteString(s[last:])
+	return b.String()
 }
 
-// wholeWords finds name in s wherever it stands as a whole word, in any case. After a match
-// that isn't a whole word it looks again from the next character.
-func wholeWords(s, name string) [][2]int {
-	re, err := regexp.Compile(`(?i)` + regexp.QuoteMeta(name))
-	if err != nil {
-		return nil
+// fakeUser is a user name's stand-in, never the name itself.
+func (m *stableMasker) fakeUser(ctx context.Context, real string) string {
+	if f, ok := m.toFake[real]; ok && m.kinds[f] == "user" {
+		return f
 	}
-	isWord := func(r rune) bool {
-		return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '@' || r == '-' || r == '.'
-	}
-	var out [][2]int
-	for pos := 0; pos <= len(s); {
-		loc := re.FindStringIndex(s[pos:])
-		if loc == nil {
-			break
+	key := strings.ToLower(real)
+	for range 2 {
+		n, ok := m.seq(ctx, "user", key)
+		if !ok {
+			return real
 		}
-		i, j := pos+loc[0], pos+loc[1]
-		before, _ := utf8.DecodeLastRuneInString(s[:i])
-		after, _ := utf8.DecodeRuneInString(s[j:])
-		// A whole word: not inside a longer name (a dot after the name ends a sentence).
-		if (i > 0 && isWord(before)) || (j < len(s) && isWord(after) && after != '.') {
-			_, size := utf8.DecodeRuneInString(s[i:])
-			pos = i + max(size, 1)
-			continue
+		if f := fmt.Sprintf("user%d", n); f != strings.ToLower(real) {
+			return m.keep(real, f, "user")
 		}
-		out = append(out, [2]int{i, j})
-		pos = j
+		key += "\x00" // user3 was given user3: take another number
 	}
-	return out
+	return real
 }
 
 func isNumber(s string) bool {
@@ -617,7 +640,8 @@ func isNumber(s string) bool {
 
 // leaks reports whether text about to go still holds a value of a kind being scrambled
 // that isn't a stand-in, or a telling piece of one that was replaced.
-func (m *stableMasker) leaks(text string) bool {
+// own is for SIEMLite's own instructions, which hold no user names.
+func (m *stableMasker) leaks(text string, own bool) bool {
 	check := func(re interface{ FindAllString(string, int) []string }, ok func(string) bool) bool {
 		for _, v := range re.FindAllString(text, -1) {
 			if (ok == nil || ok(v)) && !m.standIn(v) {
@@ -635,9 +659,9 @@ func (m *stableMasker) leaks(text string) bool {
 	if m.cfg.Domains && check(hostRe, nil) {
 		return true
 	}
-	if m.cfg.Users {
-		for _, u := range m.known {
-			if len(wholeWords(text, u)) > 0 {
+	if m.cfg.Users && !own {
+		for _, sp := range m.known.Find(text) {
+			if !m.inStandIn(text, sp[0], sp[1]) {
 				return true
 			}
 		}
@@ -673,12 +697,23 @@ func (m *stableMasker) leaksIPv6(text string) bool {
 		if hardwareSpan(text, loc[0], loc[1]) > loc[1] {
 			continue
 		}
-		if mx := mixedRe.FindStringIndex(text[loc[0]:]); mx != nil && mx[0] == 0 {
-			if _, ok := m.toReal[text[loc[0]:loc[0]+mx[1]]]; ok {
+		if end := mixedAt(text, loc[0]); end > 0 {
+			if _, ok := m.toReal[text[loc[0]:end]]; ok {
 				continue
 			}
 		}
 		return true
+	}
+	return false
+}
+
+// inStandIn reports whether text[i:j] is, or is part of, a stand-in: a user called host1 isn't what
+// host1.example.net says.
+func (m *stableMasker) inStandIn(text string, i, j int) bool {
+	for f, real := range m.toReal {
+		if f != real && strings.Contains(f, text[i:j]) && strings.Contains(text[max(0, j-len(f)):min(len(text), i+len(f))], f) {
+			return true
+		}
 	}
 	return false
 }

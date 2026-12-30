@@ -58,6 +58,7 @@ const (
 // Explain asks the explainer's worker about an alert. It returns the explanation and the model
 // that wrote it.
 func (s *Service) Explain(ctx context.Context, by string, in ExplainInput) (*Explanation, string, error) {
+	names := NewNames(in.Users)
 	var b strings.Builder
 	b.WriteString("Alert:\n" + in.Alert + "\n\nRule:\n" + in.Rule + "\n\n")
 	events := in.Events
@@ -71,7 +72,7 @@ func (s *Service) Explain(ctx context.Context, by string, in ExplainInput) (*Exp
 		for _, e := range events {
 			e = strings.Join(strings.Fields(e), " ")
 			if len(e) > maxEventLen {
-				e = trimUTF8(e, maxEventLen) + "…"
+				e = ClipNames(e, utf8.RuneCountInString(trimUTF8(e, maxEventLen)), names)
 			}
 			b.WriteString("- " + e + "\n")
 		}
