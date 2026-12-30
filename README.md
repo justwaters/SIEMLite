@@ -46,6 +46,18 @@ On first start SIEMLite creates `siemlite.db` (users, sources, rules, alerts and
 folder for the events, generates `siemlite.crt` / `siemlite.key`, and creates an `admin` user
 with a random password that is printed **once**. Copy it. Open <https://localhost:8443> and sign in; your browser will
 warn about the self-signed certificate unless you trust `siemlite.crt` or supply your own with `-tls-cert` / `-tls-key`.
+The generated certificate can only vouch for itself: it is a trust anchor (so `curl --cacert siemlite.crt` and a browser's
+authorities accept it) with critical name constraints limited to the names and addresses it was made for, so trusting
+it doesn't let its key vouch for any other site. It lasts two years. When SIEMLite starts within 30 days of its expiry (or
+after it), it makes a new one and logs that; copy and trust the new `siemlite.crt` then. If that fails, the old one stays in
+use and the log says why. A certificate from an earlier version has no name constraints and is replaced at the same point.
+To get a new one sooner, delete `siemlite.crt` and `siemlite.key` and restart. Names a certificate can't hold (with a space or
+a port, for example) are left out and logged. Certificates you supply are never changed.
+
+The database, its `-wal` and `-shm` files and each day's events file are created readable by their owner only (0600),
+whatever the umask; files an older version made more open are tightened at start. When a command run as root creates one, it
+gets the owner of the folder it is in, so the service can still open it. Start-up cleanup of the backups folder
+removes only the temporary files SIEMLite's own backup jobs leave, never anything else you keep there.
 
 Nothing to look at yet? Run the log generator next to it, which SIEMLite sets up on first start: `loggen -eps 10`
 sends ten realistic test events a second, attacks included. See [Test logs](#test-logs).
@@ -882,13 +894,15 @@ What scrambling replaces, for every worker that scrambles:
   - **Full** gives each address its own stand-in, from `240.0.0.0/4` or `2001:db8:5c::/48`.
   - **Keep subnet** gives each `/24` (or `/64`) one stand-in network and keeps the host part. The model can tell which
     addresses share a subnet, which shows the network's layout but not its real numbers. There is room for about a million
-    IPv4 and 16 million IPv6 networks; past that, an address gets a stand-in of its own.
+    IPv4 and 16 million IPv6 networks; past that, an address gets a stand-in of its own. So does an IPv6 address whose
+    host part holds an IPv4 one (`fe80::5efe:192.168.1.5`), which keeping it would give away.
   - The model can't recognise a stand-in, so it is told what SIEMLite knows about each one: inside or outside the
     network, country, network (AS number and name), and any threat list it is on.
 - **Email and MAC addresses**: On or Off.
 - **User names**: On or Off. User names are found by the usual patterns (`user=…`, `"user_name":"…"`, `for alice from`)
-  and from the events a task sends. A name elsewhere in free text can be missed. Common system accounts such as `root`
-  stay as they are.
+  and from the events a task sends. A name elsewhere in free text can be missed. Common system accounts such as `root`,
+  words any log is full of (`password`, `session`) and single letters stay as they are, unless a pattern finds a word there.
+  A known name written as an email address is replaced as a user name when **Email and MAC addresses** is off.
 - **Host and domain names**: On or Off. Every dotted name counts, including file and field names such as `index.html`,
   so nothing slips through on an unusual domain.
 
@@ -902,7 +916,13 @@ network maps back to the same host in the real one. A stand-in the model made up
 rather than passed on as if it were real.
 
 Before anything is sent, SIEMLite checks the exact text. If an address of a kind being scrambled, or part of one, is still
-there, nothing is sent.
+there, nothing is sent. The check also refuses if a user name the task knows is still there. The AI Alerts look knows every
+user in the events it read, any word of its prompt (rules and earlier proposals included) that is a user name (in any case) in the last 31
+days of events, and the names in rules it proposed before. Addresses as logs write them are handled: `::ffff:192.168.1.5`,
+zero-padded `010.001.002.003`, NAT64, a port after a dot (`2001:db8::1.443`), and names in any alphabet. A MAC address (six pairs) or a firewall's `MAC=` field is left alone unless
+**Address** scrambling is on, but eight pairs such as `20:01:0d:b8:00:00:00:01` are an IPv6 address and are scrambled.
+Log text in the AI Alerts digest (messages, programs, hosts, users) is written so it can't close the logs block or pose as
+another entry in the prompt.
 
 ## Agent access (MCP)
 
@@ -1003,7 +1023,8 @@ To resolve a finding:
 
 1. Follow its **To fix** text, then choose **Recheck** to run just that check. The page says whether it now passes.
 2. For permissions on SIEMLite's own files, **Tighten permissions** does it for you, after asking. It never follows links
-   and touches only the paths SIEMLite was started with. Nothing on the host (SSH, firewall, accounts) is ever changed.
+   and touches only the paths SIEMLite was started with (the database and its `-wal` and `-shm` files, the keys and the data and
+   backup folders). Nothing on the host (SSH, firewall, accounts) is ever changed.
 3. If the risk is acceptable (a cloud firewall does the job, say), choose **Accept risk** and give the reason. It stays on
    the list as accepted, with who and why, and comes back if the finding gets worse. **Withdraw acceptance** undoes it.
 
@@ -1076,7 +1097,8 @@ used **Update and restart** is told why when the sign-in page comes back.
 
 - **A plain program** is replaced in place. The button appears when SIEMLite can write to its own folder. A [systemd service installed with `siemlite install`](#install-as-a-service-linux) can't, by design: update it with `sudo ./siemlite install`.
 - **Docker** can't replace the program inside the image, so the update is saved in the data volume
-  (`/data/bin`) and the image's program hands over to it each time it starts. It survives restarts and
+  (`/data/bin`) and the image's program hands over to it each time it starts (only inside a container; on a host install a
+  program in the data folder is never run). It survives restarts and
   `docker compose up -d`. When you later rebuild or pull an image that is as new, the saved copy is removed
   automatically. If a saved update doesn't come up after two starts, it is removed and the image's own version runs,
   so a bad update can't stop the container from starting. This needs no access to the Docker socket.
@@ -1177,7 +1199,9 @@ page, a **Post alerts of** choice (Low, Medium, High or Critical and above; High
 The webhook address works like a password, so it is saved sealed (like the email password), never shown again, and left
 out of error messages. Only each service's own addresses are accepted, over HTTPS. At most 10 messages go out a minute (alerts raised by hand, such as an AI agent's `create_alert`, have their own
 budget of 3 a minute so they can't crowd out detected ones); if more alerts open, the next message says how many were
-held back. Redirects are not followed, text from logs is escaped so it can't make links or channel pings, and what
+held back. Redirects are not followed, text from logs is escaped so it can't make links or channel pings (in a Teams card
+the characters that make links and emphasis are backslash-escaped, so a host named `[x](https://evil.example)` shows
+as written), and what
 the far end replies isn't repeated back. A failed post shows on the card. The messages name
 the rule, severity, who or what it was about, and how many events; they link nowhere, since SIEMLite doesn't know the
 address you reach it by. API: `GET`/`PUT /api/v1/integrations/slack` (or `teams`) with `{"webhook", "min_severity"}`

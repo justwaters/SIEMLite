@@ -305,6 +305,34 @@ func TestPermsCheckAndApply(t *testing.T) {
 	}
 }
 
+// The database's -wal and -shm files hold recent events, so the check finds them and
+// Tighten permissions fixes them.
+func TestPermsCoverTheDatabaseSidecarFiles(t *testing.T) {
+	dir := t.TempDir()
+	db := filepath.Join(dir, "siemlite.db")
+	for _, p := range []string{db, db + "-wal", db + "-shm"} {
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.Chmod(db+"-wal", 0o644)
+	os.Chmod(db+"-shm", 0o644)
+	e := hostEnv(t, nil)
+	e.Cfg.DBPath = db
+	c, _ := Find("siem.perms")
+	if got := c.Run(context.Background(), e); got.Status != Fail || !strings.Contains(got.Detail, "-wal") || !strings.Contains(got.Detail, "-shm") {
+		t.Fatalf("world-readable -wal/-shm = %s %q", got.Status, got.Detail)
+	}
+	if _, err := c.Apply(context.Background(), e); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{db + "-wal", db + "-shm"} {
+		if info, _ := os.Stat(p); info.Mode().Perm() != 0o600 {
+			t.Errorf("%s is %o", p, info.Mode().Perm())
+		}
+	}
+}
+
 func TestBrokenCheckBecomesSkip(t *testing.T) {
 	res := RunCheck(context.Background(), hostEnv(t, nil), Check{ID: "x", Run: func(context.Context, *Env) Outcome { panic("boom") }})
 	if res.Status != Skip || !strings.Contains(res.Detail, "boom") {

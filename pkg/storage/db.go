@@ -40,6 +40,7 @@ func Open(ctx context.Context, opts Options) (*DB, error) {
 		opts.ReadConns = max(runtime.NumCPU(), 2)
 	}
 
+	ownerOnly(opts.Path)
 	write, err := openPool(dsn(opts.Path, false), 1)
 	if err != nil {
 		return nil, err
@@ -49,6 +50,7 @@ func Open(ctx context.Context, opts Options) (*DB, error) {
 		return nil, err
 	}
 
+	tighten(opts.Path) // the -wal and -shm files exist now
 	read, err := openPool(dsn(opts.Path, true), opts.ReadConns)
 	if err != nil {
 		write.Close()

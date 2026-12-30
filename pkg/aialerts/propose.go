@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"siemlite/pkg/ai"
@@ -95,7 +96,8 @@ func shape(msg string) string {
 
 type tally map[string]int
 
-func (t tally) top(n int) string {
+// top lists the n commonest values with their counts. clip fits a value in.
+func (t tally) top(n int, clip func(string) string) string {
 	type kv struct {
 		k string
 		n int
@@ -112,7 +114,7 @@ func (t tally) top(n int) string {
 	}
 	parts := make([]string, len(all))
 	for i, e := range all {
-		parts[i] = fmt.Sprintf("%s (%d)", ai.Clip(e.k, 60), e.n)
+		parts[i] = fmt.Sprintf("%s (%d)", clip(logText(e.k)), e.n)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -124,18 +126,53 @@ type shapeInfo struct {
 	ips, users    map[string]bool
 }
 
+// logText is a logged message as the digest quotes it: on one line, with < and > written as
+// entities so no closing delimiter can appear in it, and the × that starts a digest entry
+// written as x, so it can't imitate one. Masking still sees the real words.
+func logText(s string) string {
+	return strings.NewReplacer("<", "&lt;", ">", "&gt;", "×", "x").Replace(oneLine(s))
+}
+
+// unquote undoes logText's entities in what the model wrote: a search that quotes a message has to
+// match the message as it was logged.
+func unquote(s string) string { return strings.NewReplacer("&lt;", "<", "&gt;", ">").Replace(s) }
+
+// oneLine puts a message on one line: line breaks, tabs and other control characters become
+// single spaces.
+func oneLine(s string) string {
+	return strings.Join(strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
+}
+
 // digest summarizes events for the model: counts, the busiest programs, hosts,
 // users and addresses, and the commonest kinds of message with how many
 // different addresses and users each involved. It never includes more than
 // maxDigestLen characters, so a local model with a small context can read it.
-func digest(events []storage.Record) string {
+//
+// It also returns every user name in the events, so scrambling can find them wherever they are:
+// an example message can name somebody other than its own event's user. The examples are written as they
+// were logged, not quoted: quoting would hide a name behind escapes ({\"user\":\"jdoe\"}, CORP\\jdoe)
+// where scrambling's patterns no longer see it.
+func digest(events []storage.Record) (string, []string) {
 	sev, progs, hosts, users, ips := tally{}, tally{}, tally{}, tally{}, tally{}
 	shapes := map[string]*shapeInfo{}
+	for _, e := range events {
+		users[e.UserName]++
+	}
+	var names []string
+	for u := range users {
+		if u == "" {
+			continue
+		}
+		names = append(names, u)
+		if t := logText(u); t != u {
+			names = append(names, t)
+		}
+	}
+	known := ai.NewNames(names)
 	for _, e := range events {
 		sev[sevName(e.SeverityID)]++
 		progs[e.Source]++
 		hosts[e.Host]++
-		users[e.UserName]++
 		ips[e.SrcIP]++
 		k := shape(e.Message)
 		if k == "" {
@@ -143,7 +180,7 @@ func digest(events []storage.Record) string {
 		}
 		si := shapes[k]
 		if si == nil {
-			si = &shapeInfo{example: ai.Clip(spaces.ReplaceAllString(e.Message, " "), 200), program: e.Source, ips: map[string]bool{}, users: map[string]bool{}}
+			si = &shapeInfo{example: logText(e.Message), program: e.Source, ips: map[string]bool{}, users: map[string]bool{}}
 			shapes[k] = si
 		}
 		si.count++
@@ -162,11 +199,21 @@ func digest(events []storage.Record) string {
 		t    tally
 		n    int
 	}{{"By severity", sev, 6}, {"Programs", progs, topN}, {"Hosts", hosts, topN}, {"Users", users, topN}, {"Source addresses", ips, topN}} {
-		if top := l.t.top(l.n); top != "" {
+		clip := func(v string) string { return ai.ClipNames(v, 60, known) }
+		if l.name == "Users" {
+			clip = func(v string) string { // a user name that is cut is still a user name
+				c := ai.Clip(v, 60)
+				if c != v {
+					names = append(names, strings.TrimSuffix(c, "…"))
+				}
+				return c
+			}
+		}
+		if top := l.t.top(l.n, clip); top != "" {
 			fmt.Fprintf(&b, "%s: %s\n", l.name, top)
 		}
 	}
-	b.WriteString("\nKinds of message, commonest first (# stands for a number; the example is one real message):\n")
+	b.WriteString("\nKinds of message, commonest first (# stands for a number; each line ends with one real message, as it was logged):\n")
 	type kv struct {
 		k string
 		s *shapeInfo
@@ -209,13 +256,13 @@ func digest(events []storage.Record) string {
 		add(e)
 	}
 	for _, e := range order {
-		line := fmt.Sprintf("- %d× [%s, up to severity %s] %q from %d addresses, %d users", e.s.count, orDash(e.s.program), sevName(e.s.maxSev), e.s.example, len(e.s.ips), len(e.s.users))
+		line := fmt.Sprintf("- %d× [%s, up to severity %s, from %d addresses, %d users] %s", e.s.count, orDash(logText(e.s.program)), sevName(e.s.maxSev), len(e.s.ips), len(e.s.users), "message: "+ai.ClipNames(e.s.example, 200, known))
 		if b.Len()+len(line) > maxDigestLen {
 			break
 		}
 		b.WriteString(line + "\n")
 	}
-	return b.String()
+	return b.String(), names
 }
 
 func orDash(s string) string {
@@ -285,8 +332,9 @@ func (s *Service) propose(ctx context.Context, set Settings) (outcome, error) {
 	if err != nil {
 		return out, err
 	}
+	summary, names := digest(events)
 	var user strings.Builder
-	user.WriteString("<logs>\n" + digest(events) + "</logs>\n\nExisting rules (don't repeat these):\n")
+	user.WriteString("<logs>\n" + summary + "</logs>\n\nExisting rules (don't repeat these):\n")
 	for _, r := range rules {
 		user.WriteString(ruleLine(r) + "\n")
 	}
@@ -296,7 +344,12 @@ func (s *Service) propose(ctx context.Context, set Settings) (outcome, error) {
 			fmt.Fprintf(&user, "- %s\n", p.Name)
 		}
 	}
-	answer, err := s.model.Ask(ctx, fmt.Sprintf(systemPrompt, maxProposalsPerRun), user.String(), answerSchema)
+	// The user names in the events, and any others the rest of the prompt mentions, so a worker that
+	// scrambles them finds them anywhere.
+	if names, err = s.promptUsers(ctx, user.String(), names); err != nil {
+		return out, err
+	}
+	answer, err := s.model.Ask(ai.WithUsers(ctx, names), fmt.Sprintf(systemPrompt, maxProposalsPerRun), user.String(), answerSchema)
 	if err != nil {
 		return out, err
 	}
@@ -319,6 +372,9 @@ func (s *Service) propose(ctx context.Context, set Settings) (outcome, error) {
 			continue
 		}
 		prop.Model = model
+		if err := s.rememberUsers(ctx, prop, names); err != nil {
+			return out, err
+		}
 		if _, err := s.repo.AddProposal(ctx, prop, time.Now().UnixMilli()); err != nil {
 			return out, err
 		}
@@ -342,6 +398,9 @@ func (s *Service) propose(ctx context.Context, set Settings) (outcome, error) {
 func (s *Service) check(ctx context.Context, p proposal, rules []storage.Rule, lookback time.Duration) (storage.Proposal, string) {
 	p.Name, p.Query, p.GroupBy = strings.TrimSpace(p.Name), strings.TrimSpace(p.Query), strings.TrimSpace(p.GroupBy)
 	p.Description, p.Reasoning = strings.TrimSpace(p.Description), strings.TrimSpace(p.Reasoning)
+	asWritten := p.Query
+	p.Name, p.Query = unquote(p.Name), unquote(p.Query)
+	p.Description, p.Reasoning = unquote(p.Description), unquote(p.Reasoning)
 	switch {
 	case p.Name == "" || utf8.RuneCountInString(p.Name) > 80:
 		return storage.Proposal{}, "its name is empty or too long"
@@ -373,16 +432,27 @@ func (s *Service) check(ctx context.Context, p proposal, rules []storage.Rule, l
 	}
 	// It must run, and find something in the logs it was written from.
 	now := time.Now()
-	q := search.Query{Text: p.Query, Start: now.Add(-lookback), End: now, Limit: search.MaxLimit}
-	res, err := s.search.Search(ctx, q)
+	count := func(query string) (int, error) {
+		res, err := s.search.Search(ctx, search.Query{Text: query, Start: now.Add(-lookback), End: now, Limit: search.MaxLimit})
+		if err != nil {
+			return 0, err
+		}
+		n := 0
+		for _, e := range res.Events {
+			if p.MinSeverity == 0 || e.SeverityID >= p.MinSeverity {
+				n++
+			}
+		}
+		return n, nil
+	}
+	matched, err := count(p.Query)
+	if matched == 0 && asWritten != p.Query {
+		if n, werr := count(asWritten); werr == nil && n > 0 { // the log itself says &lt;
+			p.Query, matched, err = asWritten, n, nil
+		}
+	}
 	if err != nil {
 		return storage.Proposal{}, "its search doesn't work: " + err.Error()
-	}
-	matched := 0
-	for _, e := range res.Events {
-		if p.MinSeverity == 0 || e.SeverityID >= p.MinSeverity {
-			matched++
-		}
 	}
 	if matched == 0 {
 		return storage.Proposal{}, "its search matches nothing in the logs"

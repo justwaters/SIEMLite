@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -419,7 +420,7 @@ func run() error {
 	if h, err := os.Hostname(); err == nil {
 		hosts = append(hosts, h)
 	}
-	if host, _, ok := strings.Cut(*addr, ":"); ok && host != "" {
+	if host, _, err := net.SplitHostPort(*addr); err == nil && host != "" {
 		hosts = append(hosts, host)
 	}
 	for _, h := range strings.Split(*tlsHosts, ",") {

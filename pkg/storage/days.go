@@ -148,6 +148,7 @@ const (
 // transaction that checks the version again once it holds the lock, so two
 // processes opening the same files migrate it once.
 func migrateDay(ctx context.Context, path string) error {
+	ownerOnly(path)
 	db, err := sql.Open("sqlite", dayDSN(path, false))
 	if err != nil {
 		return err
@@ -171,6 +172,20 @@ func migrateDay(ctx context.Context, path string) error {
 	}
 	if v >= dayVersion {
 		return nil // another process got there first
+	}
+	var hasEvents int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'events'`).Scan(&hasEvents); err != nil {
+		return err
+	}
+	if hasEvents == 0 {
+		// The file was made but its tables weren't (SIEMLite was stopped in between): it holds
+		// nothing, so finish making it.
+		for _, stmt := range daySchema {
+			if _, err := tx.ExecContext(ctx, stmt); err != nil {
+				return fmt.Errorf("finish day file %s: %.40s: %w", filepath.Base(path), stmt, err)
+			}
+		}
+		return tx.Commit()
 	}
 	var hasMessage int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('events') WHERE name = 'message'`).Scan(&hasMessage); err != nil {
@@ -247,6 +262,7 @@ func (s *shard) writer(ctx context.Context) (*sql.DB, error) {
 	if s.write != nil {
 		return s.write, nil
 	}
+	ownerOnly(s.path)
 	db, err := sql.Open("sqlite", dayDSN(s.path, false))
 	if err != nil {
 		return nil, err
@@ -259,6 +275,7 @@ func (s *shard) writer(ctx context.Context) (*sql.DB, error) {
 			return nil, fmt.Errorf("day file %s: %w", filepath.Base(s.path), err)
 		}
 	}
+	tighten(s.path) // the -wal and -shm files exist now
 	s.write = db
 	return db, nil
 }
@@ -342,7 +359,7 @@ type days struct {
 
 func openDays(ctx context.Context, main *DB) (*days, error) {
 	d := &days{dir: EventsDir(main.path), main: main, shards: map[int]*shard{}, rescanEvery: time.Second}
-	if err := os.MkdirAll(d.dir, 0o700); err != nil {
+	if err := makeFolder(d.dir); err != nil {
 		return nil, fmt.Errorf("events folder: %w", err)
 	}
 	entries, err := os.ReadDir(d.dir)
