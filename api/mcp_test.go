@@ -387,7 +387,10 @@ func TestMCPTools(t *testing.T) {
 	if _, isErr := e.tool(read, "set_alert_status", map[string]any{"id": id, "status": "acknowledged"}); !isErr {
 		t.Error("a read-only token acknowledged an alert")
 	}
-	if text, isErr := e.tool(analyst, "set_alert_status", map[string]any{"id": id, "status": "acknowledged"}); isErr {
+	if text, isErr := e.tool(analyst, "set_alert_status", map[string]any{"id": id, "status": "acknowledged"}); !isErr || !strings.Contains(text, "Say why") {
+		t.Errorf("acknowledge without a note = %q", text)
+	}
+	if text, isErr := e.tool(analyst, "set_alert_status", map[string]any{"id": id, "status": "acknowledged", "note": "Looking into it."}); isErr {
 		t.Errorf("acknowledge = %q", text)
 	}
 	text, _ = e.tool(read, "list_alerts", map[string]any{"status": "acknowledged"})

@@ -5417,17 +5417,16 @@ async function loadAlertsView() {
     [el("tr", { className: "empty" }, el("td", { textContent: empty }))]));
 }
 // askNote asks for the reason behind an alert action, in a small dialog. It gives the trimmed
-// reason, or null if the person cancels. A required reason is 3 to 1000 characters; an optional
-// one may also be left empty.
-const CLOSE_ASK = { title: "Close this alert?", label: "Why is this alert being closed?", ok: "Close alert", required: true,
+// reason (3 to 1000 characters), or null if the person cancels.
+const CLOSE_ASK = { title: "Close this alert?", label: "Why is this alert being closed?", ok: "Close alert",
                     hint: "For example: test traffic from the pen test, no action needed" };
-const ACK_ASK = { title: "Acknowledge this alert?", label: "Anything to note? (optional)", ok: "Acknowledge", required: false,
+const ACK_ASK = { title: "Acknowledge this alert?", label: "Why is this alert being acknowledged?", ok: "Acknowledge",
                   hint: "For example: looking into it now" };
 function askNote(ask) {
   const d = $("dlg-close-alert"), box = $("close-alert-note"), ok = $("close-alert-ok");
   $("close-alert-title").textContent = ask.title; $("close-alert-label").textContent = ask.label;
   ok.textContent = ask.ok; box.placeholder = ask.hint;
-  const valid = () => { const n = box.value.trim().length; return (n === 0 && !ask.required) || (n >= 3 && n <= 1000); };
+  const valid = () => { const n = box.value.trim().length; return n >= 3 && n <= 1000; };
   box.oninput = () => { ok.disabled = !valid(); };
   box.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && valid()) { e.preventDefault(); d.close("ok"); } };
   box.value = ""; ok.disabled = !valid();

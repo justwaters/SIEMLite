@@ -74,6 +74,9 @@ func (s *Server) handleGetAlert(w http.ResponseWriter, r *http.Request) {
 // closeNoteProblem is the message for a close that has no usable note.
 const closeNoteProblem = "Say why you're closing this alert."
 
+// ackNoteProblem is the same for acknowledging an alert.
+const ackNoteProblem = "Say why you're acknowledging this alert."
+
 // cleanCloseNote trims a close note and reports whether it is fit to keep: 3 to 1000
 // characters and no control characters other than newlines.
 func cleanCloseNote(note string) (string, bool) {
@@ -89,7 +92,8 @@ func cleanCloseNote(note string) (string, bool) {
 	return note, true
 }
 
-// handleSetAlertStatus acknowledges, closes or reopens an alert. Closing needs a note.
+// handleSetAlertStatus acknowledges, closes or reopens an alert. Acknowledging and
+// closing need a note saying why.
 func (s *Server) handleSetAlertStatus(w http.ResponseWriter, r *http.Request) {
 	if !s.canSeeAlerts(w, r) {
 		return
@@ -112,17 +116,14 @@ func (s *Server) handleSetAlertStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	note := ""
-	if req.Status == storage.AlertClosed {
+	if req.Status != storage.AlertOpen {
 		var ok bool
 		if note, ok = cleanCloseNote(req.Note); !ok {
-			writeError(w, http.StatusBadRequest, closeNoteProblem)
-			return
-		}
-	}
-	if req.Status == storage.AlertAcknowledged && strings.TrimSpace(req.Note) != "" {
-		var ok bool
-		if note, ok = cleanCloseNote(req.Note); !ok {
-			writeError(w, http.StatusBadRequest, "A reason is 3 to 1000 characters, or leave it empty.")
+			problem := closeNoteProblem
+			if req.Status == storage.AlertAcknowledged {
+				problem = ackNoteProblem
+			}
+			writeError(w, http.StatusBadRequest, problem)
 			return
 		}
 	}

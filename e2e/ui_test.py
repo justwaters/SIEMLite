@@ -1555,15 +1555,16 @@ def main(binary, loggen):
             page.keyboard.press("Escape")
             page.wait_for_selector("#dlg-alert", state="hidden")
 
-            # Acknowledge from the popup, with a reason (optional), and see who did it.
+            # Acknowledge from the popup, with a reason (required), and see who did it.
             before = page.locator("#alerts-body tr").count()
             page.locator("#alerts-body tr").first.click()
             page.wait_for_selector("#dlg-alert[open]")
             page.get_by_role("button", name="Acknowledge", exact=True).click()
             page.wait_for_selector("#dlg-close-alert[open]")
-            check(not page.is_disabled("#close-alert-ok") and page.inner_text("#close-alert-ok") == "Acknowledge",
-                  "a reason is optional when acknowledging")
+            check(page.is_disabled("#close-alert-ok") and page.inner_text("#close-alert-ok") == "Acknowledge",
+                  "acknowledging needs a reason: the button is disabled without one")
             page.fill("#close-alert-note", "Looking into it now")
+            check(not page.is_disabled("#close-alert-ok"), "a reason enables Acknowledge")
             page.click("#close-alert-ok")
             page.locator("#alert-pop .action-acknowledged").wait_for()
             pop = page.inner_text("#alert-pop")
