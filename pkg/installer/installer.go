@@ -521,6 +521,7 @@ SIEMLITE_ADDR=0.0.0.0:8443
 	b.WriteString(prefix + "SIEMLITE_SYSLOG_UDP=:514\n")
 	b.WriteString(prefix + "SIEMLITE_SYSLOG_TCP=:514\n")
 	b.WriteString(`#SIEMLITE_SYSLOG_ALLOW=10.0.0.0/8
+#SIEMLITE_SYSLOG_MAX_CONNS_PER_SENDER=16
 #SIEMLITE_SYSLOG_TLS=:6514
 
 # Names or IPs people use to reach this server, for the generated certificate

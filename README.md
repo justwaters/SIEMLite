@@ -189,7 +189,8 @@ usually within seconds, then who issued it and until when. Or set it from the st
   for source, severity, category, IPs, user, program, country and threat matches. The **Source** filter is a checklist: tick one
   or more sources (nothing ticked means all of them) to search just those; the choice is kept in the address, as `source=3,5`.
   Open an event for its details.
-  It loads 100 events at a time: scroll to the end, or choose **Show more events**, for the next 100.
+  It loads 100 events at a time: scroll to the end, or choose **Show more events**, for the next 100, down to 10,000 events
+  (narrow the search with dates or a filter to go further). The API refuses `offset` plus `limit` above 10,000 with a `400`.
   The address bar keeps the search, so it can be bookmarked or shared.
 - **Alerts**: alerts raised by the rules, listed by title. Click one to open it in full: its description and rule, how many events and
   when, and a **Handling** section with who acknowledged, closed or reopened it, when, and why. From there open the events behind it,
@@ -275,7 +276,11 @@ Point rsyslog, syslog-ng, firewalls, switches or anything else that speaks syslo
 - A TCP or TLS sender can keep its connection open as long as it likes, however quiet it is (rsyslog holds one open and
   writes only when it has something to send). A sender that has gone away is found by TCP keepalive and its
   connection closed after about 4 minutes of silence with no reply. A TLS sender has 30 seconds to finish the handshake.
-  Up to 512 TCP and TLS connections are open at once; past that, new ones are refused and logged.
+  Up to 512 TCP and TLS connections are open at once, and one sender address may hold up to 16 of them; past either, new
+  ones are refused and logged (at most once a minute). When many senders share one address (behind NAT), raise the 16 with
+  `-syslog-max-conns-per-sender`. When you change the allowlist, connections from senders it no
+  longer allows are closed at once. A link-local sender (`fe80::1%eth0`) is matched without its zone, and a network written
+  as IPv4-mapped IPv6 (`::ffff:10.0.0.0/104`) means its IPv4 network (`10.0.0.0/8`).
 - Ports below 1024 need root or `sudo setcap cap_net_bind_service=+ep ./siemlite`.
 
 rsyslog example (`/etc/rsyslog.d/siemlite.conf`): `*.* @@siemlite.internal:514` (TCP; one `@` for UDP).
@@ -338,7 +343,7 @@ structured data) is not kept: if you need it, give that source a custom parser.
 |---|---|---|
 | `POST /api/v1/logs` | access token, or admin | Raw log text, one entry per line, read with the source's parser. Optional `source` (program name) and `severity` query params. |
 | `POST /api/v1/events` | access token, or admin | JSON array of OCSF events (up to 10,000 per request). |
-| `GET /api/v1/search` | any signed-in user | `q`, `start`, `end` (RFC3339 or epoch ms), `severity`, `category`, `class`, `src_ip`, `dst_ip`, `user`, `source` (program), `source_id` (a source id; repeat it or give a comma-separated list, `source_id=3,5`, for events from any of those sources, up to 200; users limited to some sources get only the overlap), `host`, `country`, `asn`, `threat=true`, `limit` (max 1000), `offset`. Newest first. Each event includes its parsed `message`, its `source_name`, extra parsed `fields` and `enrichment`, and `raw_data`, the original line (empty once it has been removed, by default 24 hours after the event arrived). |
+| `GET /api/v1/search` | any signed-in user | `q`, `start`, `end` (RFC3339 or epoch ms), `severity`, `category`, `class`, `src_ip`, `dst_ip`, `user`, `source` (program), `source_id` (a source id; repeat it or give a comma-separated list, `source_id=3,5`, for events from any of those sources, up to 200; users limited to some sources get only the overlap), `host`, `country`, `asn`, `threat=true`, `limit` (max 1000), `offset` (`offset` plus `limit` at most 10000). Newest first. Each event includes its parsed `message`, its `source_name`, extra parsed `fields` and `enrichment`, and `raw_data`, the original line (empty once it has been removed, by default 24 hours after the event arrived). |
 | `GET /api/v1/stats?hours=24` | any signed-in user | Dashboard figures for the last 1-2160 hours. |
 | `GET /api/v1/ip/{address}` | any signed-in user | What SIEMLite knows about one address: `private`, `location`, `autonomous_system` and `threat_intel` (the threat lists it is on). It reads no events. |
 | `GET /api/v1/sources` | any signed-in user | Admins get every source; others get the names of the sources they can see. |
@@ -408,6 +413,25 @@ contain `category_uid` are stored as OCSF; other JSON uses its `message`, `level
 is heuristic; use `?severity=` to override it, or give the source a parser. The message stored with an event is the
 text after the syslog header (the whole line when there isn't one). A line that only starts with a timestamp, such as
 `2026-10-04T13:42:07Z ERROR payment failed`, gets its time from it but no hostname.
+
+**The source address** matters, because alerts and [block lists](#block-lists) act on it, and a client can put any text it
+likes in a log line: an SSH login attempt as user `8.8.8.8` must not make `8.8.8.8` the source. In these formats it is only
+read from the place where the program itself writes it, IPv4 or IPv6: sshd, dropbear, PAM (`rhost=`), nginx's and Apache's error logs
+(`client`), common and combined access logs (with or without the virtual host first), Postfix (`host[address]`), Dovecot (`rip=`) and
+vsftpd. When that place holds a host name, or the client's text makes it unclear which place is the program's, the event
+has **no source** rather than a guess. sshd, dropbear, Postfix and Dovecot lines are recognised by their syslog tag (or, without a
+tag, by the source's name); the others, and sshd's messages without a tag, by how the line begins.
+
+In any other line the first address is the source, unless it is given as a user name (`user 8.8.8.8`), and the next one is
+the destination. **Remaining risk:** if such a program writes text a client chose before the client's address, that
+text can choose the source; and a client of a known program can make its own line lose the source (by asking nginx
+for a path that imitates nginx's log, say), though not choose another. For a program of your own, write the address first, send JSON
+or OCSF events, or use a custom parser. A web server set to log names instead of addresses, or to log the `Host` header or
+`X-Forwarded-For` before the client's address, needs a custom parser too.
+
+In a custom key=value parser, the first value of a repeated key counts, and of several names for an address
+(`src`, `srcip`) the first in the line. Quote values that hold a client's text: in `user=x src=8.8.8.8 src=198.51.100.9` a
+parser can't tell that the first `src` is part of the user name.
 
 This is the **Automatic** setting of a source. **None** skips detection: each line is stored as it is, with the line as
 its message, the time it arrived, Informational severity and no addresses, user or host. `?source=` and `?severity=`
@@ -600,7 +624,10 @@ secret URL that serves its addresses as plain text, one per line, and nothing el
 block list feature at it, the kind that polls a URL of plain-text IPs (Palo Alto external dynamic lists, FortiGate
 threat feeds, pfSense or OPNsense URL table aliases, a MikroTik script that fetches the list). The URL works without
 signing in, so treat it as a password: it is shown once, when the list is made, and **New URL** replaces it (the old one
-stops working at once). Only a hash of it is stored. The list shows when it was last fetched, and from which address.
+stops working at once). Only a hash of it is stored. The list shows when it was last fetched, and from which address,
+with **Never block this address**, which puts that address on a [friendly list](#threat-intel) you choose. Fetching a list
+does not by itself spare the fetching address (anyone holding the URL could fetch), so a firewall that must never be blocked
+needs that one click.
 Fetches aren't recorded in the audit log, since firewalls poll every few minutes.
 
 There are two kinds of list:
@@ -631,7 +658,8 @@ deletes forgotten entries.
 IPv6 address counts as its IPv4 address); SIEMLite's own clients: the addresses of admins who used SIEMLite in the last 12
 hours, and of syslog senders that sent in the last 24 hours and that the syslog allowlist names specifically (an entry of
 `/24` or smaller for IPv4, `/48` or smaller for IPv6; a wide entry such as `0.0.0.0/0` lets anyone send, so it doesn't
-count). These are remembered in memory, so after a restart they count again from their next request. Senders using a
+count). Admin addresses are kept in the database, so a restart doesn't forget them (each still ends 12 hours after the last
+request); syslog senders are remembered in memory, and count again from their next message after a restart. Senders using a
 source's access token aren't spared, since a token can end up in a web page's code where anyone can read it: put an
 address that must never be blocked on a friendly list. A manual list refuses a range that holds any of these.
 The documentation ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`) can be blocked.
@@ -1339,6 +1367,7 @@ by spaces.
 | `-tls-hosts` | | Extra DNS names or IPs for a generated certificate |
 | `-syslog-udp`, `-syslog-tcp`, `-syslog-tls` | | Syslog listen addresses, e.g. `:514`, `:514`, `:6514` (each off when empty) |
 | `-syslog-allow` | loopback and private networks | Comma-separated IPs/CIDRs allowed to send syslog (the Syslog source's Manage dialog overrides it) |
+| `-syslog-max-conns-per-sender` | `16` | TCP and TLS syslog connections one sender address may hold open (1-512); raise it when many senders share one address (NAT) |
 | `-geoip-city` | | Your own MaxMind or DB-IP City/Country `.mmdb`; optional, SIEMLite downloads DB-IP's itself without it |
 | `-geoip-asn` | | Your own MaxMind or DB-IP ASN `.mmdb`; optional, as above |
 | `-intel-feed` | | Threat intel feed as `name=https://url`; repeat for several |

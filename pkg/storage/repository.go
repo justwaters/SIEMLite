@@ -130,10 +130,13 @@ func (r *Repository) Search(ctx context.Context, f Filter) ([]Record, error) {
 	d := r.db.days
 	d.move.RLock()
 	defer d.move.RUnlock()
-	need := f.Offset + f.Limit
 	if f.Limit <= 0 {
 		return []Record{}, nil
 	}
+	if f.Offset < 0 || f.Offset > MaxSearchWindow || f.Limit > MaxSearchWindow-f.Offset {
+		return nil, fmt.Errorf("search: offset plus limit is more than %d", MaxSearchWindow)
+	}
+	need := f.Offset + f.Limit
 	if f.Match != "" {
 		// Check the expression even when no day holds events yet, using the
 		// main database's (normally empty) search index.
@@ -160,6 +163,11 @@ func (r *Repository) Search(ctx context.Context, f Filter) ([]Record, error) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
+				defer func() { // a panic here would end the whole process: report it as the search's error
+					if p := recover(); p != nil {
+						errs[j] = fmt.Errorf("searching a day panicked: %v", p)
+					}
+				}()
 				found[j], errs[j] = r.searchShard(ctx, s, f, need)
 			}()
 		}
@@ -369,6 +377,9 @@ func (r *Repository) sourceNames(ctx context.Context) (map[int64]string, error) 
 	}
 	return out, rows.Err()
 }
+
+// MaxSearchWindow is the most a search reads from each day: offset plus limit.
+const MaxSearchWindow = 10000
 
 // searchWave is how many days a search reads at once after the newest.
 const searchWave = 4

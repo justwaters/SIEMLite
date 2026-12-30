@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -59,6 +60,11 @@ type Service struct {
 	now   func() time.Time
 	// mu makes changes to entries one at a time: a strike reads an entry and then writes it.
 	mu sync.Mutex
+	// keptPeers is what was last saved of the admins never blocked (see savePeers), and restored
+	// whether the ones kept before were read back: until then nothing is saved over them.
+	keepMu    sync.Mutex
+	keptPeers string
+	restored  bool
 }
 
 // New returns a service. peers and auditor may be nil.
@@ -386,6 +392,85 @@ func (s *Service) refusal(ctx context.Context, p netip.Prefix) (string, error) {
 		return "a signed-in admin's address", nil
 	}
 	return "", nil
+}
+
+// peersKey is the setting that keeps the signed-in admins never blocked across restarts.
+const peersKey = "blocklist.peers"
+
+// maxKeptPeers bounds how many admin addresses are kept (the latest).
+const maxKeptPeers = 1000
+
+type keptPeers struct {
+	Admins map[string]int64 `json:"admins"` // address: last seen, Unix seconds
+}
+
+// Restore reads back the signed-in admins that are never blocked, as savePeers kept them. main
+// calls it at start, before any alert can strike. If it fails, savePeers tries again before it
+// saves anything. Nothing learned from a feed fetch is restored.
+func (s *Service) Restore(ctx context.Context) error {
+	s.keepMu.Lock()
+	defer s.keepMu.Unlock()
+	return s.restore(ctx)
+}
+
+// restore is Restore with keepMu held; it does nothing once it has succeeded.
+func (s *Service) restore(ctx context.Context) error {
+	if s.restored {
+		return nil
+	}
+	v, err := s.repo.Setting(ctx, peersKey, "")
+	if err != nil {
+		return err
+	}
+	if v != "" {
+		var k keptPeers
+		if err := json.Unmarshal([]byte(v), &k); err != nil {
+			// Set the unreadable value aside rather than save over it.
+			if err := s.repo.SetSetting(ctx, peersKey+".unreadable", v); err != nil {
+				return err
+			}
+			s.log.Warn("block lists: the kept admin addresses can't be read; they count again from their next request", "err", err)
+		}
+		for ip, sec := range k.Admins {
+			if a, ok := ParseAddr(ip); ok {
+				s.peers.admins.note(a, time.Unix(sec, 0), 0)
+			}
+		}
+	}
+	s.restored = true
+	return nil
+}
+
+// savePeers keeps the signed-in admins that are never blocked in the database, when they have
+// changed: a new address, or one seen again ten minutes or more after it was last kept. Sweep
+// calls it every minute.
+func (s *Service) savePeers(ctx context.Context) error {
+	s.keepMu.Lock()
+	defer s.keepMu.Unlock()
+	if err := s.restore(ctx); err != nil {
+		return err
+	}
+	now := s.now()
+	round := func(m map[string]int64) map[string]int64 {
+		for k, sec := range m {
+			m[k] = sec + 599 - (sec+599)%600 // up to the next ten minutes: kept a little longer, never shorter
+		}
+		return m
+	}
+	b, err := json.Marshal(keptPeers{
+		Admins: round(s.peers.admins.recent(now, AdminWindow, maxKeptPeers)),
+	})
+	if err != nil {
+		return err
+	}
+	if string(b) == s.keptPeers {
+		return nil
+	}
+	if err := s.repo.SetSetting(ctx, peersKey, string(b)); err != nil {
+		return err
+	}
+	s.keptPeers = string(b)
+	return nil
 }
 
 // Refusal says why an address may never be blocked (a friendly address, a private or reserved one,
@@ -800,6 +885,9 @@ func (s *Service) Status(ctx context.Context, ip netip.Addr) ([]IPStatus, error)
 // Sweep reports dynamic blocks that have ended (in the audit log) and forgets entries whose level
 // has decayed. Run calls it every minute.
 func (s *Service) Sweep(ctx context.Context) error {
+	if err := s.savePeers(ctx); err != nil {
+		s.log.Warn("block lists: keeping the admin addresses that are never blocked failed", "err", err)
+	}
 	now := s.now()
 	for {
 		ended, err := s.repo.NoteEndedBlocks(ctx, now.UnixMilli(), 500)

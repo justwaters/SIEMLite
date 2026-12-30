@@ -5,7 +5,6 @@ package parser
 
 import (
 	"encoding/json"
-	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -72,6 +71,7 @@ func ParseLine(line string, d Defaults) *ocsf.Event {
 	// Addresses, users and severity are looked for after the header, tag
 	// included; the stored message drops the tag too.
 	body := line
+	msg, program := line, "" // for finding the addresses: the line after its header, and the syslog tag
 	sevFromPRI := -1
 	if h, ok := splitSyslog(line, d.Now); ok {
 		sevFromPRI = h.sevFromPRI
@@ -83,6 +83,7 @@ func ParseLine(line string, d Defaults) *ocsf.Event {
 			ev.Metadata.Product = &ocsf.Product{Name: h.app}
 		}
 		body = h.rest
+		msg, program = h.body, h.app
 		if h.body != "" {
 			ev.Message = h.body
 		}
@@ -97,23 +98,18 @@ func ParseLine(line string, d Defaults) *ocsf.Event {
 				ev.Time = t.UnixMilli()
 			}
 		}
+		msg, program = headerless(body)
 	}
 
-	ips := ipv4.FindAllString(body, 2)
-	var valid []string
-	for _, ip := range ips {
-		if _, err := netip.ParseAddr(ip); err == nil {
-			valid = append(valid, ip)
-		}
-	}
-	if len(valid) > 0 {
-		ev.SrcEndpoint = &ocsf.Endpoint{IP: valid[0]}
-	}
-	if len(valid) > 1 {
-		ev.DstEndpoint = &ocsf.Endpoint{IP: valid[1]}
-	}
 	if m := userField.FindStringSubmatch(body); m != nil {
 		ev.Actor = &ocsf.Actor{User: &ocsf.User{Name: m[1]}}
+	}
+	src, dst := lineAddresses(msg, program, d.Source)
+	if src != "" {
+		ev.SrcEndpoint = &ocsf.Endpoint{IP: src}
+	}
+	if dst != "" {
+		ev.DstEndpoint = &ocsf.Endpoint{IP: dst}
 	}
 
 	switch {
