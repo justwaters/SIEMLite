@@ -48,13 +48,15 @@ with a random password that is printed **once**. Copy it. Open <https://localhos
 warn about the self-signed certificate unless you trust `siemlite.crt` or supply your own with `-tls-cert` / `-tls-key`.
 The generated certificate can only vouch for itself: it is a trust anchor (so `curl --cacert siemlite.crt` and a browser's
 authorities accept it) with critical name constraints limited to the names and addresses it was made for, so trusting
-it doesn't let its key vouch for any other site. A certificate from an earlier version has no such limit; it keeps working
-until it expires or is within 30 days of expiring, and SIEMLite then replaces it at start-up with a constrained one
-(copy and trust the new `siemlite.crt` then). To get one sooner, delete `siemlite.crt` and `siemlite.key` and restart.
-Certificates you supply are never changed.
+it doesn't let its key vouch for any other site. It lasts two years. When SIEMLite starts within 30 days of its expiry (or
+after it), it makes a new one and logs that; copy and trust the new `siemlite.crt` then. If that fails, the old one stays in
+use and the log says why. A certificate from an earlier version has no name constraints and is replaced at the same point.
+To get a new one sooner, delete `siemlite.crt` and `siemlite.key` and restart. Names a certificate can't hold (with a space or
+a port, for example) are left out and logged. Certificates you supply are never changed.
 
 The database, its `-wal` and `-shm` files and each day's events file are created readable by their owner only (0600),
-whatever the umask; files an older version made more open are tightened at start. Start-up cleanup of the backups folder
+whatever the umask; files an older version made more open are tightened at start. When a command run as root creates one, it
+gets the owner of the folder it is in, so the service can still open it. Start-up cleanup of the backups folder
 removes only the temporary files SIEMLite's own backup jobs leave, never anything else you keep there.
 
 Nothing to look at yet? Run the log generator next to it, which SIEMLite sets up on first start: `loggen -eps 10`
@@ -892,13 +894,15 @@ What scrambling replaces, for every worker that scrambles:
   - **Full** gives each address its own stand-in, from `240.0.0.0/4` or `2001:db8:5c::/48`.
   - **Keep subnet** gives each `/24` (or `/64`) one stand-in network and keeps the host part. The model can tell which
     addresses share a subnet, which shows the network's layout but not its real numbers. There is room for about a million
-    IPv4 and 16 million IPv6 networks; past that, an address gets a stand-in of its own.
+    IPv4 and 16 million IPv6 networks; past that, an address gets a stand-in of its own. So does an IPv6 address whose
+    host part holds an IPv4 one (`fe80::5efe:192.168.1.5`), which keeping it would give away.
   - The model can't recognise a stand-in, so it is told what SIEMLite knows about each one: inside or outside the
     network, country, network (AS number and name), and any threat list it is on.
 - **Email and MAC addresses**: On or Off.
 - **User names**: On or Off. User names are found by the usual patterns (`user=…`, `"user_name":"…"`, `for alice from`)
-  and from the events a task sends. A name elsewhere in free text can be missed. Common system accounts such as `root`
-  stay as they are.
+  and from the events a task sends. A name elsewhere in free text can be missed. Common system accounts such as `root`,
+  words any log is full of (`password`, `session`) and single letters stay as they are, unless a pattern finds a word there.
+  A known name written as an email address is replaced as a user name when **Email and MAC addresses** is off.
 - **Host and domain names**: On or Off. Every dotted name counts, including file and field names such as `index.html`,
   so nothing slips through on an unusual domain.
 
@@ -912,9 +916,10 @@ network maps back to the same host in the real one. A stand-in the model made up
 rather than passed on as if it were real.
 
 Before anything is sent, SIEMLite checks the exact text. If an address of a kind being scrambled, or part of one, is still
-there, nothing is sent. The check also refuses if a user name the task knows (the AI Alerts look sends the busiest users and
-the user of each example) is still there. Addresses as logs write them are handled: `::ffff:192.168.1.5`, zero-padded
-`010.001.002.003`, NAT64, and names in any alphabet. A MAC address (six pairs) or a firewall's `MAC=` field is left alone unless
+there, nothing is sent. The check also refuses if a user name the task knows is still there. The AI Alerts look knows every
+user in the events it read, any word of its prompt (rules and earlier proposals included) that is a user name in the last 31
+days of events, and the names in rules it proposed before. Addresses as logs write them are handled: `::ffff:192.168.1.5`,
+zero-padded `010.001.002.003`, NAT64, a port after a dot (`2001:db8::1.443`), and names in any alphabet. A MAC address (six pairs) or a firewall's `MAC=` field is left alone unless
 **Address** scrambling is on, but eight pairs such as `20:01:0d:b8:00:00:00:01` are an IPv6 address and are scrambled.
 Log text in the AI Alerts digest (messages, programs, hosts, users) is written so it can't close the logs block or pose as
 another entry in the prompt.
