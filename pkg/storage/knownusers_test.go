@@ -2,7 +2,6 @@ package storage
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -31,16 +30,13 @@ func TestKnownUsersLooksNamesUpInTheIndex(t *testing.T) {
 	}
 	// Another case than the events have, in any alphabet, except for a name too short to tell.
 	if err := repo.InsertBatch(ctx, []Record{{Timestamp: now, UserName: "KWalker", Message: "c"}, {Timestamp: now, UserName: "ÉMILIE", Message: "d"},
-		{Timestamp: now, UserName: "Al", Message: "e"}, {Timestamp: now, UserName: "kwalker2", Message: "f"}}); err != nil {
+		{Timestamp: now, UserName: "Al", Message: "e"}, {Timestamp: now, UserName: "Zoe\u0301", Message: "g"}, {Timestamp: now, UserName: "Ян", Message: "h"}, {Timestamp: now, UserName: "kwalker2", Message: "f"}}); err != nil {
 		t.Fatal(err)
 	}
-	got, err = repo.KnownUsers(ctx, []string{"kwalker", "Émilie", "émilie", "al"})
+	got, err = repo.KnownUsers(ctx, []string{"kwalker", "Émilie", "émilie", "al", "zo\u00e9", "ян"})
 	slices.Sort(got)
-	if err != nil || !slices.Equal(got, []string{"KWalker", "ÉMILIE"}) {
+	if err != nil || !slices.Equal(got, []string{"KWalker", "Zoe\u0301", "ÉMILIE", "Ян"}) {
 		t.Errorf("in another case: %v, %v", got, err)
-	}
-	if day, err := dayUsers(ctx, mustReader(t, db), 2); err != nil || len(day) != 2 {
-		t.Errorf("limited to 2: %v, %v", day, err)
 	}
 	r, err := db.days.span(0, 0)[0].reader()
 	if err != nil {
@@ -53,17 +49,8 @@ func TestKnownUsersLooksNamesUpInTheIndex(t *testing.T) {
 	}
 }
 
-func mustReader(t *testing.T, db *DB) *sql.DB {
-	t.Helper()
-	r, err := db.days.span(0, 0)[0].reader()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r
-}
-
 // A day with very many events and names is still quick: one index seek for each name.
-func BenchmarkDayUsers(b *testing.B) {
+func BenchmarkEachUser(b *testing.B) {
 	db, err := Open(context.Background(), Options{Path: filepath.Join(b.TempDir(), "siemlite.db")})
 	if err != nil {
 		b.Fatal(err)
@@ -82,8 +69,9 @@ func BenchmarkDayUsers(b *testing.B) {
 		b.Fatal(err)
 	}
 	for b.Loop() {
-		if names, err := dayUsers(context.Background(), r, maxNamesPerDay); err != nil || len(names) != maxNamesPerDay {
-			b.Fatal(len(names), err)
+		n := 0
+		if err := eachUser(context.Background(), r, func(string) { n++ }); err != nil || n != 10_000 {
+			b.Fatal(n, err)
 		}
 	}
 }

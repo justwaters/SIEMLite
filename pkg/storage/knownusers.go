@@ -6,21 +6,21 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // knownUserDays is how many of the newest days of events KnownUsers looks through.
 const knownUserDays = 31
 
-// maxNamesPerDay is how many different user names of a day KnownUsers compares in any case.
-const maxNamesPerDay = 5000
-
 // KnownUsers returns which of the candidates are user names of events in the newest days, in any
 // case, spelled as the events have them. Each is looked up as written in the user name index; then
 // the different names of each day are stepped through in that index, for the ones written in another
-// case (the index can't look those up). Both are quick however many events there are. Past
-// maxNamesPerDay names in a day only the exact spelling is found, and a name of one or two
-// characters only counts as written, as when scrambling (ai.Names).
+// case (the index can't look those up). Both are quick however many events there are: a step takes
+// about 2 µs. An ASCII name of one or two characters only counts as written, as when scrambling
+// (ai.Names).
 func (r *Repository) KnownUsers(ctx context.Context, candidates []string) ([]string, error) {
 	const perQuery = 500
 	d := r.db.days
@@ -31,8 +31,8 @@ func (r *Repository) KnownUsers(ctx context.Context, candidates []string) ([]str
 	for _, c := range candidates {
 		if c != "" {
 			left[c] = true
-			if utf8.RuneCountInString(c) > 2 {
-				folded[strings.ToLower(c)] = true
+			if f := foldName(c); !shortASCII(f) {
+				folded[f] = true
 			}
 		}
 	}
@@ -77,38 +77,59 @@ func (r *Repository) KnownUsers(ctx context.Context, candidates []string) ([]str
 				return nil, err
 			}
 		}
-		names, err = dayUsers(ctx, db, maxNamesPerDay)
-		if err != nil {
-			return nil, err
-		}
-		for _, u := range names {
-			if !found[u] && folded[strings.ToLower(u)] {
+		if err := eachUser(ctx, db, func(u string) {
+			if !found[u] && folded[foldName(u)] {
 				found[u] = true
 				out = append(out, u)
 			}
+		}); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil
 }
 
-// dayUsers returns up to limit of the different user names in a day, one index seek for each.
-func dayUsers(ctx context.Context, db *sql.DB, limit int) ([]string, error) {
-	rows, err := db.QueryContext(ctx, `WITH RECURSIVE names(u, n) AS (
-			SELECT (SELECT MIN(user_name) FROM events WHERE user_name > ''), 1
+// eachUser calls fn with each different user name in a day, one index seek for each.
+func eachUser(ctx context.Context, db *sql.DB, fn func(string)) error {
+	rows, err := db.QueryContext(ctx, `WITH RECURSIVE names(u) AS (
+			SELECT (SELECT MIN(user_name) FROM events WHERE user_name > '')
 			UNION ALL
-			SELECT (SELECT MIN(user_name) FROM events WHERE user_name > names.u), n + 1 FROM names WHERE u IS NOT NULL AND n < ?)
-		SELECT u FROM names WHERE u IS NOT NULL`, limit)
+			SELECT (SELECT MIN(user_name) FROM events WHERE user_name > names.u) FROM names WHERE u IS NOT NULL)
+		SELECT u FROM names WHERE u IS NOT NULL`)
 	if err != nil {
-		return nil, fmt.Errorf("known users: %w", err)
+		return fmt.Errorf("known users: %w", err)
 	}
 	defer rows.Close()
-	var out []string
 	for rows.Next() {
 		var u string
 		if err := rows.Scan(&u); err != nil {
-			return nil, err
+			return err
 		}
-		out = append(out, u)
+		fn(u)
 	}
-	return out, rows.Err()
+	return rows.Err()
+}
+
+// foldName is one spelling for every case and accent encoding of a user name.
+func foldName(s string) string {
+	return strings.Map(FoldRune, norm.NFC.String(s))
+}
+
+func shortASCII(s string) bool {
+	return len(s) <= 2 && !strings.ContainsFunc(s, func(r rune) bool { return r >= utf8.RuneSelf })
+}
+
+// FoldRune is one character for all the cases of r, the way (?i) in a pattern compares them.
+func FoldRune(r rune) rune {
+	if r < utf8.RuneSelf {
+		if 'a' <= r && r <= 'z' {
+			r -= 'a' - 'A'
+		}
+		return r
+	}
+	low := r
+	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+		low = min(low, f)
+	}
+	return low
 }

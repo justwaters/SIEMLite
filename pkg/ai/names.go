@@ -7,6 +7,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
+
+	"siemlite/pkg/storage"
 )
 
 // Names finds a set of user names in text, wherever they stand as whole words, in any case and any
@@ -73,27 +75,12 @@ func isASCII(s string) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool { return r >= utf8.RuneSelf })
 }
 
-// foldRune is one character for all the cases of r, the way (?i) in a pattern compares them.
-func foldRune(r rune) rune {
-	if r < utf8.RuneSelf {
-		if 'a' <= r && r <= 'z' {
-			r -= 'a' - 'A'
-		}
-		return r
-	}
-	low := r
-	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
-		low = min(low, f)
-	}
-	return low
-}
-
 // foldText folds s, and says where in s each byte of the result came from.
 func foldText(s string) (string, []int) {
 	var b strings.Builder
 	at := make([]int, 0, len(s)+1)
 	for i, r := range s {
-		w, _ := b.WriteRune(foldRune(r))
+		w, _ := b.WriteRune(storage.FoldRune(r))
 		for ; w > 0; w-- {
 			at = append(at, i)
 		}

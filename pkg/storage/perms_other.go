@@ -10,5 +10,3 @@ func folderOwner(string) (uid, gid int, ok bool) { return 0, 0, false }
 func openFolder(path string) (*os.File, error) { return os.Open(path) }
 
 func madeByUs(*os.File) bool { return false }
-
-func ownedByFolder(string) bool { return true }

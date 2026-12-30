@@ -4,7 +4,6 @@ package storage
 
 import (
 	"os"
-	"path/filepath"
 	"syscall"
 )
 
@@ -34,15 +33,4 @@ func madeByUs(f *os.File) bool {
 	}
 	st, ok := info.Sys().(*syscall.Stat_t)
 	return ok && int(st.Uid) == os.Geteuid()
-}
-
-// ownedByFolder reports whether path is a regular file, not a link, with the owner of its folder.
-func ownedByFolder(path string) bool {
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return false
-	}
-	st, ok := info.Sys().(*syscall.Stat_t)
-	uid, _, found := folderOwner(filepath.Dir(path))
-	return ok && found && int(st.Uid) == uid
 }
