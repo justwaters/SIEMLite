@@ -33,7 +33,8 @@ type Store interface {
 	GetReportSchedule(ctx context.Context, id int64) (storage.ReportSchedule, error)
 	ReportSchedules(ctx context.Context) ([]storage.ReportSchedule, error)
 	DueReportSchedules(ctx context.Context, nowMs int64) ([]storage.ReportSchedule, error)
-	MarkReportScheduleRan(ctx context.Context, id, ranMs, nextMs int64, status string) error
+	MarkReportScheduleRan(ctx context.Context, id, ranMs, dueMs, nextMs int64, status string) error
+	RecordReportScheduleRun(ctx context.Context, id, ranMs int64, status string) error
 	AddReportRun(ctx context.Context, run storage.ReportRun) (int64, error)
 	SetReportRunDelivery(ctx context.Context, id int64, emailed, note string) error
 	ReportRuns(ctx context.Context, limit int) ([]storage.ReportRun, error)
@@ -222,11 +223,16 @@ func (s *Service) RunSchedule(ctx context.Context, sc storage.ReportSchedule, tr
 		_ = s.store.SetReportRunDelivery(ctx, run.ID, emailed, note)
 		run.Emailed, run.Note = emailed, note
 	}
-	next := NextRun(sc, now, s.loc)
+	// sc was read before the report was made, which can take a while: running one now leaves when the
+	// schedule next runs alone (a scheduled run may have moved it meanwhile), and a scheduled run moves
+	// it on only from the time it ran for (an edit meanwhile set a time from the new settings).
+	var merr error
 	if trigger == "manual" {
-		next = time.UnixMilli(sc.NextRun) // running one now doesn't move the schedule
+		merr = s.store.RecordReportScheduleRun(ctx, sc.ID, now.UnixMilli(), status)
+	} else {
+		merr = s.store.MarkReportScheduleRan(ctx, sc.ID, now.UnixMilli(), sc.NextRun, NextRun(sc, now, s.loc).UnixMilli(), status)
 	}
-	if merr := s.store.MarkReportScheduleRan(ctx, sc.ID, now.UnixMilli(), next.UnixMilli(), status); merr != nil && err == nil {
+	if merr != nil && err == nil {
 		err = merr
 	}
 	if s.audit != nil {

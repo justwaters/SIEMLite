@@ -186,6 +186,60 @@ func TestRaiseAlertGroupsAndStatus(t *testing.T) {
 	}
 }
 
+// A counted raise that finds no open alert opens one only if the count reaches the rule's threshold
+// and no alert of the group was closed after the floor it was counted from; an uncounted raise
+// (improbable travel) opens as before.
+func TestCountedRaiseRechecksBeforeOpening(t *testing.T) {
+	ctx := context.Background()
+	_, repo := openTemp(t)
+	ru := newRule(t, repo, Rule{Name: "r", Severity: 3, GroupBy: "src_ip", Threshold: 5, WindowMinutes: 5})
+	raise := func(a AlertRaise) bool {
+		t.Helper()
+		opened, err := repo.RaiseAlerts(ctx, ru, []AlertRaise{a}, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return opened[0]
+	}
+	if raise(AlertRaise{Value: "1.1.1.1", NewCount: 1, WindowCount: 4, First: 1, Last: 2, Counted: true}) {
+		t.Error("a counted raise below the threshold opened an alert")
+	}
+	if !raise(AlertRaise{Value: "1.1.1.1", NewCount: 1, WindowCount: 5, First: 1, Last: 2, Counted: true}) {
+		t.Fatal("a counted raise at the threshold didn't open an alert")
+	}
+	if err := repo.InsertBatch(ctx, []Record{{Timestamp: time.Now().UnixMilli(), CategoryUID: 1, ClassUID: 1001, SeverityID: 1, RawData: "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	al, _ := repo.AlertsOfRule(ctx, ru.ID)
+	if _, err := repo.SetAlertStatus(ctx, al[0].ID, AlertClosed, "jd", "closed in the test", 2000); err != nil {
+		t.Fatal(err)
+	}
+	var floor int64
+	repo.db.Read.QueryRow(`SELECT closed_seq FROM alerts WHERE id = ?`, al[0].ID).Scan(&floor)
+	if floor == 0 {
+		t.Fatal("closing didn't record an arrival number")
+	}
+	// Counted before that close (a lower floor): the close covered those events.
+	if raise(AlertRaise{Value: "1.1.1.1", NewCount: 1, WindowCount: 9, First: 1, Last: 2, Counted: true, Floor: floor - 1}) {
+		t.Error("a raise counted before the close opened an alert")
+	}
+	// Improbable travel doesn't count events: its raise opens whatever the threshold and floors.
+	if !raise(AlertRaise{Value: "1.1.1.1", NewCount: 1, WindowCount: 1, First: 1, Last: 2}) {
+		t.Error("an uncounted raise didn't open an alert")
+	}
+	al, _ = repo.AlertsOfRule(ctx, ru.ID)
+	if _, err := repo.SetAlertStatus(ctx, al[1].ID, AlertClosed, "jd", "closed in the test", 3000); err != nil {
+		t.Fatal(err)
+	}
+	// Counted from that close on: it opens.
+	if !raise(AlertRaise{Value: "1.1.1.1", NewCount: 1, WindowCount: 5, First: 1, Last: 2, Counted: true, Floor: floor}) {
+		t.Error("a raise counted after the close didn't open an alert")
+	}
+	if al, _ = repo.AlertsOfRule(ctx, ru.ID); len(al) != 3 {
+		t.Errorf("alerts = %+v", al)
+	}
+}
+
 func TestRaiseVolumeAlert(t *testing.T) {
 	ctx := context.Background()
 	_, repo := openTemp(t)
@@ -194,13 +248,13 @@ func TestRaiseVolumeAlert(t *testing.T) {
 	under := newRule(t, repo, Rule{Name: "quiet", Kind: RuleVolumeUnder, SourceID: &src, Severity: 2, Threshold: 10, WindowMinutes: 5})
 
 	for _, ru := range []Rule{over, under} {
-		opened, err := repo.RaiseVolumeAlert(ctx, ru, 50, 100, 200, 1000)
+		opened, err := repo.RaiseVolumeAlert(ctx, ru, 50, 100, 200, 0, 1000)
 		if err != nil || !opened {
 			t.Fatalf("%s first: %v %v", ru.Name, opened, err)
 		}
 		// 30 is lower than 50, 80 is higher: "over" keeps the peak, "under" the lowest.
 		for _, c := range []int64{30, 80} {
-			if opened, err := repo.RaiseVolumeAlert(ctx, ru, c, 150, 300, 2000); err != nil || opened {
+			if opened, err := repo.RaiseVolumeAlert(ctx, ru, c, 150, 300, 0, 2000); err != nil || opened {
 				t.Fatalf("%s repeat: %v %v", ru.Name, opened, err)
 			}
 		}
@@ -216,11 +270,44 @@ func TestRaiseVolumeAlert(t *testing.T) {
 			t.Errorf("%s alert: %+v, want count %d", ru.Name, al[0], want)
 		}
 	}
-	// After closing, a new one opens.
+	// Closing records when, the arrival number and the action...
+	if err := repo.InsertBatch(ctx, []Record{{Timestamp: time.Now().UnixMilli(), CategoryUID: 1, ClassUID: 1001, SeverityID: 1, RawData: "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	top, _ := repo.TopEventSeq(ctx)
 	al, _ := repo.AlertsOfRule(ctx, over.ID)
 	repo.SetAlertStatus(ctx, al[0].ID, AlertClosed, "x", "closed in the test", 3000)
-	if opened, _ := repo.RaiseVolumeAlert(ctx, over, 11, 1, 2, 4000); !opened {
+	c, err := repo.LastVolumeClose(ctx, over.ID, 3000)
+	if err != nil || c.At != 3000 || c.Seq != top || top == 0 || c.Action == 0 {
+		t.Errorf("last close = %+v, %v; want at 3000, number %d", c, err, top)
+	}
+	// (one stamped after the latest believable time doesn't say when, but still says which events it covered)
+	if c, _ := repo.LastVolumeClose(ctx, over.ID, 2999); c.At != 0 || c.Seq != top {
+		t.Errorf("a close from the future: %+v", c)
+	}
+	if c, _ := repo.LastVolumeClose(ctx, under.ID, 3000); c != (VolumeClose{}) {
+		t.Errorf("a rule with no closed alert: %+v", c)
+	}
+	// ...so nothing opens from a count made before it, and a new alert opens from one made after.
+	if opened, _ := repo.RaiseVolumeAlert(ctx, over, 11, 3001, 3500, 0, 4000); opened {
+		t.Error("a volume alert opened from a count that its close covered")
+	}
+	if opened, _ := repo.RaiseVolumeAlert(ctx, over, 11, 2500, 3500, c.Action, 4000); !opened {
 		t.Error("closed volume alert should not be reused")
+	}
+	if al, _ = repo.AlertsOfRule(ctx, over.ID); len(al) != 2 || al[1].Status != AlertOpen || al[1].FirstSeen != 2500 {
+		t.Fatalf("alerts = %+v", al)
+	}
+	// Alerts closed before SIEMLite kept the arrival number or the actions hold back no events, and
+	// were closed when they last changed.
+	repo.SetAlertStatus(ctx, al[1].ID, AlertClosed, "x", "closed in the test", 5000)
+	for _, q := range []string{`UPDATE alerts SET closed_seq = 0`, `DELETE FROM alert_actions`} {
+		if _, err := repo.db.Write.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c, err := repo.LastVolumeClose(ctx, over.ID, 9000); err != nil || c != (VolumeClose{At: 5000}) {
+		t.Errorf("old closed alerts: %+v, %v", c, err)
 	}
 }
 
@@ -327,16 +414,16 @@ func TestCountSourceEvents(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := repo.CountSourceEvents(ctx, other, now-60_000, now); err != nil || n != 4 {
+	if n, err := repo.CountSourceEvents(ctx, other, now-60_000, now, 0); err != nil || n != 4 {
 		t.Errorf("other source: %d %v, want 4", n, err)
 	}
-	if n, _ := repo.CountSourceEvents(ctx, other, now-1500, now); n != 2 {
+	if n, _ := repo.CountSourceEvents(ctx, other, now-1500, now, 0); n != 2 {
 		t.Errorf("narrow range: %d, want 2 (inclusive bounds)", n)
 	}
-	if n, _ := repo.CountSourceEvents(ctx, internal.ID, now-60_000, now); n != 1 {
+	if n, _ := repo.CountSourceEvents(ctx, internal.ID, now-60_000, now, 0); n != 1 {
 		t.Errorf("internal source: %d, want 1 (alert.* audit excluded)", n)
 	}
-	if n, err := repo.CountSourceEvents(ctx, 987, now-60_000, now); err != nil || n != 0 {
+	if n, err := repo.CountSourceEvents(ctx, 987, now-60_000, now, 0); err != nil || n != 0 {
 		t.Errorf("unknown source: %d %v", n, err)
 	}
 }

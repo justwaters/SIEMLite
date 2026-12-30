@@ -150,6 +150,80 @@ func TestReportIsKeptButNotSentWhenEmailIsOff(t *testing.T) {
 	}
 }
 
+// "Run now" pressed while the schedule's own run was being made (it read the schedule before the
+// scheduled run moved it on) records its run but leaves when the schedule next runs alone: putting
+// back the time it read, already past, would make the next check run and email the report again.
+func TestManualRunDuringScheduledRunKeepsTheSchedule(t *testing.T) {
+	ctx := context.Background()
+	mail := &fakeMail{on: true}
+	s, repo := newService(t, mail)
+	now := time.Now()
+	sc, err := s.Validate(storage.ReportSchedule{Name: "Daily", Frequency: "daily", Hour: 8, CoversDays: 1, Recipients: "soc@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc.Enabled = true
+	sc.NextRun = now.Add(-time.Minute).UnixMilli() // due
+	if sc.ID, err = repo.CreateReportSchedule(ctx, sc, now.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	read, _ := repo.GetReportSchedule(ctx, sc.ID) // what "Run now" read, before the scheduled run finished
+	s.runDue(ctx)
+	moved, _ := repo.GetReportSchedule(ctx, sc.ID)
+	if moved.NextRun <= now.UnixMilli() {
+		t.Fatalf("the scheduled run didn't move the schedule on: %+v", moved)
+	}
+	if _, err := s.RunSchedule(ctx, read, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := repo.GetReportSchedule(ctx, sc.ID)
+	if got.NextRun != moved.NextRun || got.LastRun == 0 || !strings.Contains(got.LastStatus, "sent to") {
+		t.Errorf("after the manual run: next %d (want %d), %+v", got.NextRun, moved.NextRun, got)
+	}
+	s.runDue(ctx)
+	if runs, _ := repo.ReportRuns(ctx, 10); len(runs) != 2 || len(mail.sent) != 2 {
+		t.Errorf("%d reports made and %d emailed, want 2 of each (the scheduled one and the manual one)", len(runs), len(mail.sent))
+	}
+}
+
+// A schedule edited while its report is being made keeps the time the edit gave it: the run that
+// finishes afterwards doesn't put in the next time worked out from the old settings.
+func TestScheduleEditedDuringItsRunKeepsTheNewTime(t *testing.T) {
+	ctx := context.Background()
+	s, repo := newService(t, nil)
+	now := time.Now()
+	sc, err := s.Validate(storage.ReportSchedule{Name: "Daily", Frequency: "daily", Hour: 8, CoversDays: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc.Enabled = true
+	sc.NextRun = now.Add(-time.Minute).UnixMilli()
+	if sc.ID, err = repo.CreateReportSchedule(ctx, sc, now.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	due, _ := repo.DueReportSchedules(ctx, now.UnixMilli())
+	if len(due) != 1 {
+		t.Fatalf("due = %+v", due)
+	}
+	// The edit lands while the report is made: monthly on the 28th at 23:00.
+	edit := due[0]
+	edit.Frequency, edit.DayOfMonth, edit.Hour = "monthly", 28, 23
+	if edit, err = s.Validate(edit); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.UpdateReportSchedule(ctx, edit); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RunSchedule(ctx, due[0], "schedule"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := repo.GetReportSchedule(ctx, sc.ID)
+	if got.NextRun != edit.NextRun || got.Frequency != "monthly" || got.LastRun == 0 || got.LastStatus == "" {
+		t.Errorf("next run %d, want the edit's %d (the old settings give %d): %+v", got.NextRun, edit.NextRun,
+			NextRun(due[0], s.now(), s.loc).UnixMilli(), got)
+	}
+}
+
 func TestOnlyTheNewestReportsAreKept(t *testing.T) {
 	ctx := context.Background()
 	_, repo := newService(t, nil)

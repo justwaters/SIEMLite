@@ -138,9 +138,21 @@ func (r *Repository) DueReportSchedules(ctx context.Context, nowMs int64) ([]Rep
 	return out, rows.Err()
 }
 
-// MarkReportScheduleRan records a run of a schedule and when it runs next.
-func (r *Repository) MarkReportScheduleRan(ctx context.Context, id, ranMs, nextMs int64, status string) error {
-	_, err := r.db.Write.ExecContext(ctx, `UPDATE report_schedules SET last_run = ?, next_run = ?, last_status = ? WHERE id = ?`, ranMs, nextMs, status, id)
+// MarkReportScheduleRan records a scheduled run of a schedule (when, and how it went) and moves it on
+// from dueMs, the next run the report was made for, to nextMs. It moves only if next_run is still
+// dueMs: a schedule edited while its report was being made has a time worked out from its new
+// settings, and that time stands.
+func (r *Repository) MarkReportScheduleRan(ctx context.Context, id, ranMs, dueMs, nextMs int64, status string) error {
+	_, err := r.db.Write.ExecContext(ctx, `UPDATE report_schedules SET last_run = ?, last_status = ?,
+		next_run = CASE WHEN next_run = ? THEN ? ELSE next_run END WHERE id = ?`, ranMs, status, dueMs, nextMs, id)
+	return err
+}
+
+// RecordReportScheduleRun records a run of a schedule made by hand (Run now): when, and how it went.
+// When the schedule next runs is left as it is; writing back the time read before the report was made
+// could undo a scheduled run that moved it meanwhile, and run the schedule again.
+func (r *Repository) RecordReportScheduleRun(ctx context.Context, id, ranMs int64, status string) error {
+	_, err := r.db.Write.ExecContext(ctx, `UPDATE report_schedules SET last_run = ?, last_status = ? WHERE id = ?`, ranMs, status, id)
 	return err
 }
 

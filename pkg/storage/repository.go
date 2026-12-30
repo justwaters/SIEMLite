@@ -579,8 +579,11 @@ func condSQL(c Cond) (string, []any) {
 
 // DeleteOlderThan deletes events with timestamp < cutoffMs and returns how
 // many were removed: whole days by deleting their files, then up to limit
-// from the day the cutoff falls in. Callers loop until the result is below
-// limit.
+// from the day the cutoff falls in, then (while fewer than limit have gone)
+// up to limit not yet moved out of the main database. Callers loop until the
+// result is below limit, which means nothing older is left. Each delete of
+// rows is one batch of at most limit; whole days are files, which cost no
+// such transaction.
 func (r *Repository) DeleteOlderThan(ctx context.Context, cutoffMs int64, limit int) (int64, error) {
 	d := r.db.days
 	cutDay := dayOf(cutoffMs)
@@ -608,9 +611,10 @@ func (r *Repository) DeleteOlderThan(ctx context.Context, cutoffMs int64, limit 
 		}
 		total += n
 	}
-	if total > 0 {
-		return total, nil
-	}
+	// The day the cutoff falls in is trimmed in the same call: returning after
+	// the whole days, which are usually fewer events than limit, ended the
+	// caller's loop before it, and that day's older events stayed until the
+	// next run.
 	del := func(db *sql.DB) (int64, error) {
 		res, err := db.ExecContext(ctx, `DELETE FROM events WHERE id IN
 			(SELECT id FROM events WHERE timestamp < ? ORDER BY timestamp LIMIT ?)`, cutoffMs, limit)
@@ -622,11 +626,11 @@ func (r *Repository) DeleteOlderThan(ctx context.Context, cutoffMs int64, limit 
 	if s := d.shard(cutDay, false); s != nil && dayStart(cutDay) < cutoffMs {
 		w, err := s.writer(ctx)
 		if err != nil {
-			return 0, err
+			return total, err
 		}
 		n, err := del(w)
 		if err != nil {
-			return 0, err
+			return total, err
 		}
 		s.count.Store(-1)
 		total += n

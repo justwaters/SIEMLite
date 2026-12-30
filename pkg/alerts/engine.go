@@ -21,6 +21,10 @@ import (
 
 const checkpointKey = "alert_checkpoint"
 
+// clockSlack (ms) is how far ahead of the clock a close may be stamped and still count: the clock
+// may have been set back a little. One further ahead was made while the clock was wrong.
+const clockSlack = 60_000
+
 // Store is the storage the engine needs.
 type Store interface {
 	ListRules(ctx context.Context) ([]storage.Rule, error)
@@ -32,13 +36,14 @@ type Store interface {
 	RaiseAlerts(ctx context.Context, ru storage.Rule, raises []storage.AlertRaise, nowMs int64) ([]bool, error)
 	TravelLogins(ctx context.Context, ru storage.Rule, afterSeq, maxSeq int64) ([]storage.Login, error)
 	PreviousLogin(ctx context.Context, ru storage.Rule, user string, beforeMs, beforeSeq, lookbackMs int64) (*storage.Login, error)
-	CountSourceEvents(ctx context.Context, sourceID, from, to int64) (int64, error)
+	CountSourceEvents(ctx context.Context, sourceID, from, to, afterSeq int64) (int64, error)
 	ListSources(ctx context.Context) ([]storage.Source, error)
 	CountRuleEvents(ctx context.Context, ru storage.Rule, groupValue string, startMs, endMs int64) (int64, error)
 	AlertsOfRule(ctx context.Context, ruleID int64) ([]storage.Alert, error)
 	SetAlertCount(ctx context.Context, id, count, nowMs int64) error
 	SetAlertStatus(ctx context.Context, id int64, status, by, note string, nowMs int64) (*storage.Alert, error)
-	RaiseVolumeAlert(ctx context.Context, ru storage.Rule, count, first, last, nowMs int64) (bool, error)
+	RaiseVolumeAlert(ctx context.Context, ru storage.Rule, count, first, last, seen, nowMs int64) (bool, error)
+	LastVolumeClose(ctx context.Context, ruleID, latestMs int64) (storage.VolumeClose, error)
 	Setting(ctx context.Context, key, def string) (string, error)
 	SetSetting(ctx context.Context, key, value string) error
 }
@@ -209,7 +214,26 @@ func (e *Engine) checkVolume(ctx context.Context, rules []storage.Rule, now int6
 		if under && now-max(ru.UpdatedAt, e.started.UnixMilli()) < window {
 			continue
 		}
-		n, err := e.store.CountSourceEvents(ctx, *ru.SourceID, now-window, now)
+		// Closing an alert settles the burst or silence it was about, or the
+		// same one, still in the window, would open it again at every check.
+		// A "more than" rule counts only the events that arrived since the
+		// close, whatever time they carry; a "fewer than" rule waits a whole
+		// window after it, as after an edit. The clock is read again: the check
+		// may have been running for a while, and a close meanwhile isn't one
+		// from the future.
+		closed, err := e.store.LastVolumeClose(ctx, ru.ID, e.now().UnixMilli()+clockSlack)
+		if err != nil {
+			e.log.Warn("alert rule failed", "rule", ru.Name, "err", err)
+			continue
+		}
+		from, after := now-window, closed.Seq
+		if under {
+			if from <= closed.At {
+				continue
+			}
+			after = 0
+		}
+		n, err := e.store.CountSourceEvents(ctx, *ru.SourceID, from, now, after)
 		if err != nil {
 			e.log.Warn("alert rule failed", "rule", ru.Name, "err", err)
 			continue
@@ -217,7 +241,7 @@ func (e *Engine) checkVolume(ctx context.Context, rules []storage.Rule, now int6
 		if (under && n >= int64(ru.Threshold)) || (!under && n <= int64(ru.Threshold)) {
 			continue
 		}
-		opened, err := e.store.RaiseVolumeAlert(ctx, ru, n, now-window, now, now)
+		opened, err := e.store.RaiseVolumeAlert(ctx, ru, n, from, now, closed.Action, now)
 		if err != nil {
 			e.log.Warn("alert rule failed", "rule", ru.Name, "err", err)
 			continue
@@ -260,7 +284,7 @@ func (e *Engine) checkRule(ctx context.Context, ru storage.Rule, from, maxID, no
 			continue
 		}
 		raises = append(raises, storage.AlertRaise{Value: g.Value, NewCount: g.New, WindowCount: st.Count,
-			First: st.First, Last: max(st.Last, g.NewMax)})
+			First: st.First, Last: max(st.Last, g.NewMax), Counted: true, Floor: st.Floor})
 	}
 	if len(raises) == 0 {
 		return nil
