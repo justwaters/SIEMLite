@@ -160,11 +160,18 @@ var (
 	}
 	// Messages with text the client may choose on both sides of the address: the user name before
 	// it, a certificate's ID or a second user name after it. Only one place may look like sshd's.
-	sshdKeyLine    = regexp.MustCompile(`^(?:Failed|Accepted|Postponed|Partial) \S+ for `)
-	sshdKey        = regexp.MustCompile(`from ` + tok + ` port \d+ ssh\d: `)
+	sshdKeyLine = regexp.MustCompile(`^(?:Failed|Accepted|Postponed|Partial) \S+ for `)
+	sshdKey     = regexp.MustCompile(`from ` + tok + ` port \d+ ssh\d: `)
+	// The same messages, and the others that name a user, with something after them that sshd doesn't
+	// write (a forwarder's own fields, a patched sshd).
+	sshdUserLine   = regexp.MustCompile(`^(?:(?:Failed|Accepted|Postponed|Partial) \S+ for |(?:Invalid|Illegal) user |(?:maximum authentication attempts exceeded|(?:Disconnecting: )?Too many authentication failures) for )`)
+	sshdFromPort   = regexp.MustCompile(`\bfrom ` + tok + ` port \d+\b`)
 	sshdChangeLine = regexp.MustCompile(`^Disconnecting (?:invalid|authenticating) user `)
 	sshdChange     = regexp.MustCompile(tok + ` port \d+: Change of username or service not allowed: `)
 )
+
+// sshdCut is the shortest line a syslog relay cuts, less some room: past it, sshd's own address may be gone.
+const sshdCut = 900
 
 // sshdAddresses reads one of sshd's messages. ok is false when it isn't surely one: then a line that
 // isn't known to be from sshd is read as any other.
@@ -180,6 +187,12 @@ func sshdAddresses(msg string) (src, dst string, ok bool) {
 	}
 	if sshdChangeLine.MatchString(msg) {
 		return only(sshdChange, msg), "", true
+	}
+	// An ending we don't know: the address still counts when it is the only one. A user name can hold
+	// another, and then the line has none. (sshd cuts a user name at 100 characters, so its own
+	// address is there unless the whole line was cut.)
+	if len(msg) < sshdCut && sshdUserLine.MatchString(msg) && sshdFromPort.MatchString(msg) {
+		return only(sshdFromPort, msg), "", true
 	}
 	if m := sshdLead.FindStringSubmatch(msg); m != nil {
 		src = address(m[1])
