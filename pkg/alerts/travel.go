@@ -144,7 +144,7 @@ func (e *Engine) checkTravel(ctx context.Context, ru storage.Rule, from, maxID, 
 		if !bad {
 			continue
 		}
-		hits = append(hits, hit{a: storage.AlertRaise{Value: cur.User, NewCount: 1, WindowCount: 1, First: prev.TimeMs, Last: cur.TimeMs},
+		hits = append(hits, hit{a: storage.AlertRaise{Value: cur.User, NewCount: 1, WindowCount: 1, First: prev.TimeMs, Last: cur.TimeMs, Seq: cur.Seq},
 			note: travelDetail(*prev, cur, v), cur: cur})
 	}
 	if len(hits) == 0 {

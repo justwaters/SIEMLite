@@ -488,14 +488,14 @@ func TestCountSourceEvents(t *testing.T) {
 		src  int64
 		want int64
 	}{{a, 3}, {b, 7}, {a + b + 100, 0}} {
-		if got, err := repo.CountSourceEvents(ctx, tc.src, from, to); err != nil || got != tc.want {
+		if got, err := repo.CountSourceEvents(ctx, tc.src, from, to, 0); err != nil || got != tc.want {
 			t.Errorf("source %d: %d events, %v (want %d)", tc.src, got, err, tc.want)
 		}
 	}
-	if got, _ := repo.CountSourceEvents(ctx, a, now.Add(-30*time.Minute).UnixMilli(), to); got != 7 {
+	if got, _ := repo.CountSourceEvents(ctx, a, now.Add(-30*time.Minute).UnixMilli(), to, 0); got != 7 {
 		t.Errorf("a wider window = %d, want 7", got)
 	}
-	if got, _ := repo.CountSourceEvents(ctx, a, now.Add(-41*24*time.Hour).UnixMilli(), to); got != 12 {
+	if got, _ := repo.CountSourceEvents(ctx, a, now.Add(-41*24*time.Hour).UnixMilli(), to, 0); got != 12 {
 		t.Errorf("a window reaching the late batch = %d, want 12", got)
 	}
 }

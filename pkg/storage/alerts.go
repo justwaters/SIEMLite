@@ -223,10 +223,11 @@ func (r *Repository) GetRule(ctx context.Context, id int64) (*Rule, error) {
 	return ru, nil
 }
 
-// SaveRule creates (ID 0) or updates a rule and returns its id.
+// SaveRule creates (ID 0) or updates a rule and returns its id. Pointing a rule at another source,
+// or changing its kind, makes it watch something else: the alerts closed until then no longer hold
+// it back (see closeCounts). Any other edit leaves them settled.
 func (r *Repository) SaveRule(ctx context.Context, ru Rule, nowMs int64) (int64, error) {
 	var res sql.Result
-	var err error
 	if ru.Kind == "" {
 		ru.Kind = RuleMatch
 	}
@@ -236,18 +237,39 @@ func (r *Repository) SaveRule(ctx context.Context, ru Rule, nowMs int64) (int64,
 	if (ru.GroupBy != "src_ip" && ru.GroupBy != "dst_ip") || ru.IsRepeat() || ru.IsVolume() { // only an address can be blocked
 		ru.BlockListID = nil
 	}
+	kind := ru.Kind
 	if ru.IsRepeat() { // a repeat rule is always about one user; see repeatMark for how it is stored
 		ru.GroupBy = "user"
 		ru.Query, ru.Kind = encodeRepeat(ru.Kind, ru.Query), RuleMatch
 	}
+	tx, err := r.db.Write.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("save rule: %w", err)
+	}
+	defer tx.Rollback()
 	if ru.ID == 0 {
-		res, err = r.db.Write.ExecContext(ctx, `INSERT INTO alert_rules (name, description, enabled, severity, query, min_severity,
+		res, err = tx.ExecContext(ctx, `INSERT INTO alert_rules (name, description, enabled, severity, query, min_severity,
 			threat_only, source_id, group_by, threshold, window_minutes, builtin, created_at, updated_at, kind, block_list_id)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
 			ru.Name, ru.Description, ru.Enabled, ru.Severity, ru.Query, ru.MinSeverity, ru.ThreatOnly, ru.SourceID, ru.GroupBy,
 			ru.Threshold, ru.WindowMinutes, nowMs, nowMs, ru.Kind, ru.BlockListID)
 	} else {
-		res, err = r.db.Write.ExecContext(ctx, `UPDATE alert_rules SET name = ?, description = ?, enabled = ?, severity = ?,
+		old, oerr := scanRule(tx.QueryRowContext(ctx, `SELECT `+ruleCols+` FROM alert_rules WHERE id = ?`, ru.ID))
+		if errors.Is(oerr, sql.ErrNoRows) {
+			return 0, ErrRuleNotFound
+		}
+		if oerr != nil {
+			return 0, fmt.Errorf("save rule: %w", oerr)
+		}
+		// Going from every source to one, or back, is not another source: the events already covered
+		// are still among those the rule matches.
+		if old.Kind != kind || (old.SourceID != nil && ru.SourceID != nil && *old.SourceID != *ru.SourceID) {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value) SELECT ?, COALESCE(MAX(id), 0) FROM alert_actions WHERE true
+				ON CONFLICT (key) DO UPDATE SET value = excluded.value`, ruleRetargetedKey+strconv.FormatInt(ru.ID, 10)); err != nil {
+				return 0, fmt.Errorf("save rule: %w", err)
+			}
+		}
+		res, err = tx.ExecContext(ctx, `UPDATE alert_rules SET name = ?, description = ?, enabled = ?, severity = ?,
 			query = ?, min_severity = ?, threat_only = ?, source_id = ?, group_by = ?, threshold = ?, window_minutes = ?,
 			kind = ?, block_list_id = ?, updated_at = ? WHERE id = ?`,
 			ru.Name, ru.Description, ru.Enabled, ru.Severity, ru.Query, ru.MinSeverity, ru.ThreatOnly, ru.SourceID, ru.GroupBy,
@@ -260,10 +282,12 @@ func (r *Repository) SaveRule(ctx context.Context, ru Rule, nowMs int64) (int64,
 		return 0, fmt.Errorf("save rule: %w", err)
 	}
 	if ru.ID == 0 {
-		return res.LastInsertId()
+		if ru.ID, err = res.LastInsertId(); err != nil {
+			return 0, fmt.Errorf("save rule: %w", err)
+		}
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return 0, ErrRuleNotFound
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("save rule: %w", err)
 	}
 	return ru.ID, nil
 }
@@ -674,8 +698,8 @@ func (r *Repository) WindowCounts(ctx context.Context, ru Rule, groups []RuleGro
 // arrival number it was closed at: events numbered up to it don't count
 // towards a new alert.
 func (r *Repository) closedFloors(ctx context.Context, ruleID int64) (map[string]int64, error) {
-	rows, err := r.db.Read.QueryContext(ctx, `SELECT group_value, MAX(closed_seq) FROM alerts
-		WHERE rule_id = ? AND status = 'closed' AND closed_seq > 0 GROUP BY group_value`, ruleID)
+	rows, err := r.db.Read.QueryContext(ctx, `SELECT group_value, MAX(closed_seq) FROM alerts a
+		WHERE rule_id = ? AND status = 'closed' AND closed_seq > 0 AND `+closeCounts+` GROUP BY group_value`, ruleID)
 	if err != nil {
 		return nil, err
 	}
@@ -819,9 +843,12 @@ type AlertRaise struct {
 	// rule's threshold and no alert of the group was closed after Floor: one closed while the check
 	// ran covered the events it counted (they had all arrived by then), so nothing opens from them,
 	// and the next check counts from the new floor. Improbable travel, whose alerts are not counts,
-	// leaves it false.
+	// leaves it false and sets Seq.
 	Counted bool
 	Floor   int64
+	// Seq is the arrival number of the one event the raise is about (an improbable travel sign-in),
+	// 0 for a count. No alert opens for one that had arrived when an alert of the group was closed.
+	Seq int64
 }
 
 // RaiseAlerts raises a rule's alerts for several groups in one transaction, so
@@ -863,16 +890,20 @@ func raiseAlertTx(ctx context.Context, tx *sql.Tx, ru Rule, a AlertRaise, nowMs 
 	case errors.Is(err, sql.ErrNoRows):
 		// The check may have counted the group while its alert was open (so below the threshold, only
 		// to add to it), or before an alert of the group was closed: see AlertRaise.Counted.
-		if a.Counted {
-			if a.WindowCount < int64(ru.Threshold) {
-				return false, nil
+		if a.Counted && a.WindowCount < int64(ru.Threshold) {
+			return false, nil
+		}
+		if a.Counted || a.Seq > 0 {
+			after := a.Floor
+			if !a.Counted {
+				after = a.Seq - 1
 			}
-			var closedSince bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM alerts WHERE rule_id = ? AND group_value = ?
-				AND status = 'closed' AND closed_seq > ?)`, ru.ID, a.Value, a.Floor).Scan(&closedSince); err != nil {
+			var covered bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM alerts a WHERE rule_id = ? AND group_value = ?
+				AND status = 'closed' AND closed_seq > ? AND `+closeCounts+`)`, ru.ID, a.Value, after).Scan(&covered); err != nil {
 				return false, fmt.Errorf("raise alert: %w", err)
 			}
-			if closedSince {
+			if covered {
 				return false, nil
 			}
 		}
@@ -889,8 +920,9 @@ func raiseAlertTx(ctx context.Context, tx *sql.Tx, ru Rule, a AlertRaise, nowMs 
 
 // CountSourceEvents counts the events a source has in [from, to] (event
 // times, in milliseconds). Events stored under their real date count where
-// they belong, so a batch of old logs doesn't look like a burst now.
-func (r *Repository) CountSourceEvents(ctx context.Context, sourceID, from, to int64) (int64, error) {
+// they belong, so a batch of old logs doesn't look like a burst now. Only the
+// events that arrived after afterSeq count (0 for all of them).
+func (r *Repository) CountSourceEvents(ctx context.Context, sourceID, from, to, afterSeq int64) (int64, error) {
 	d := r.db.days
 	d.move.RLock()
 	defer d.move.RUnlock()
@@ -902,6 +934,9 @@ func (r *Repository) CountSourceEvents(ctx context.Context, sourceID, from, to i
 		}
 		where := []string{"e.source_id = ?", "e.timestamp >= ?", "e.timestamp <= ?"}
 		args := []any{sourceID, from, to}
+		if afterSeq > 0 {
+			where, args = append(where, s.seqCol()+" > ?"), append(args, afterSeq)
+		}
 		cond, a, err := r.selfAlertGuard(ctx)
 		if err != nil {
 			return 0, err
@@ -921,20 +956,45 @@ func (r *Repository) CountSourceEvents(ctx context.Context, sourceID, from, to i
 	return total, nil
 }
 
-// alertClosedAt is the SQL for when alert a was last closed: the time of its last "closed" action,
-// or, for an alert closed before actions were kept, when it last changed (nothing changes a closed
-// alert of a volume rule).
-const alertClosedAt = `COALESCE((SELECT MAX(x.at) FROM alert_actions x WHERE x.alert_id = a.id AND x.status = 'closed'), a.updated_at)`
+// ruleRetargetedKey, followed by a rule's id, is the setting that holds the last alert action there
+// was when the rule was pointed at another source or changed kind (see SaveRule). Closes up to it
+// were about something else, so they don't hold back what the rule watches now.
+const ruleRetargetedKey = "alert_rule_retargeted:"
 
-// LastAlertClosed returns when the most recently closed of a rule's alerts was closed (ms), or 0
-// when none of them is closed. A volume rule counts from there: see RaiseVolumeAlert.
-func (r *Repository) LastAlertClosed(ctx context.Context, ruleID int64) (int64, error) {
-	var at int64
-	if err := r.db.Read.QueryRowContext(ctx, `SELECT COALESCE(MAX(`+alertClosedAt+`), 0) FROM alerts a
-		WHERE a.rule_id = ? AND a.status = 'closed'`, ruleID).Scan(&at); err != nil {
-		return 0, fmt.Errorf("last closed alert: %w", err)
+// lastCloseID is the SQL for the number of alert a's last "closed" action; 0 for an alert closed
+// before actions were kept.
+const lastCloseID = `COALESCE((SELECT MAX(x.id) FROM alert_actions x WHERE x.alert_id = a.id AND x.status = 'closed'), 0)`
+
+// closeCounts is the SQL for whether the close of alert a still counts for its rule: it came after
+// the rule last changed source or kind, or the rule never did.
+const closeCounts = lastCloseID + ` > COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = '` + ruleRetargetedKey + `' || a.rule_id), -1)`
+
+// VolumeClose is what the closed alerts of a volume rule have settled.
+type VolumeClose struct {
+	// Seq is the highest arrival number an alert was closed at: a "more than" rule counts only the
+	// events that arrived after it. 0 when there is none, or the alert was closed before SIEMLite
+	// kept the number (nothing is held back then).
+	Seq int64
+	// At is when an alert was last closed (ms), 0 for never. A "fewer than" rule waits a window from it.
+	At int64
+	// Action is the rule's last close, whatever it was about: a later one happened since this was read.
+	Action int64
+}
+
+// LastVolumeClose returns what the closed alerts of a volume rule have settled. Closes from before
+// the rule was pointed at another source (or changed kind) don't count, nor, for At, does one
+// stamped after latestMs: the clock was wrong then, and waiting for it could silence the rule for
+// as long as it was off.
+func (r *Repository) LastVolumeClose(ctx context.Context, ruleID, latestMs int64) (VolumeClose, error) {
+	var c VolumeClose
+	if err := r.db.Read.QueryRowContext(ctx, `SELECT COALESCE(MAX(CASE WHEN counts THEN closed_seq END), 0),
+		COALESCE(MAX(CASE WHEN counts AND at <= ? THEN at END), 0), COALESCE(MAX(action), 0)
+		FROM (SELECT c.closed_seq, c.action, c.counts, COALESCE((SELECT x.at FROM alert_actions x WHERE x.id = c.action), c.updated_at) AS at
+			FROM (SELECT a.closed_seq, a.updated_at, `+lastCloseID+` AS action, `+closeCounts+` AS counts
+				FROM alerts a WHERE a.rule_id = ? AND a.status = 'closed') c)`, latestMs, ruleID).Scan(&c.Seq, &c.At, &c.Action); err != nil {
+		return c, fmt.Errorf("last closed alert: %w", err)
 	}
-	return at, nil
+	return c, nil
 }
 
 // RaiseVolumeAlert records that a volume rule's condition holds, with the
@@ -942,12 +1002,12 @@ func (r *Repository) LastAlertClosed(ctx context.Context, ruleID int64) (int64, 
 // for the rule is updated (keeping the peak of a "more than" rule and the
 // lowest of a "fewer than" rule) instead of opening another.
 //
-// A closed alert settled the burst or silence it was about, so the engine
-// counts only after the rule's last close (LastAlertClosed). If an alert of the
-// rule was closed at or after first anyway, it was closed while the check ran
-// and covered part of what was counted: no alert opens, and the next check
-// counts from that close.
-func (r *Repository) RaiseVolumeAlert(ctx context.Context, ru Rule, count, first, last, nowMs int64) (opened bool, err error) {
+// seen is the rule's last close when the events were counted (VolumeClose.Action).
+// If an alert of the rule has been closed since, it covered what was counted: no
+// alert opens, and the next check counts from that close. (Its arrival number
+// wouldn't tell for a silence, in which no event arrives, nor its time if the
+// clock was set back.)
+func (r *Repository) RaiseVolumeAlert(ctx context.Context, ru Rule, count, first, last, seen, nowMs int64) (opened bool, err error) {
 	tx, err := r.db.Write.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -966,7 +1026,7 @@ func (r *Repository) RaiseVolumeAlert(ctx context.Context, ru Rule, count, first
 	case errors.Is(err, sql.ErrNoRows):
 		var closedSince bool
 		if err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM alerts a WHERE a.rule_id = ? AND a.status = 'closed'
-			AND `+alertClosedAt+` >= ?)`, ru.ID, first).Scan(&closedSince); err != nil || closedSince {
+			AND `+lastCloseID+` > ?)`, ru.ID, seen).Scan(&closedSince); err != nil || closedSince {
 			break
 		}
 		opened = true
