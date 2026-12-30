@@ -253,6 +253,9 @@ func nginxAddress(msg string) string {
 	}
 	before := msg[:m[0]]
 	if nginxAuth.MatchString(before) {
+		if !strings.HasPrefix(msg[m[1]:], ", ") {
+			return "" // cut here, perhaps in the middle of the address
+		}
 		return address(msg[m[2]:m[3]])
 	}
 	if !strings.Contains(before, `"`) && !strings.Contains(before, "[lua]") && !strings.Contains(before, "js: ") {

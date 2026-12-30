@@ -24,3 +24,19 @@ func TestNginxSignInKeepsItsSource(t *testing.T) {
 		}
 	}
 }
+
+// A long user name can have the line cut in the middle of the address: part of one is no source.
+func TestNginxSignInCutInTheAddress(t *testing.T) {
+	const client = "198.51.100.99"
+	for _, n := range []int{10, 900, 1950} {
+		l := `2026/12/21 10:00:00 [error] 7#7: *1 user "` + strings.Repeat("a", n) + `": password mismatch, client: ` + client
+		for cut := 0; cut < len(client); cut++ {
+			if got := srcOf(l[:len(l)-cut]); got != "" {
+				t.Errorf("name of %d, %d cut: source = %q", n, cut, got)
+			}
+		}
+		if got := srcOf(l + `, server: _`); got != client {
+			t.Errorf("name of %d: source = %q", n, got)
+		}
+	}
+}
