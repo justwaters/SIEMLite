@@ -4,6 +4,7 @@ package storage
 
 import (
 	"os"
+	"path/filepath"
 	"syscall"
 )
 
@@ -33,4 +34,28 @@ func madeByUs(f *os.File) bool {
 	}
 	st, ok := info.Sys().(*syscall.Stat_t)
 	return ok && int(st.Uid) == os.Geteuid()
+}
+
+// onlyRootWrites reports whether nobody but root can change what dir, or any folder on the way to
+// it, holds: each is a real folder of root's that others can't write to, or only add to (/tmp).
+func onlyRootWrites(dir string) bool {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return false
+	}
+	for {
+		info, err := os.Lstat(dir)
+		if err != nil || !info.IsDir() {
+			return false
+		}
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || st.Uid != 0 || info.Mode().Perm()&0o022 != 0 && info.Mode()&os.ModeSticky == 0 {
+			return false
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return true
+		}
+		dir = up
+	}
 }

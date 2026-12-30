@@ -60,10 +60,11 @@ func makeFolder(path string) error {
 // tighten sets the mode of path and its -wal and -shm files to 0600 where they exist.
 func tighten(path string) {
 	if geteuid() == 0 {
-		// As root in another user's folder, that user could swap in a link to any file. Leave it to the
-		// service, which runs as that user and does this itself. (Opening the file to check it first
-		// would be no better: closing it again drops SQLite's locks on it.)
-		if uid, _, ok := folderOwner(filepath.Dir(path)); ok && uid != 0 {
+		// As root, a folder another user can write to (or change the way to) could have a link to any
+		// file swapped in. Leave those to the service, which runs as that user and does this itself.
+		// (Opening the file to check it first would be no better: closing it again drops SQLite's
+		// locks on it.)
+		if !onlyRootWrites(filepath.Dir(path)) {
 			return
 		}
 	}

@@ -73,6 +73,12 @@ func TestRootLeavesSwappedInFilesAlone(t *testing.T) {
 		}
 		f.Close()
 	}
+	if !onlyRootWrites("/usr/bin") {
+		t.Error("/usr/bin is not root's alone")
+	}
+	if os.Geteuid() != 0 && onlyRootWrites(dir) {
+		t.Error("a folder of this user's counts as root's")
+	}
 	oldEuid := geteuid
 	t.Cleanup(func() { geteuid = oldEuid })
 	geteuid = func() int { return 0 }
