@@ -143,7 +143,8 @@ func (a *Authenticator) Login(ctx context.Context, remote, username, password st
 	}
 	// Each attempt is counted before it is checked, in one step, so guesses sent
 	// in parallel can't all pass the limit before the first failure is recorded.
-	if !a.limiter.take(remote) {
+	window, ok := a.limiter.takeIn(remote)
+	if !ok {
 		return "", nil, ErrTooManyAttempts
 	}
 	u, hash, err := a.repo.GetUserForLogin(ctx, username)
@@ -158,7 +159,7 @@ func (a *Authenticator) Login(ctx context.Context, remote, username, password st
 	// The address's attempt is noted against this account, so that signing in
 	// to it forgives only the attempts on it (see below).
 	accountID := strconv.FormatInt(u.ID, 10)
-	a.limiter.note(remote, accountID)
+	a.limiter.note(remote, window, accountID)
 	// Only real accounts are counted per account: counting made-up names would
 	// let a flood of them push a real account's entry out of the table.
 	// At the account's limit the answer and the time taken match an unknown
@@ -183,7 +184,7 @@ func (a *Authenticator) Login(ctx context.Context, remote, username, password st
 	// account, and only those: its guesses at other accounts stay counted, or
 	// someone could guess at colleagues' passwords without ever reaching the
 	// address's limit by signing in to their own account between guesses.
-	a.limiter.forgive(remote, accountID)
+	a.limiter.forgive(remote, window, accountID)
 	a.accounts.reset(account)
 
 	if token, err = a.StartSession(ctx, u); err != nil {
@@ -369,22 +370,30 @@ func (l *loginLimiter) allow(key string) bool {
 // ahead; reset (an account's) or forgive (an address's attempts on one
 // account) takes them back once one succeeds.
 func (l *loginLimiter) take(key string) bool {
+	_, ok := l.takeIn(key)
+	return ok
+}
+
+// takeIn is take, and also returns the window the attempt was counted in, for
+// note and forgive: by the time they run, key may have started a new one.
+func (l *loginLimiter) takeIn(key string) (*attempts, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
 	e, ok := l.entries[key]
 	if ok && now.Sub(e.first) <= failureWindow {
 		if e.count >= l.max {
-			return false
+			return nil, false
 		}
 		e.count++
-		return true
+		return e, true
 	}
 	if !ok && len(l.entries) >= maxEntries {
 		l.makeRoom(now)
 	}
-	l.entries[key] = &attempts{count: 1, first: now}
-	return true
+	e = &attempts{count: 1, first: now}
+	l.entries[key] = e
+	return e, true
 }
 
 func (l *loginLimiter) fail(key string) {
@@ -431,32 +440,32 @@ func (l *loginLimiter) reset(key string) {
 	delete(l.entries, key)
 }
 
-// note records that the attempt just taken for key was on account.
-func (l *loginLimiter) note(key, account string) {
+// note records that the attempt takeIn counted in window w was on account. It
+// does nothing once key has moved on to another window.
+func (l *loginLimiter) note(key string, w *attempts, account string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	e, ok := l.entries[key]
-	if !ok || time.Since(e.first) > failureWindow {
+	if l.entries[key] != w {
 		return
 	}
-	if e.on == nil {
-		e.on = map[string]int{}
+	if w.on == nil {
+		w.on = map[string]int{}
 	}
-	e.on[account]++
+	w.on[account]++
 }
 
-// forgive takes back key's attempts on account (noted this window), after
-// one of them succeeded. Its attempts on anything else stay counted.
-func (l *loginLimiter) forgive(key, account string) {
+// forgive takes back key's attempts on account noted in window w, after one of
+// them succeeded. Its attempts on anything else, and in a later window, stay
+// counted.
+func (l *loginLimiter) forgive(key string, w *attempts, account string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	e, ok := l.entries[key]
-	if !ok {
+	if l.entries[key] != w {
 		return
 	}
-	e.count -= e.on[account]
-	delete(e.on, account)
-	if e.count <= 0 {
+	w.count -= w.on[account]
+	delete(w.on, account)
+	if w.count <= 0 {
 		delete(l.entries, key)
 	}
 }

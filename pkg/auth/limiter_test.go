@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -138,5 +139,25 @@ func TestOwnTyposAreForgiven(t *testing.T) {
 		if _, _, err := a.Login(ctx, addr, "alice", "correct horse battery"); err != nil {
 			t.Fatalf("round %d: the right password after typos: %v", round, err)
 		}
+	}
+}
+
+// TestForgiveStaysInItsWindow: an attempt counted just before its address's window ended is noted, and forgiven, only
+// there. It used to take a count off the next window, so another account's failures in it could be forgiven.
+func TestForgiveStaysInItsWindow(t *testing.T) {
+	l := newLoginLimiter(maxFailures)
+	const addr = "192.0.2.68"
+	old, _ := l.takeIn(addr) // mallory's own attempt, not noted yet
+	l.entries[addr].first = time.Now().Add(-failureWindow - time.Second)
+	next, _ := l.takeIn(addr) // a guess at alice starts a new window
+	l.note(addr, next, "alice")
+	l.note(addr, old, "mallory")
+	l.forgive(addr, old, "mallory")
+	if e := l.entries[addr]; e != next || e.count != 1 || e.on["alice"] != 1 || len(e.on) != 1 {
+		t.Errorf("the new window after an old attempt was forgiven = %+v, want alice's one failure", e)
+	}
+	l.forgive(addr, next, "alice")
+	if l.size() != 0 {
+		t.Error("an attempt wasn't forgiven in its own window")
 	}
 }
