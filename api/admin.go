@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -467,8 +468,8 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	if req.Limited != nil {
 		limited = *req.Limited
 	}
-	limited = limited && role != auth.RoleAdmin
-	if limited && len(req.Sources) == 0 {
+	// An admin's limit is kept for if they are made Standard, as in handleUpdateUser.
+	if role != auth.RoleAdmin && limited && len(req.Sources) == 0 {
 		writeError(w, http.StatusBadRequest, errNoSources)
 		return
 	}
@@ -487,16 +488,40 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "set user sources", err)
 		return
 	}
-	s.deps.Logger.Info("user created", "user", req.Username, "role", role, "limited", limited, "by", auth.FromContext(r.Context()).Name)
-	s.audit(r, audit.Entry{Action: "user.create", Class: audit.AccountChange,
+	sees := limited && role != auth.RoleAdmin // what they can see now
+	s.deps.Logger.Info("user created", "user", req.Username, "role", role, "limited", sees, "by", auth.FromContext(r.Context()).Name)
+	entry := audit.Entry{Action: "user.create", Class: audit.AccountChange,
 		Message: fmt.Sprintf("%s added the %s user %s", auth.FromContext(r.Context()).Name, role, req.Username),
-		Fields:  map[string]string{"target": req.Username, "role": role, "limited": strconv.FormatBool(limited)}})
+		Fields:  map[string]string{"target": req.Username, "role": role, "limited": strconv.FormatBool(sees)}}
 	u, err := s.deps.Repo.GetUser(r.Context(), id)
+	if err == nil {
+		auditKeptLimit(&entry, &storage.User{}, u)
+	}
+	s.audit(r, entry)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "the user was created and has since been removed")
 		return
 	}
 	writeJSON(w, http.StatusCreated, u)
+}
+
+// auditKeptLimit adds to e the limit stored for an admin, if this change set or
+// cleared it: it has no effect while they are an admin, but decides what they
+// see if they are made Standard again.
+func auditKeptLimit(e *audit.Entry, before, after *storage.User) {
+	if after.Role != auth.RoleAdmin || before.Limited == after.Limited && (!after.Limited || slices.Equal(before.Sources, after.Sources)) {
+		return
+	}
+	kept, ids := "every source", []string{}
+	if after.Limited {
+		for _, id := range after.Sources {
+			ids = append(ids, strconv.FormatInt(id, 10))
+		}
+		kept = fmt.Sprintf("limited to %d sources", len(ids))
+	}
+	e.Message += " (if made standard: " + kept + ")"
+	e.Fields["kept_limited"] = strconv.FormatBool(after.Limited)
+	e.Fields["kept_sources"] = strings.Join(ids, ",")
 }
 
 // handleUpdateUser changes a user's role, limit or sources. Fields left out
@@ -563,10 +588,12 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sees := limited && role != auth.RoleAdmin // what they can see now
-	s.audit(r, audit.Entry{Action: "user.update", Class: audit.AccountChange, Severity: 2,
+	entry := audit.Entry{Action: "user.update", Class: audit.AccountChange, Severity: 2,
 		Message: fmt.Sprintf("%s changed %s's access: %s, %s", auth.FromContext(r.Context()).Name, u.Username, role,
 			map[bool]string{true: fmt.Sprintf("limited to %d sources", len(sources)), false: "every source"}[sees]),
-		Fields: map[string]string{"target": u.Username, "role": role, "limited": strconv.FormatBool(sees)}})
+		Fields: map[string]string{"target": u.Username, "role": role, "limited": strconv.FormatBool(sees)}}
+	auditKeptLimit(&entry, cur, u)
+	s.audit(r, entry)
 	s.deps.Logger.Info("user access changed", "user", u.Username, "role", role, "limited", sees,
 		"sources", len(sources), "by", auth.FromContext(r.Context()).Name)
 	writeJSON(w, http.StatusOK, u)

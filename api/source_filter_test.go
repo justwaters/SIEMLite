@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"sort"
@@ -296,5 +297,53 @@ func TestAdminRoleKeepsTheSourceLimitForLater(t *testing.T) {
 	patch(map[string]any{"role": "standard", "limited": false})
 	if s := got(); s != all {
 		t.Errorf("made Standard seeing every source, sam sees %q", s)
+	}
+}
+
+// TestAnAdminsKeptLimitIsAudited: an admin's stored limit has no effect until they are made Standard, so changing or
+// clearing it is recorded; and an admin made with a limit keeps it for then.
+func TestAnAdminsKeptLimitIsAudited(t *testing.T) {
+	f := newSourceFilterEnv(t)
+	var ada storage.User
+	if code := f.call(f.root, "POST", "/api/v1/users", map[string]any{"username": "ada", "password": password, "role": "admin",
+		"limited": true, "sources": []int64{f.ids[0]}}, &ada, nil); code != 201 {
+		t.Fatalf("create ada = %d", code)
+	}
+	if ada.Role != "admin" || !ada.Limited || len(ada.Sources) != 1 {
+		t.Errorf("an admin made with a limit = %+v, want it kept", ada)
+	}
+	patch := func(body map[string]any) (u storage.User) {
+		t.Helper()
+		if code := f.call(f.root, "PATCH", fmt.Sprintf("/api/v1/users/%d", ada.ID), body, &u, nil); code != 200 {
+			t.Fatalf("PATCH %v = %d", body, code)
+		}
+		return u
+	}
+	patch(map[string]any{"role": "admin"}) // nothing kept changes, so nothing is said
+	if u := patch(map[string]any{"role": "standard"}); !u.Limited || len(u.Sources) != 1 || u.Sources[0] != f.ids[0] {
+		t.Errorf("made Standard = %+v, want limited to alpha", u)
+	}
+	patch(map[string]any{"role": "admin"})
+	patch(map[string]any{"sources": []int64{f.ids[2], f.ids[1]}})
+	patch(map[string]any{"limited": false})
+	f.worker.Drain(context.Background())
+
+	var res search.Result
+	f.call(f.root, "GET", "/api/v1/search?limit=1000&q=ada", nil, &res, nil)
+	got := map[string]int{}
+	for _, ev := range res.Events {
+		if strings.HasPrefix(ev.Message, "root ") {
+			got[ev.Message]++
+		}
+	}
+	want := map[string]int{
+		"root added the admin user ada (if made standard: limited to 1 sources)":                  1,
+		"root changed ada's access: admin, every source":                                          2,
+		"root changed ada's access: standard, limited to 1 sources":                               1,
+		"root changed ada's access: admin, every source (if made standard: limited to 2 sources)": 1,
+		"root changed ada's access: admin, every source (if made standard: every source)":         1,
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("audit log = %v\nwant %v", got, want)
 	}
 }
