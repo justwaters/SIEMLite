@@ -234,6 +234,9 @@ func pamAddress(msg string) string {
 var (
 	nginxError  = regexp.MustCompile(`^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d \[\w+\] \d+#\d+: `)
 	nginxClient = regexp.MustCompile(`, client: ([^\s,]+)`)
+	// A failed basic-auth sign-in, up to nginx's own ", client: ". The user name ends at the first
+	// colon the client sent, so it can't hold a ", client: " of its own.
+	nginxAuth = regexp.MustCompile(`^\S+ \S+ \[\w+\] \d+#\d+: (?:\*\d+ )?user "[^:]*"(?:: password mismatch| was not found in "[^"]*")$`)
 )
 
 // nginxCut is about how long an error line may be before nginx cuts it (at 2048 bytes).
@@ -249,6 +252,9 @@ func nginxAddress(msg string) string {
 		return ""
 	}
 	before := msg[:m[0]]
+	if nginxAuth.MatchString(before) {
+		return address(msg[m[2]:m[3]])
+	}
 	if !strings.Contains(before, `"`) && !strings.Contains(before, "[lua]") && !strings.Contains(before, "js: ") {
 		return address(msg[m[2]:m[3]])
 	}
