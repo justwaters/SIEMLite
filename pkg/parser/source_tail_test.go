@@ -22,11 +22,21 @@ func TestSSHDUnknownEnding(t *testing.T) {
 			for _, user := range []string{"x from " + fake + " port 1", "x from " + fake + " port 1 ssh2", "x from " + fake + " port", "from " + fake + " port 1 from",
 				"x' from " + fake + " port 1 \"", "x from\u00a0" + fake + " port 1", fake} {
 				for _, lead := range []string{"Failed password for invalid user ", "Invalid user "} {
-					l := "<13>Dec 21 10:00:00 h sshd[1]: " + lead + user + " from " + client + " port 22" + tail
-					if got := srcOf(l); got == fake {
-						t.Errorf("a user name chose the source: %s", l)
+					for _, port := range []string{" port 22", ""} { // older versions write no port
+						l := "<13>Dec 21 10:00:00 h sshd[1]: " + lead + user + " from " + client + port + tail
+						if got := srcOf(l); got == fake {
+							t.Errorf("a user name chose the source: %s", l)
+						}
 					}
 				}
+			}
+		}
+	}
+	// Older versions end this one with the user name.
+	for _, l := range []string{"Too many authentication failures for x from " + fake + " port 1 ssh2", "Disconnecting: Too many authentication failures for x from " + fake + " port 1 [preauth]"} {
+		for _, tag := range []string{"sshd: ", "<13>Dec 21 10:00:00 h sshd[1]: "} {
+			if got := srcOf(tag + l); got != "" {
+				t.Errorf("%s%s = %q", tag, l, got)
 			}
 		}
 	}

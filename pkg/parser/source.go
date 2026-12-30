@@ -149,7 +149,7 @@ var (
 	// Messages that name the user, then the address at the very end.
 	sshdEnd = []*regexp.Regexp{
 		regexp.MustCompile(`^(?:Failed|Accepted|Postponed|Partial) \S+ for .* from ` + tok + ` port \d+` + sshdTail),
-		regexp.MustCompile(`^(?:maximum authentication attempts exceeded|(?:Disconnecting: )?Too many authentication failures) for .* from ` + tok + ` port \d+` + sshdTail),
+		regexp.MustCompile(`^maximum authentication attempts exceeded for .* from ` + tok + ` port \d+` + sshdTail),
 		regexp.MustCompile(`^(?:Invalid|Illegal) user .* ?from ` + tok + `(?: port \d+)?` + sshdTail),
 		regexp.MustCompile(`^PAM: .* for .* from ` + tok + sshdTail),
 		regexp.MustCompile(`^(?:Connection (?:closed|reset) by|Disconnected from|Connection from|Timeout, client not responding from)(?: invalid| authenticating)? user .* ` + tok + ` port \d+` + sshdTail),
@@ -164,8 +164,10 @@ var (
 	sshdKey     = regexp.MustCompile(`from ` + tok + ` port \d+ ssh\d: `)
 	// The same messages, and the others that name a user, with something after them that sshd doesn't
 	// write (a forwarder's own fields, a patched sshd).
-	sshdUserLine   = regexp.MustCompile(`^(?:(?:Failed|Accepted|Postponed|Partial) \S+ for |(?:Invalid|Illegal) user |(?:maximum authentication attempts exceeded|(?:Disconnecting: )?Too many authentication failures) for )`)
-	sshdFromPort   = regexp.MustCompile(`\bfrom ` + tok + ` port \d+\b`)
+	sshdUserLine = regexp.MustCompile(`^(?:(?:Failed|Accepted|Postponed|Partial) \S+ for |(?:Invalid|Illegal) user |maximum authentication attempts exceeded for )`)
+	// Ends with the user name in older versions, so an address in it is the client's.
+	sshdTooMany    = regexp.MustCompile(`^(?:Disconnecting: )?Too many authentication failures for `)
+	sshdFrom       = regexp.MustCompile(`\bfrom ` + tok)
 	sshdChangeLine = regexp.MustCompile(`^Disconnecting (?:invalid|authenticating) user `)
 	sshdChange     = regexp.MustCompile(tok + ` port \d+: Change of username or service not allowed: `)
 )
@@ -191,8 +193,12 @@ func sshdAddresses(msg string) (src, dst string, ok bool) {
 	// An ending we don't know: the address still counts when it is the only one. A user name can hold
 	// another, and then the line has none. (sshd cuts a user name at 100 characters, so its own
 	// address is there unless the whole line was cut.)
-	if len(msg) < sshdCut && sshdUserLine.MatchString(msg) && sshdFromPort.MatchString(msg) {
-		return only(sshdFromPort, msg), "", true
+	// (Older versions write no port, so "from" and any word counts as a place.)
+	if len(msg) < sshdCut && sshdUserLine.MatchString(msg) && sshdFrom.MatchString(msg) {
+		return only(sshdFrom, msg), "", true
+	}
+	if sshdTooMany.MatchString(msg) {
+		return "", "", true
 	}
 	if m := sshdLead.FindStringSubmatch(msg); m != nil {
 		src = address(m[1])
