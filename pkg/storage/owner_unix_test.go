@@ -76,6 +76,9 @@ func TestRootLeavesSwappedInFilesAlone(t *testing.T) {
 	if !onlyRootWrites("/usr/bin") {
 		t.Error("/usr/bin is not root's alone")
 	}
+	if tmp, err := filepath.EvalSymlinks("/tmp"); err == nil && onlyRootWrites(tmp) {
+		t.Error("anyone can put a link in /tmp")
+	}
 	if os.Geteuid() != 0 && onlyRootWrites(dir) {
 		t.Error("a folder of this user's counts as root's")
 	}

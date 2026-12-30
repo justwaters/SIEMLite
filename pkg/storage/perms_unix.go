@@ -37,19 +37,19 @@ func madeByUs(f *os.File) bool {
 }
 
 // onlyRootWrites reports whether nobody but root can change what dir, or any folder on the way to
-// it, holds: each is a real folder of root's that others can't write to, or only add to (/tmp).
+// it, holds: each is a real folder of root's that others can't write to. On the way there it may be one they can only add to (/tmp).
 func onlyRootWrites(dir string) bool {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return false
 	}
-	for {
+	for holds := true; ; holds = false { // the first is the one that holds the files
 		info, err := os.Lstat(dir)
 		if err != nil || !info.IsDir() {
 			return false
 		}
 		st, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || st.Uid != 0 || info.Mode().Perm()&0o022 != 0 && info.Mode()&os.ModeSticky == 0 {
+		if !ok || st.Uid != 0 || info.Mode().Perm()&0o022 != 0 && (holds || info.Mode()&os.ModeSticky == 0) {
 			return false
 		}
 		up := filepath.Dir(dir)
