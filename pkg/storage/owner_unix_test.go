@@ -49,3 +49,39 @@ func TestFilesMadeAsRootGetTheFoldersOwner(t *testing.T) {
 		t.Errorf("not root: %v", got)
 	}
 }
+
+// The service's user can write to the data folder, so as root nothing it swaps in there is touched: a
+// link in place of a new folder, somebody else's file, or a link in place of a database file.
+func TestRootLeavesSwappedInFilesAlone(t *testing.T) {
+	dir := t.TempDir()
+	file, link := filepath.Join(dir, "file"), filepath.Join(dir, "link")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{file, link} {
+		if f, err := openFolder(p); err == nil {
+			f.Close()
+			t.Errorf("%s was opened as a folder", filepath.Base(p))
+		}
+	}
+	if f, err := os.Open("/etc/hosts"); err == nil && os.Geteuid() != 0 {
+		if madeByUs(f) {
+			t.Error("root's file counts as made by this process")
+		}
+		f.Close()
+	}
+	oldEuid := geteuid
+	t.Cleanup(func() { geteuid = oldEuid })
+	geteuid = func() int { return 0 }
+	db := filepath.Join(dir, "x.db")
+	if err := os.Symlink(file, db); err != nil {
+		t.Fatal(err)
+	}
+	tighten(db)
+	if info, _ := os.Stat(file); info.Mode().Perm() != 0o644 {
+		t.Errorf("a file behind a link was changed to %v", info.Mode())
+	}
+}

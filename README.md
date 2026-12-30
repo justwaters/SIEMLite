@@ -917,7 +917,7 @@ rather than passed on as if it were real.
 
 Before anything is sent, SIEMLite checks the exact text. If an address of a kind being scrambled, or part of one, is still
 there, nothing is sent. The check also refuses if a user name the task knows is still there. The AI Alerts look knows every
-user in the events it read, any word of its prompt (rules and earlier proposals included) that is a user name in the last 31
+user in the events it read, any word of its prompt (rules and earlier proposals included) that is a user name (in any case) in the last 31
 days of events, and the names in rules it proposed before. Addresses as logs write them are handled: `::ffff:192.168.1.5`,
 zero-padded `010.001.002.003`, NAT64, a port after a dot (`2001:db8::1.443`), and names in any alphabet. A MAC address (six pairs) or a firewall's `MAC=` field is left alone unless
 **Address** scrambling is on, but eight pairs such as `20:01:0d:b8:00:00:00:01` are an IPv6 address and are scrambled.

@@ -24,9 +24,11 @@ func ownerOnly(path string) {
 // ownAsFolder gives a file or folder this process just made the owner of the folder it is in, when
 // running as root: a command run with sudo that makes the database or a new day's file would
 // otherwise leave one that the service's user can't open. (SQLite gives its -wal and -shm files the
-// database file's owner itself.) f is the open file, so nothing swapped in at path is touched.
+// database file's owner itself.) f is the open file, and still has to belong to this process's user:
+// the service's user can write to the folder, so it could swap something else in at path, or change
+// what a new folder's name leads to before it is opened.
 func ownAsFolder(f *os.File, path string) {
-	if geteuid() != 0 {
+	if geteuid() != 0 || !madeByUs(f) {
 		return
 	}
 	if uid, gid, ok := folderOwner(filepath.Dir(path)); ok {
@@ -58,6 +60,9 @@ func makeFolder(path string) error {
 // tighten sets the mode of path and its -wal and -shm files to 0600 where they exist.
 func tighten(path string) {
 	for _, p := range []string{path, path + "-wal", path + "-shm"} {
+		if geteuid() == 0 && !ownedByFolder(p) {
+			continue // as root, only what the folder's owner could have tightened: not a link to another file
+		}
 		if info, err := os.Stat(p); err == nil && info.Mode().Perm() != 0o600 {
 			_ = os.Chmod(p, 0o600)
 		}
