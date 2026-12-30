@@ -368,9 +368,10 @@ type RestoreInfo struct {
 	// RemovedAgain are the accounts the backup held for people an admin had
 	// removed; they were deleted from it, so those people stay out.
 	RemovedAgain []string `json:"-"`
-	// KeptAdmin is a removed person whose account was kept, because the backup
-	// has no other enabled admin; "" if none.
-	KeptAdmin string `json:"-"`
+	// NoAdmin means that left the restored database without an enabled admin; the
+	// database says so too (storage.NeedsAdminKey), and the start that follows
+	// makes a new one.
+	NoAdmin bool `json:"-"`
 	// RemovalsUnread is why the replaced database's removed accounts couldn't be
 	// carried over (the backup's own are kept); "" if they were.
 	RemovalsUnread string `json:"-"`
@@ -482,14 +483,14 @@ func carryRemovals(live, staged string, info *RestoreInfo, log *slog.Logger) err
 		log.Warn("restore: the accounts removed from the current database couldn't be carried over; the backup's own list of removed accounts is used", "err", err)
 		return nil
 	}
-	if info.RemovedAgain, info.KeptAdmin, err = storage.CarryRemovedAccounts(context.Background(), staged, list); err != nil {
+	if info.RemovedAgain, info.NoAdmin, err = storage.CarryRemovedAccounts(context.Background(), staged, list); err != nil {
 		return fmt.Errorf("couldn't carry over the removed accounts: %w", err)
 	}
 	if len(info.RemovedAgain) > 0 {
 		log.Warn("restore: accounts an admin had removed were deleted from the backup's users", "users", strings.Join(info.RemovedAgain, ", "))
 	}
-	if info.KeptAdmin != "" {
-		log.Warn("restore: a removed account was kept because the backup has no other enabled admin; make another admin, then delete it", "user", info.KeptAdmin)
+	if info.NoAdmin {
+		log.Warn("restore: that left no enabled admin, so a new admin account is made at this start")
 	}
 	return nil
 }

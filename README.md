@@ -1028,8 +1028,9 @@ parsers, rules, alerts and settings), made while SIEMLite keeps running and logg
   was made. Agent and source access tokens are kept as they were in the backup.
   Microsoft accounts you removed stay removed: the current list of them (not the backup's) decides, so accounts the backup
   still has for them are deleted, and someone you allowed again since the backup was made stays allowed. People only the
-  backup lists as removed, as when moving to a new server, stay removed too. If a removed person is the only enabled admin in the backup,
-  their account is kept so that someone can still manage SIEMLite: make another admin, then delete it. If the current database
+  backup lists as removed, as when moving to a new server, stay removed too. That goes for admins too: if it leaves
+  the backup without an enabled admin, SIEMLite makes a new local one as it starts (`admin`, or `admin-2` and so on if that name is
+  taken) and prints its password once in its output, as on first start (Docker: `docker compose logs siemlite`). If the current database
   can't be read, the backup is restored with its own list. The audit log's `backup.restored` entry says when any of this happened.
   Backups from older versions are upgraded as they open; backups from newer versions are refused. Version 0.7 and
   earlier can't restore backups made by 0.8 or later.

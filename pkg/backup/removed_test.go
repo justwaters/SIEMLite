@@ -104,7 +104,7 @@ func TestRestoreKeepsRemovedPeopleOut(t *testing.T) {
 	info := e.restore(b)
 	e.stillOut(jane)
 	e.stillOut("oid-ann")
-	if !slices.Equal(info.RemovedAgain, []string{"jane@example.com"}) || info.KeptAdmin != "" || info.RemovalsUnread != "" {
+	if !slices.Equal(info.RemovedAgain, []string{"jane@example.com"}) || info.NoAdmin || info.RemovalsUnread != "" {
 		t.Errorf("info = %+v", info)
 	}
 	if l, err := e.repo.ListRemovedAccounts(context.Background()); err != nil || len(l) != 2 || l[0].RemovedBy != "root" {
@@ -142,25 +142,35 @@ func TestRestoreKeepsPeopleAllowedAgain(t *testing.T) {
 	e.stillOut(jane)
 }
 
-// TestRestoreKeepsTheLastAdmin: removed people who are the only enabled admins in the backup: one is kept.
-func TestRestoreKeepsTheLastAdmin(t *testing.T) {
-	ctx := context.Background()
-	e := newEnv(t)
-	a, b := e.microsoft(jane, "jane@example.com", "admin"), e.microsoft("oid-ann", "ann@example.com", "admin")
-	old := e.backup()
-	e.repo.CreateUser(ctx, "root", "h", "admin", 1)
-	e.remove(a)
-	e.remove(b)
-	info := e.restore(old)
-	if n, err := e.repo.CountEnabledAdmins(ctx, "entra"); err != nil || n != 1 {
-		t.Fatalf("%d enabled admins after the restore, %v; want 1", n, err)
-	}
-	if info.KeptAdmin != "ann@example.com" || !slices.Equal(info.RemovedAgain, []string{"jane@example.com"}) {
-		t.Errorf("info = %+v", info)
-	}
-	e.stillOut(jane)
-	if l, _ := e.repo.ListRemovedAccounts(ctx); len(l) != 1 || l[0].Username != "jane@example.com" {
-		t.Errorf("listed as removed = %+v, want only jane", l)
+// TestRestoreDeletesRemovedAdmins: removed people stay out even if they are the backup's only enabled admins, and the
+// restored database then says it needs an admin; not if it has another.
+func TestRestoreDeletesRemovedAdmins(t *testing.T) {
+	for _, other := range []bool{false, true} {
+		ctx := context.Background()
+		e := newEnv(t)
+		if other {
+			e.repo.CreateUser(ctx, "boss", "h", "admin", 1)
+		}
+		a, b := e.microsoft(jane, "jane@example.com", "admin"), e.microsoft("oid-ann", "ann@example.com", "admin")
+		if err := e.repo.SetUserDisabled(ctx, e.microsoft("oid-off", "off@example.com", "admin"), true); err != nil {
+			t.Fatal(err)
+		}
+		old := e.backup()
+		e.repo.CreateUser(ctx, "root", "h", "admin", 1)
+		e.remove(a)
+		e.remove(b)
+		info := e.restore(old)
+		e.stillOut(jane)
+		e.stillOut("oid-ann")
+		if info.NoAdmin == other || len(info.RemovedAgain) != 2 {
+			t.Errorf("another admin %v: info = %+v", other, info)
+		}
+		if l, _ := e.repo.ListRemovedAccounts(ctx); len(l) != 2 {
+			t.Errorf("listed as removed = %+v, want both", l)
+		}
+		if v, err := e.repo.Setting(ctx, storage.NeedsAdminKey, ""); err != nil || (v == storage.NeedsAdmin) == other {
+			t.Errorf("another admin %v: the needs-an-admin setting = %q, %v", other, v, err)
+		}
 	}
 }
 

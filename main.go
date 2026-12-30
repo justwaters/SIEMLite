@@ -313,8 +313,16 @@ func run() error {
 	authn := auth.New(repo, nil)
 	auditLog := audit.New(worker, router, nil)
 	lateAudit.Store(auditLog)
+	// Before anything can serve or back up this database: it settles what a restore left to do.
+	newAdmin, err := bootstrapAdminUser(ctx, repo)
+	if err != nil {
+		return err
+	}
 	if restored != nil {
-		auditLog.Record(ctx, restoredEntry(restored))
+		auditLog.Record(ctx, restoredEntry(restored, newAdmin))
+	} else if newAdmin != "" { // the start that applied the restore was interrupted
+		auditLog.Record(ctx, audit.Entry{Action: "user.create", Actor: "SIEMLite", Class: audit.AccountChange, Severity: 4,
+			Message: newAdminMessage(newAdmin), Fields: map[string]string{"target": newAdmin, "role": auth.RoleAdmin}})
 	}
 	// Nobody stays signed in across an update (or a rollback): people sign in again on the new version.
 	if prev, ended, changed, err := repo.RollVersion(ctx, version()); err != nil {
@@ -405,9 +413,6 @@ func run() error {
 	}()
 	restartCh := make(chan struct{}, 1)
 
-	if err := bootstrapAdminUser(ctx, repo); err != nil {
-		return err
-	}
 	if err := bootstrapLogGenerator(ctx, repo, *dbPath); err != nil {
 		return err
 	}
@@ -631,8 +636,13 @@ func run() error {
 	return runErr
 }
 
-// restoredEntry is the audit entry for a restore that was applied.
-func restoredEntry(ri *backup.RestoreInfo) audit.Entry {
+func newAdminMessage(name string) string {
+	return "The restored backup had no enabled admin left once removed accounts were deleted, so SIEMLite created a new admin account, " + name + "."
+}
+
+// restoredEntry is the audit entry for a restore that was applied; newAdmin is
+// the admin account made because of it, or "".
+func restoredEntry(ri *backup.RestoreInfo, newAdmin string) audit.Entry {
 	e := audit.Entry{Action: "backup.restored", Actor: "SIEMLite", Severity: 4,
 		Message: "SIEMLite restarted with the database restored from the backup " + ri.Backup +
 			"; the database before it was saved as " + ri.SavedAs + ". Everyone was signed out and signs in again.",
@@ -643,9 +653,9 @@ func restoredEntry(ri *backup.RestoreInfo) audit.Entry {
 		e.Message += " Accounts removed since the backup was made stay removed: " + names + "."
 		e.Fields["removed"] = names
 	}
-	if ri.KeptAdmin != "" {
-		e.Message += " " + ri.KeptAdmin + " had been removed, but was kept because the backup has no other enabled admin: make another admin, then delete that account."
-		e.Fields["kept_admin"] = ri.KeptAdmin
+	if newAdmin != "" {
+		e.Message += " " + newAdminMessage(newAdmin)
+		e.Fields["new_admin"] = newAdmin
 	}
 	if ri.RemovalsUnread != "" {
 		e.Message += " The accounts removed since the backup was made couldn't be read, so check the Users page for people who shouldn't be back."
@@ -657,26 +667,86 @@ func restoredEntry(ri *backup.RestoreInfo) audit.Entry {
 // bootstrapAdminUser creates a first admin account when no users exist, so a
 // fresh install is never open and never locked out. The password is generated
 // and printed once.
-func bootstrapAdminUser(ctx context.Context, repo *storage.Repository) error {
-	n, err := repo.CountUsers(ctx)
+//
+// It does the same after a restore that deleted the only enabled admin, a person
+// who had been removed, and then returns the new account's name. The restored
+// database itself says that is needed (storage.NeedsAdminKey), so a start that
+// was interrupted is finished by the next one. At any other start with users,
+// it does nothing.
+func bootstrapAdminUser(ctx context.Context, repo *storage.Repository) (afterRestore string, err error) {
+	need, err := repo.Setting(ctx, storage.NeedsAdminKey, "")
 	if err != nil {
-		return err
+		return "", err
 	}
-	if n > 0 {
-		return nil
+	if need != "" {
+		return bootstrapRestoredAdmin(ctx, repo, need)
+	}
+	n, err := repo.CountUsers(ctx)
+	if err != nil || n > 0 {
+		return "", err
 	}
 	password, err := auth.GeneratePassword()
 	if err != nil {
-		return err
+		return "", err
 	}
-	if _, err := auth.CreateUser(ctx, repo, "admin", password, auth.RoleAdmin); err != nil {
-		return err
+	if _, err := auth.CreateUser(ctx, repo, auth.BuiltinAdmin, password, auth.RoleAdmin); err != nil {
+		return "", err
 	}
-	fmt.Printf("\nNo users exist. Created an admin account (password shown once, store it safely):\n\n"+
-		"  username: admin\n  password: %s\n\n"+
+	printNewAdmin("No users exist.", auth.BuiltinAdmin, password)
+	return "", nil
+}
+
+// bootstrapRestoredAdmin makes the admin a restore left the database needing.
+// need is storage.NeedsAdmin, or the name an interrupted start had picked: that
+// account may exist, with a password nobody saw, so it gets a new one.
+func bootstrapRestoredAdmin(ctx context.Context, repo *storage.Repository, need string) (string, error) {
+	users, err := repo.ListUsers(ctx)
+	if err != nil {
+		return "", err
+	}
+	taken, admins, made := map[string]bool{}, 0, false
+	for _, u := range users {
+		taken[strings.ToLower(u.Username)] = true
+		if u.Role == auth.RoleAdmin && !u.Disabled {
+			admins++
+			made = made || need != storage.NeedsAdmin && u.Username == need && u.AuthProvider == storage.ProviderLocal
+		}
+	}
+	if admins > 0 && !made { // someone has made one meanwhile, from the command line
+		return "", repo.SetSetting(ctx, storage.NeedsAdminKey, "")
+	}
+	password, err := auth.GeneratePassword()
+	if err != nil {
+		return "", err
+	}
+	name := need
+	if made {
+		err = auth.SetPassword(ctx, repo, name, password)
+	} else {
+		name = auth.BuiltinAdmin
+		for i := 2; taken[name]; i++ {
+			name = fmt.Sprintf("%s-%d", auth.BuiltinAdmin, i)
+		}
+		if err = repo.SetSetting(ctx, storage.NeedsAdminKey, name); err == nil {
+			_, err = auth.CreateUser(ctx, repo, name, password, auth.RoleAdmin)
+		}
+	}
+	if err != nil {
+		return "", fmt.Errorf("make an admin after the restore: %w", err)
+	}
+	printNewAdmin("The restored backup had no enabled admin left once removed accounts were deleted.", name, password)
+	if st, err := auth.LoadSigninSettings(ctx, repo); err != nil || st.AdminLocalOnly || st.EntraOnly {
+		fmt.Printf("The backup restricts who can sign in with a password. If this account is refused, use the local port on the server\n" +
+			"itself (https://localhost:8444), or lift the restrictions with: siemlite signin reset\n\n")
+	}
+	return name, repo.SetSetting(ctx, storage.NeedsAdminKey, "") // it has been shown
+}
+
+func printNewAdmin(why, name, password string) {
+	fmt.Printf("\n%s Created an admin account (password shown once, store it safely):\n\n"+
+		"  username: %s\n  password: %s\n\n"+
 		"Add people with: siemlite users create -username alice -role standard\n"+
-		"Create an API key for an app that sends logs with: siemlite keys create -name myapp\n\n", password)
-	return nil
+		"Create an API key for an app that sends logs with: siemlite keys create -name myapp\n\n", why, name, password)
 }
 
 // LoggenTokenPath is where SIEMLite keeps the log generator's token: next to
